@@ -1,73 +1,78 @@
-//! For working on his look, without a desktop: his poses on one sheet, and how long one takes to draw.
-//!   cargo run --release --example sheet -- sheet.ppm
+//! Looks at looks without a desktop: a sheet with a row for each and a column for each pose, and what each costs to draw.
+//!   cargo run --release --example sheet -- LOOKS OUT.ppm [POSES] [NAMES]     LOOKS: the folder; both lists with commas
 
 use std::io::Write;
 use std::time::Instant;
 
-use desktop_creature::life::{Act, Life, Place};
+use desktop_creature::clay::Clay;
+use desktop_creature::figure::{Doing, Figure};
+use desktop_creature::form::{BASE, CANVAS, Worn, afford, poses};
+use desktop_creature::look::finish;
 use desktop_creature::paint::Painter;
-use desktop_creature::pose::{meshes, parts};
-use desktop_creature::wire::Mood;
-use desktop_creature::world::point;
+use serde_json::{Map, Value};
 
 fn main() {
-    let still = || {
-        let mut life = Life::new(1);
-        life.place = Place::Ground;
-        life.gaze = point(0.2, 0.0);
-        life
-    };
-    let with = |change: &dyn Fn(&mut Life)| {
-        let mut life = still();
-        change(&mut life);
-        life
-    };
-    let poses = [
-        still(),
-        with(&|l| l.gaze = point(-0.9, -0.5)),
-        with(&|l| l.gaze = point(0.9, 0.5)),
-        with(&|l| (l.act, l.stride) = (Act::Walk { to: 0.0 }, 0.25)),
-        with(&|l| (l.act, l.stride, l.facing) = (Act::Walk { to: 0.0 }, 0.75, -1.0)),
-        with(&|l| (l.act, l.lids) = (Act::Sleep, 0.0)),
-        with(&|l| l.act = Act::Sit { until: 9.0 }),
-        with(&|l| (l.act, l.mood) = (Act::Wave { until: 9.0 }, Mood::Happy)),
-        with(&|l| l.mood = Mood::Angry),
-        with(&|l| l.mood = Mood::Sad),
-        with(&|l| l.mood = Mood::Love),
-        with(&|l| l.mood = Mood::Surprised),
-        with(&|l| (l.busy, l.gaze) = (true, point(0.25, -0.9))),
-        with(&|l| l.squash = 0.35),
-        with(&|l| (l.place, l.angle) = (Place::Air, 0.9)),
-        with(&|l| l.place = Place::Cling { window: 1, at: point(0.0, 0.0) }),
-    ];
-    let mut painter = Painter::new(meshes(), 2.0);
-    let (size, columns) = (painter.size, 6);
-    let rows = poses.len().div_ceil(columns);
-    let mut sheet = vec![[236_u8, 238, 240]; size * size * columns * rows];
-    for (i, life) in poses.iter().enumerate() {
-        painter.paint(&parts(life));
-        let (left, top) = (i % columns * size, i / columns * size);
-        for y in 0..size {
-            for x in 0..size {
-                let p = painter.pixels[y * size + x];
-                let under = 255 - (p >> 24);
-                let at = &mut sheet[(top + y) * size * columns + left + x];
-                *at = [16, 8, 0].map(|s| ((p >> s & 0xff) + under * u32::from(at[1]) / 255).min(255) as u8);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let list = |at: usize| args.get(at).map(|s| s.split(',').map(str::to_string).collect::<Vec<_>>()).filter(|l| l[0] != "all");
+    let mut looks = Map::new();
+    let mut files: Vec<_> = std::fs::read_dir(&args[0]).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
+    files.sort();
+    for file in files {
+        let name = file.file_stem().unwrap().to_str().unwrap().to_string();
+        let text = std::fs::read_to_string(&file).unwrap();
+        looks.insert(name.clone(), serde_json::from_str::<Value>(&text).unwrap_or_else(|e| panic!("{name}: {e}")));
+    }
+    let names: Vec<String> = list(3).unwrap_or_else(|| looks.keys().filter(|k| *k != "base").cloned().collect());
+    let wanted = list(2);
+    let poses: Vec<_> = poses().into_iter().filter(|(name, _)| wanted.as_ref().is_none_or(|w| w.iter().any(|n| n == name))).collect();
+    let mut painter = Painter::new(1.5);
+    let size = painter.size;
+    let (wide, high) = (size * poses.len(), size * names.len());
+    let mut sheet = vec![[243_u8, 239, 230]; wide * high];
+    let mut clay = Clay::default();
+    for (row, name) in names.iter().enumerate() {
+        let look = finish(&looks[name], &looks).unwrap();
+        if let Err(why) = afford(&look) {
+            println!("{name}: {why}");
+        }
+        let start = Instant::now();
+        let mut worn = match Worn::new(&look) {
+            Ok(worn) => worn,
+            Err(why) => {
+                println!("{name}: {why}");
+                continue;
+            }
+        };
+        let made = start.elapsed();
+        for (column, (_, figure)) in poses.iter().enumerate() {
+            let figure = Figure { t: 0.45, ..*figure };
+            worn.pose_now(&figure);
+            let hand = (figure.doing == Doing::Held).then_some([CANVAS / 2.0, BASE - 100.0]);
+            worn.form(&figure, &mut clay, hand);
+            painter.paint(&clay);
+            for y in 0..size {
+                for x in 0..size {
+                    let p = painter.pixels[y * size + x];
+                    let under = 255 - (p >> 24);
+                    let at = &mut sheet[(row * size + y) * wide + column * size + x];
+                    let was = *at;
+                    *at = [0, 1, 2].map(|i| ((p >> (16 - 8 * i) & 0xff) + under * u32::from(was[i]) / 255).min(255) as u8);
+                }
             }
         }
-    }
-    let path = std::env::args().nth(1).expect("a file to write");
-    let mut file = std::fs::File::create(path).unwrap();
-    write!(file, "P6 {} {} 255\n", size * columns, size * rows).unwrap();
-    file.write_all(sheet.as_flattened()).unwrap();
-
-    let triangles: usize = parts(&poses[0]).iter().map(|p| meshes()[p.shape as usize].order.len() / 3).sum();
-    for scale in [1.0, 2.0] {
-        let mut painter = Painter::new(meshes(), scale);
+        // What a picture costs at the size of a sharp screen: forming him, and painting.
+        let mut sharp = Painter::new(2.0);
+        let figure = Figure { t: 0.45, ..Figure::default() };
+        worn.pose_now(&figure);
         let start = Instant::now();
-        for i in 0..2000 {
-            painter.paint(&parts(&poses[i % poses.len()]));
-        }
-        println!("scale {scale}: {}x{} pixels, {triangles} triangles, {:.3} ms a frame", painter.size, painter.size, start.elapsed().as_secs_f64() / 2.0);
+        (0..200).for_each(|_| worn.form(&figure, &mut clay, None));
+        let formed = start.elapsed().as_secs_f64() * 5.0;
+        let start = Instant::now();
+        (0..200).for_each(|_| sharp.paint(&clay));
+        let painted = start.elapsed().as_secs_f64() * 5.0;
+        println!("{name}: {} triangles, {} corners; formed in {formed:.2} ms, painted in {painted:.2} ms; put on in {:.0} ms", clay.order.len() / 3, clay.corners.len(), made.as_secs_f64() * 1e3);
     }
+    let mut file = std::fs::File::create(&args[1]).unwrap();
+    write!(file, "P6 {wide} {high} 255\n").unwrap();
+    file.write_all(sheet.as_flattened()).unwrap();
 }

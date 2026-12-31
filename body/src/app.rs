@@ -4,8 +4,10 @@
 use serde_json::{Value, json};
 
 use crate::NAME;
-use crate::life::{Life, News};
-use crate::pose::{BASE, CANVAS, Part, parts};
+use crate::life::{Life, News, POSE};
+use crate::clay::Clay;
+use crate::figure::Figure;
+use crate::form::{BASE, CANVAS, Worn, afford};
 use crate::wire::{Request, Said};
 use crate::world::{Point, Rect, Window, World, point};
 
@@ -55,7 +57,7 @@ pub struct Frame<'a> {
     /// The world's units for one of his points here.
     pub unit: f32,
     /// To draw; none: the picture there is still right.
-    pub parts: Option<&'a [Part]>,
+    pub clay: Option<&'a Clay>,
     pub bubble: Option<&'a Bubble>,
     /// Ask for the next one after so many seconds, or as soon as anything happens.
     pub next: f32,
@@ -73,10 +75,19 @@ pub struct App {
     kept: bool,
     hint: String,
     said: Vec<Said>,
-    drawn: Vec<Part>,
+    worn: Option<Worn>,
+    figure: Figure,
+    /// When the pose shown was taken, on his clock.
+    since: f32,
+    clay: Clay,
+    /// How large the last pose formed is shown; 0: it isn't.
+    drawn: f32,
     here: bool,
     last: u32,
 }
+
+/// How small and how large people may have him.
+const SIZES: (f32, f32) = (0.6, 2.0);
 
 /// How often a hidden him looks whether he can be seen again.
 const HIDDEN: f32 = 1.0;
@@ -91,7 +102,11 @@ impl App {
             kept: false,
             hint: format!("Write to {NAME}…"),
             said: Vec::new(),
-            drawn: Vec::new(),
+            worn: None,
+            figure: Figure::default(),
+            since: -1.0,
+            clay: Clay::default(),
+            drawn: 0.0,
             here: false,
             last: 0,
         }
@@ -99,11 +114,11 @@ impl App {
 
     /// `seconds` later, on the desktop as it is now.
     pub fn frame(&mut self, seconds: f32, world: &World) -> Frame<'_> {
-        if world.hidden || world.screens.is_empty() {
-            self.drawn.clear();
+        if world.hidden || world.screens.is_empty() || self.worn.is_none() {
+            self.drawn = 0.0;
             self.life.stay();
             self.said.extend(self.going.drain(..).map(|(id, _)| hidden(id)));
-            return Frame { at: None, unit: self.life.unit, parts: None, bubble: None, next: HIDDEN };
+            return Frame { at: None, unit: self.life.unit, clay: None, bubble: None, next: HIDDEN };
         }
         if !self.here {
             self.here = true;
@@ -115,17 +130,44 @@ impl App {
         if !self.kept && self.word.as_ref().and_then(|b| b.until).is_some_and(|until| self.life.time > until) {
             self.word = None;
         }
-        let now = parts(&self.life);
-        let changed = now != self.drawn;
-        self.drawn = now;
+        let changed = self.pose();
         let (feet, unit) = (self.life.feet, self.life.unit);
+        let settled = self.worn.as_ref().is_none_or(Worn::settled) && !self.figure.moves();
         Frame {
             at: Some(point(feet.x - CANVAS / 2.0 * unit, feet.y - BASE * unit)),
             unit,
-            parts: changed.then_some(self.drawn.as_slice()),
+            clay: changed.then_some(&self.clay),
             bubble: self.word.as_ref().or(self.asks.first()),
-            next: self.life.pace(),
+            next: self.life.pace().min(if settled { f32::MAX } else { POSE }),
         }
+    }
+
+    /// The picture there is no longer right: the next frame brings one.
+    pub fn redraw(&mut self) {
+        self.drawn = 0.0;
+    }
+
+    /// Takes his next pose when it is time; whether there is another picture of him.
+    fn pose(&mut self) -> bool {
+        let Some(worn) = &mut self.worn else { return false };
+        let next = Figure::of(&self.life, &self.figure, &mut self.since, |face| worn.plays(face));
+        let another = next.is_some_and(|next| next != self.figure || !worn.settled());
+        if another || self.drawn != self.life.unit {
+            self.figure = next.unwrap_or(self.figure);
+            worn.pose(&self.figure);
+            let feet = self.life.feet;
+            let unit = self.life.unit;
+            let hand = self.life.hand().map(|at| [(at.x - feet.x) / unit + CANVAS / 2.0, (at.y - feet.y) / unit + BASE]);
+            worn.form(&self.figure, &mut self.clay, hand);
+            self.drawn = unit;
+            return true;
+        }
+        false
+    }
+
+    /// The name of the look he has on.
+    pub fn worn(&self) -> Option<&str> {
+        self.worn.as_ref().map(Worn::name)
     }
 
     /// What to write to the plugin now.
@@ -281,6 +323,19 @@ impl App {
                 return None;
             }
             Request::Mood { mood, seconds } => self.life.feel(mood, seconds.clamp(1.0, 600.0)),
+            Request::Wear { look, size } => match afford(&look) {
+                Ok(mut worn) => {
+                    worn.pose_now(&self.figure);
+                    self.worn = Some(worn);
+                    self.life.size = size.clamp(SIZES.0, SIZES.1);
+                    self.life.notice();
+                    self.drawn = 0.0;
+                }
+                Err(error) => {
+                    self.said.push(Said::Failure(id, "bad_look", error));
+                    return None;
+                }
+            },
             Request::Busy { on } => {
                 self.life.busy = on;
                 self.life.notice();
@@ -386,7 +441,7 @@ mod tests {
         let mut wait = 0.0;
         while left > 0.0 {
             let frame = app.frame(wait, world);
-            drawn += usize::from(frame.parts.is_some());
+            drawn += usize::from(frame.clay.is_some());
             wait = frame.next;
             left -= wait;
             said.extend(app.said());
@@ -396,8 +451,59 @@ mod tests {
 
     fn settled(world: &World) -> App {
         let mut app = App::new(3);
+        ask(&mut app, 0, json!({ "do": "wear", "look": plain(), "size": 1 }), world);
+        assert_eq!(app.said(), [Said::Answer(0, json!({}))]);
         run(&mut app, 3.0, world);
         app
+    }
+
+    /// A look of the logo and two eyes.
+    fn plain() -> Value {
+        let eye = |x: f32| json!({ "at": [x, 40, 78] });
+        json!({
+            "colours": { "red": "#ee9088", "blue": "#4f98c1", "yellow": "#eebd5c", "white": "#efece6", "ink": "#34343c" },
+            "blocks": { "red": { "colour": "red" }, "blue": { "colour": "blue" }, "yellow": { "colour": "yellow" } },
+            "eyes": { "left": eye(120.0), "right": eye(300.0) },
+        })
+    }
+
+    #[test]
+    fn without_a_look_he_is_not_seen_and_a_wrong_one_is_told() {
+        let world = desk();
+        let mut app = App::new(1);
+        assert!(app.frame(0.0, &world).at.is_none());
+        ask(&mut app, 1, json!({ "do": "wear", "look": { "eyes": { "left": { "pupil": 7 } } }, "size": 1 }), &world);
+        assert_eq!(app.said(), [Said::Failure(1, "bad_look", "eyes.left.pupil is 7, it goes from 0.05 to 0.95".into())]);
+        assert!(app.frame(0.0, &world).at.is_none());
+    }
+
+    #[test]
+    fn another_size_a_sharper_screen_or_a_lost_picture_brings_a_picture_at_once() {
+        let mut world = desk();
+        let mut app = settled(&world);
+        assert!(app.frame(0.0, &world).clay.is_none());
+        world.screens[0].unit = 1.5;
+        let frame = app.frame(STEP, &world);
+        assert!(frame.unit == 1.5 && frame.clay.is_some());
+        assert!(app.frame(0.0, &world).clay.is_none());
+        app.redraw();
+        assert!(app.frame(0.0, &world).clay.is_some());
+    }
+
+    #[test]
+    fn he_is_drawn_twelve_times_a_second_while_he_walks_and_glides_in_between() {
+        let world = desk();
+        let mut app = settled(&world);
+        app.life.act = crate::life::Act::Walk { to: app.life.feet.x - 300.0 };
+        run(&mut app, 0.5, &world);
+        let mut frames = 0;
+        let mut pictures = 0;
+        for _ in 0..60 {
+            let frame = app.frame(STEP, &world);
+            frames += usize::from(frame.next <= STEP);
+            pictures += usize::from(frame.clay.is_some());
+        }
+        assert!(frames > 50 && (11..=13).contains(&pictures), "{frames} frames, {pictures} pictures");
     }
 
     fn click(app: &mut App, world: &World) -> Vec<Said> {
@@ -503,7 +609,7 @@ mod tests {
         app.life.feel(crate::wire::Mood::Calm, 0.0);
         run(&mut app, 2.0, &world);
         let (drawn, _) = run(&mut app, 60.0, &world);
-        assert!(drawn < 60 * 5, "{drawn} frames in a minute at rest");
+        assert!(drawn < 60 * 4, "{drawn} pictures in a minute at rest");
         app.life.act = crate::life::Act::Sleep;
         run(&mut app, 3.0, &world);
         assert_eq!(run(&mut app, 60.0, &world).0, 0);
@@ -514,7 +620,7 @@ mod tests {
         let frame = app.frame(1.0, &world);
         assert!(frame.at.is_none() && frame.next >= 1.0);
         world.hidden = false;
-        assert!(app.frame(1.0, &world).parts.is_some(), "seen again, he is drawn again");
+        assert!(app.frame(1.0, &world).clay.is_some(), "seen again, he is drawn again");
     }
 
     #[test]

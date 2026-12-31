@@ -48,6 +48,8 @@ pub enum Request {
     /// Goes to a window; answered once he is there.
     Go { window: String },
     Mood { mood: Mood, seconds: f32 },
+    /// Puts on a finished look (`docs/looks.md`), so large. He is not to be seen before the first.
+    Wear { look: Value, size: f32 },
     /// Whether the session works on something: he looks busy.
     Busy { on: bool },
 }

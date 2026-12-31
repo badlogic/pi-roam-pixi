@@ -7,9 +7,8 @@ export const messages = pixiPlugin.messages({
 	en: {
 		kindTitle: NAME,
 		view: NAME,
-		lookTitle: `${NAME}'s look`,
 		tickRead: "See",
-		tickEdit: "Let out and take in",
+		tickEdit: "Let out, take in and dress",
 		away: `${NAME} is in.`,
 		coming: (machine: string) => (machine === "" ? "On his way…" : `On his way to ${machine}…`),
 		here: (machine: string) => `He is on ${machine}'s desktop. Click him there to talk to this session.`,
@@ -37,9 +36,8 @@ export const messages = pixiPlugin.messages({
 	de: {
 		kindTitle: NAME,
 		view: NAME,
-		lookTitle: `${NAME}s Aussehen`,
 		tickRead: "Sehen",
-		tickEdit: "Herauslassen und hereinholen",
+		tickEdit: "Herauslassen, hereinholen und anziehen",
 		away: `${NAME} ist drinnen.`,
 		coming: (machine: string) => (machine === "" ? "Er kommt gerade…" : `Er kommt gerade auf ${machine}…`),
 		here: (machine: string) =>

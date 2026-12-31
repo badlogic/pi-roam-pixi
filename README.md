@@ -4,7 +4,8 @@ Pixi is a small clay creature on the desktop of the Mac or Windows PC a session 
 session's agent answers in his speech bubble. Set him down on a window and the agent has a look at it. The agent speaks,
 asks and goes to windows through him.
 
-An experiment, not released: there is no program to download yet, and his look is a placeholder.
+An experiment, not released: there is no program to download yet. He comes in five looks: Buddy, Peep, Mochi, Monday and
+Noodle.
 
 ## Use
 
@@ -37,7 +38,10 @@ does he.
 | `keeper.ts` | keeps every creature that is out on its session's machine; what happens to him becomes a message, the answer goes into his bubble |
 | `body-process.ts`, `systems.ts`, `body-file.ts` | the program: started, put on the machine, checked |
 | `tools.ts` | the agents' tools: `come`, `leave`, `look`, `say`, `ask`, `go`, `mood` |
-| `body/src/life.rs` | how he moves; `pose.rs` how he looks; both the same on every system |
+| `looks/`, `looks.ts` | the ready looks, one JSON file each, and how a changed one is put together ([docs/looks.md](docs/looks.md)) |
+| `body/src/life.rs` | how he moves |
+| `body/src/look.rs`, `form.rs` | a look read and checked, and made of clay at one moment |
+| `body/src/clay.rs`, `blocks.rs`, `grain.rs` | the clay: rolled, pressed and dented |
 | `body/src/system/` | what each system has of its own: windows, drawing, the bubble |
 
 ## Work on it
@@ -48,7 +52,7 @@ npm install --ignore-scripts
 npm run check && npm test
 ```
 
-`PIXI_BODY_MACOS` and `PIXI_BODY_WINDOWS` name a program built by hand. `cargo run --release --example sheet -- sheet.ppm`
-in `body/` draws his poses without a desktop, `scripts/body.py` starts a body and talks to it.
+`PIXI_BODY_MACOS` and `PIXI_BODY_WINDOWS` name a program built by hand. `cargo run --release --example sheet -- ../looks sheet.ppm`
+in `body/` checks the looks and draws them without a desktop, `scripts/body.py` starts a body and talks to it.
 
 MIT. The way a program is put on a machine comes from the computer use plugin.

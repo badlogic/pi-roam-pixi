@@ -30,8 +30,9 @@ pub fn run(mut app: App) -> ! {
         let now = Instant::now();
         let frame = app.frame((now - before).as_secs_f32(), &world);
         before = now;
-        let state = json!({ "at": frame.at.map(|p| [p.x, p.y]), "bubble": frame.bubble.map(|b| json!({ "text": b.text, "hint": b.hint, "buttons": b.buttons })) });
+        let mut state = json!({ "at": frame.at.map(|p| [p.x, p.y]), "bubble": frame.bubble.map(|b| json!({ "text": b.text, "hint": b.hint, "buttons": b.buttons })) });
         let wait = Duration::from_secs_f32(frame.next);
+        state["wears"] = json!(app.worn());
         flush(&mut app);
         match heard.recv_timeout(wait) {
             Ok(Heard::Message(REQUEST, id, body)) => app.asked(id, &body, &world),

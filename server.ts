@@ -28,8 +28,9 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { CreatureKind, Creatures, LookKind, PIXI_SWITCHES, PixiToolsKind, Whereabouts } from "./contract.ts";
+import { CreatureKind, Creatures, PIXI_SWITCHES, PixiToolsKind, Whereabouts } from "./contract.ts";
 import { serveKeeper } from "./keeper.ts";
+import { FIRST, READY, Wears } from "./looks.ts";
 import { messages } from "./messages.ts";
 import { NAME } from "./name.ts";
 import { AgentsCreature, CreatureState } from "./own.ts";
@@ -38,11 +39,11 @@ import { pixiPlugin } from "./plugin.ts";
 /** The tools' switches, a value per thing. */
 const Switches = pixiPlugin.thingValue(PixiToolsKind, "switches", switchesValue(PIXI_SWITCHES));
 
-/** Whether a creature is out, and where he is; made, he comes out at once. */
+/** Whether a creature is out, where he is and how he looks; made, he comes out at once. */
 const State = pixiPlugin.thingValue(CreatureKind, "state", {
 	version: 1,
-	schema: obj({ out: bool(), where: Whereabouts }),
-	empty: { out: true, where: { kind: "coming", machine: "", why: "" } },
+	schema: obj({ out: bool(), where: Whereabouts, wears: Wears }),
+	empty: { out: true, where: { kind: "coming", machine: "", why: "" }, wears: FIRST },
 });
 
 export default defineFacet((host) => {
@@ -57,7 +58,19 @@ export default defineFacet((host) => {
 			return {
 				out: () => self.derive([state.value], ([now]) => now.out),
 				where: () => self.derive([state.value], ([now]) => now.where),
+				wears: () => self.derive([state.value], ([now]) => now.wears),
 				setOut: ({ out }, ctx) => state.update((now) => ({ ...now, out }), ctx),
+				wear: async (wears, ctx) => {
+					if (!READY.has(wears.look))
+						throw invalid("args", `there is no look "${wears.look}"; there are ${[...READY.keys()].join(", ")}`);
+					const size = JSON.stringify(wears.changes).length;
+					if (size > CHANGES_MAX)
+						throw invalid(
+							"args",
+							`the changes are ${size} characters, at most ${CHANGES_MAX}: leave something out`,
+						);
+					return state.update((now) => ({ ...now, wears }), ctx);
+				},
 			};
 		},
 		making: async ({ workspace }, ctx) => {
@@ -65,10 +78,6 @@ export default defineFacet((host) => {
 			if ((await until(kind, (now) => now !== undefined, ctx)) !== SessionWorkspace.name)
 				throw invalid("args", `${NAME} belongs in a session`, { message: messages.message("notASession") });
 		},
-	});
-
-	thingServer(host, LookKind, {
-		implement: ({ self }) => ({ wears: () => self.derive([], () => "Buddy") }),
 	});
 
 	host.serve(CreatureState, ({ creature }, self) => {
@@ -108,6 +117,9 @@ export default defineFacet((host) => {
 		},
 	);
 });
+
+/** How long what is changed on a look may be, as JSON. */
+const CHANGES_MAX = 32 * 1024;
 
 const NOT_AGENTS = deny("pixi: a session's own agents only");
 const NO_TOOLS = deny(`pixi: ${NAME}'s tools are not given here`, messages.message("toolsHidden"));

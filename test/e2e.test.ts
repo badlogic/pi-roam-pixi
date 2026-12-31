@@ -70,7 +70,8 @@ it("tells of a window he was set down on, and a click alone wakes nobody", async
 	const { at } = await shown((now) => now.at !== null, "he is seen");
 	await new Promise((resolve) => setTimeout(resolve, 1500));
 	const now = (await shown((it) => it.at !== null, "he is seen")).at ?? at!;
-	const middle = [now[0] + 68, now[1] + 70];
+	// `Life::middle` on his canvas.
+	const middle = [now[0] + 104, now[1] + 114];
 	await hand({ press: middle }, { release: true });
 	await shown(({ bubble }) => bubble?.hint === "Write to Pixi…", "a click opens the field");
 	await hand({ closed: true });
@@ -122,4 +123,28 @@ it("goes in and comes out again by his switch, and says why he can't act while i
 	await world.setOut(session, true);
 	await world.where(session, ({ kind }) => kind === "here", "he is out again");
 	await shown(({ at }) => at !== null, "he is seen again");
+});
+
+it("changes his look at once, keeps what he has on where another is wrong, and wears it when he comes again", async () => {
+	const session = await world.session([COME, "Out."]);
+	await world.say(session, "Let Pixi out");
+	await world.where(session, ({ kind }) => kind === "here", "he is here");
+	await shown(({ wears }) => wears === "Buddy", "he comes as Buddy");
+	await world.edit(session, (edit, ctx) => edit.wear({ look: "monday", changes: {} }, ctx));
+	await shown(({ wears }) => wears === "Monday", "Monday");
+	await assert.rejects(
+		world.edit(session, (edit, ctx) => edit.wear({ look: "tuesday", changes: {} }, ctx)),
+		/no look "tuesday"; there are buddy, peep, mochi, monday, noodle/,
+	);
+	const eyes = (pupil: number) => ({ look: "noodle", changes: { name: "Mine", eyes: { left: { pupil } } } });
+	await world.edit(session, (edit, ctx) => edit.wear(eyes(7), ctx));
+	await new Promise((resolve) => setTimeout(resolve, 500));
+	await shown(({ at, wears }) => at !== null && wears === "Monday", "he keeps Monday on");
+	await world.edit(session, (edit, ctx) => edit.wear(eyes(0.3), ctx));
+	await shown(({ wears }) => wears === "Mine", "his own");
+	await world.setOut(session, false);
+	await world.where(session, ({ kind }) => kind === "away", "he is in");
+	await world.setOut(session, true);
+	await world.where(session, ({ kind }) => kind === "here", "he is out again");
+	await shown(({ wears }) => wears === "Mine", "still his own");
 });

@@ -4,10 +4,15 @@
 pub const NAME: &str = "Pixi";
 
 pub mod app;
+pub mod blocks;
+pub mod clay;
+pub mod figure;
+pub mod form;
+pub mod grain;
 pub mod life;
-pub mod mesh;
+pub mod look;
 pub mod paint;
-pub mod pose;
+pub mod space;
 pub mod system;
 pub mod wire;
 pub mod world;

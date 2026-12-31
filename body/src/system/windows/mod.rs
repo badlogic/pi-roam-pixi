@@ -25,9 +25,10 @@ use windows::core::{PCWSTR, w};
 
 use crate::NAME;
 use crate::app::App;
+use crate::clay::Clay;
+use crate::form::{BASE, CANVAS};
 use crate::life::{HEIGHT, STEP};
 use crate::paint::Painter;
-use crate::pose::{BASE, CANVAS, Part, meshes};
 use crate::wire::{self, Heard, REQUEST};
 use crate::world::{Point, point};
 use bubble::Speech;
@@ -115,7 +116,7 @@ pub fn run(mut app: App) -> ! {
         owed -= steps * STEP;
         let frame = app.frame(steps * STEP, &world);
         let next = frame.next;
-        him.show(frame.at, frame.unit, frame.parts);
+        him.show(frame.at, frame.unit, frame.clay);
         let most = world.screen(him.middle()).map_or(400.0, |s| s.work.height * 0.45);
         let talks = frame.bubble.map(|bubble| speech.say(bubble, frame.unit, most));
         match talks {
@@ -208,7 +209,6 @@ struct Him {
     unit: f32,
     shown: bool,
     canvas: Option<Canvas>,
-    parts: Vec<Part>,
     /// From a pressed pointer to where on him it counts.
     grip: Point,
 }
@@ -224,7 +224,7 @@ impl Him {
     fn new() -> Him {
         let extra = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         let window = make(w!("PixiHim"), extra, None, Some(hears));
-        Him { window, at: Point::default(), unit: 0.0, shown: false, canvas: None, parts: Vec::new(), grip: Point::default() }
+        Him { window, at: Point::default(), unit: 0.0, shown: false, canvas: None, grip: Point::default() }
     }
 
     /// As `Life::middle` has it.
@@ -243,28 +243,21 @@ impl Him {
         (0..=50).map(|i| way(i as f32 / 50.0)).find(|by| app.touches(point(at.x + by.x, at.y + by.y))).unwrap_or_default()
     }
 
-    fn show(&mut self, at: Option<Point>, unit: f32, parts: Option<&[Part]>) {
+    fn show(&mut self, at: Option<Point>, unit: f32, clay: Option<&Clay>) {
         let Some(at) = at else {
             if std::mem::take(&mut self.shown) {
                 let _ = unsafe { ShowWindow(self.window, SW_HIDE) };
             }
             return;
         };
-        let new = self.canvas.is_none() || self.unit != unit;
-        if new {
+        if self.canvas.is_none() || self.unit != unit {
             self.canvas = Some(Canvas::new(unit));
         }
         let to = POINT { x: at.x.round() as i32, y: at.y.round() as i32 };
         let moved = (to.x, to.y) != (self.at.x.round() as i32, self.at.y.round() as i32);
         (self.at, self.unit) = (at, unit);
-        if let Some(parts) = parts {
-            self.parts.clear();
-            self.parts.extend_from_slice(parts);
-        }
-        if let Some(canvas) = &mut self.canvas
-            && (new || parts.is_some())
-        {
-            canvas.paint(&self.parts);
+        if let (Some(canvas), Some(clay)) = (&mut self.canvas, clay) {
+            canvas.paint(clay);
             canvas.picture.show(self.window, to);
         } else if moved {
             let _ = unsafe { SetWindowPos(self.window, None, to.x, to.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
@@ -278,7 +271,7 @@ impl Him {
 
 impl Canvas {
     fn new(unit: f32) -> Canvas {
-        let painter = Painter::new(meshes(), unit);
+        let painter = Painter::new(unit);
         let size = painter.size;
         // The same circle as `App::touches`.
         let (middle, radius) = ((CANVAS / 2.0 * unit, (BASE - HEIGHT * 0.45) * unit), HEIGHT * 0.5 * unit);
@@ -289,8 +282,8 @@ impl Canvas {
         Canvas { takes: takes.collect(), picture: Picture::new(size, size), painter }
     }
 
-    fn paint(&mut self, parts: &[Part]) {
-        self.painter.paint(parts);
+    fn paint(&mut self, clay: &Clay) {
+        self.painter.paint(clay);
         let size = self.painter.size;
         let pixels = self.picture.pixels();
         pixels.copy_from_slice(&self.painter.pixels);

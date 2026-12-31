@@ -1,0 +1,27 @@
+{
+	"name": "Buddy",
+	"about": "Neat clay. Clippy's eyes and brows, thin arms, white gloves.",
+	"speaks": "Eager and helpful, a little too much, never offended.",
+	"clay": {
+		"round": 26,
+		"depth": 150,
+		"lump": 5,
+		"uneven": 0.05,
+		"seed": 1,
+		"dents": [[0, 60, 500, 75, 44, 7], [1, -215, 300, 75, 40, 6], [2, 215, 120, 75, 42, 7], [1, -280, 120, 30, 38, 7], [0, -130, 560, 20, 46, 7]]
+	},
+	"eyes": { "left": {"at": [124, 36, 78], "size": [80, 94, 30]}, "right": {"at": [296, 36, 78], "size": [80, 94, 30]} },
+	"brows": {
+		"left": { "at": [112, -78, 66], "wide": 96, "bent": 19, "thick": [11, 11], "lean": 8 },
+		"right": { "at": [310, -78, 66], "wide": 96, "bent": 19, "thick": [11, 11], "lean": 8 }
+	},
+	"hands": { "left": {"size": 1.16}, "right": {"size": 1.16} },
+	"when": {
+		"habit": {
+			"brows": { "*": {"lean": 14, "lift": 16} },
+			"eyes": { "*": {"lower": 0.2} },
+			"hands": { "right": {"at": [600, 40, 40], "turn": 12, "fingers": "open", "bend": -40, "moves": [{"turn": 17, "every": 0.63}]} }
+		},
+		"angry": { "brows": {"*": {"lean": -30, "lift": 2, "bent": 12}} }
+	}
+}

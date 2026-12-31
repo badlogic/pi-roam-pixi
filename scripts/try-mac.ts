@@ -3,6 +3,7 @@
 //   node --import @earendil-works/pi-roam/v1/testing/register scripts/try-mac.ts FOLDER
 
 import { execFileSync } from "node:child_process";
+import { READY } from "../looks.ts";
 import { isPixis, script, TOOLS, World } from "../test/world.ts";
 
 const folder = process.argv[2]!;
@@ -36,6 +37,13 @@ await world.say(session, "Go to the front window and say its name");
 const entries = await world.entries(session, (all) => JSON.stringify(all.at(-1)?.model).includes("Done."), "the turn");
 console.log(JSON.stringify(entries.at(-2)?.model).slice(0, 400), entries.filter(isPixis).length);
 shoot("said");
+for (const look of READY.keys()) {
+	const since = Date.now();
+	await world.edit(session, (edit, ctx) => edit.wear({ look, changes: {} }, ctx));
+	console.log(look, "asked for in", Date.now() - since, "ms");
+	await pause(2500);
+	shoot(look);
+}
 await world.setOut(session, false);
 await world.where(session, ({ kind }) => kind === "away", "in");
 await pause(500);

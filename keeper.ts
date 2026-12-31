@@ -30,8 +30,9 @@ import { Gives, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server"
 import { MachineConnections, machineDenial, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { AgentKind, SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { bodyFile } from "./body-file.ts";
-import { Body } from "./body-process.ts";
+import { Body, BodyRefused } from "./body-process.ts";
 import { type CreatureId, CreatureKind, Creatures, type Whereabouts } from "./contract.ts";
+import { finished, type Wears } from "./looks.ts";
 import { messages } from "./messages.ts";
 import { NAME } from "./name.ts";
 import { CreatureState } from "./own.ts";
@@ -194,9 +195,21 @@ export class Keeper {
 		// Whatever comes first ends the stay; the others end with it.
 		const { context, cancel } = withCancel(root);
 		try {
+			let worn = await until(shown.wears, (now) => now !== undefined, context);
+			await dress(out.body, worn, context);
 			this.#out.set(session, out);
 			await this.#says(creature, { kind: "here", machine: name, why: "" }, root);
+			const changes = async (): Promise<undefined> => {
+				for (;;) {
+					worn = await until(shown.wears, (now) => now !== worn, context);
+					// Refused, he keeps what he has on; that he can't wear it was said to whoever put it on.
+					await dress(out.body, worn, context).catch((error) => {
+						if (!(error instanceof BodyRefused)) throw error;
+					});
+				}
+			};
 			const ended = await Promise.race([
+				changes(),
 				out.body.ended,
 				until(shown.out, (now) => !now, context).then(() => undefined),
 				until(agent.location, (now) => now?.machine !== machine, context).then(() => undefined),
@@ -305,6 +318,11 @@ export class Keeper {
 	set life(context: Context) {
 		this.#context = context;
 	}
+}
+
+/** Puts on him what he is to wear. */
+async function dress(body: Body, wears: Wears, context: Context): Promise<void> {
+	await body.ask({ do: "wear", look: finished(wears), size: 1 }, context);
 }
 
 type ControlOf = Awaited<ReturnType<typeof controlOf>>;

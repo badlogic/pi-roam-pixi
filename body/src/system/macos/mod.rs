@@ -24,7 +24,7 @@ use objc2_core_graphics::{
 use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize};
 
 use crate::app::{App, Bubble};
-use crate::pose::CANVAS;
+use crate::form::CANVAS;
 use crate::wire::{self, Heard, REQUEST};
 use crate::world::{Point, Rect, Screen, Window, World, point, rect};
 use bubble::Shown;
@@ -45,6 +45,8 @@ struct Here {
     metal: Metal,
     /// Pixels to a point where he is.
     scale: f32,
+    /// Points to one of his own.
+    unit: f32,
     body: Retained<Panel>,
     hands: Retained<Hands>,
     bubble: Option<Shown>,
@@ -80,6 +82,7 @@ pub fn run(app: App) -> ! {
             world: World::default(),
             metal,
             scale: 2.0,
+            unit: 1.0,
             body,
             hands,
             bubble: None,
@@ -142,8 +145,14 @@ impl Here {
             let snapped = |v: f32| CGFloat::from((v * self.scale).round() / self.scale);
             self.body.setFrameTopLeftPoint(NSPoint::new(snapped(at.x), snapped(self.height - at.y)));
         }
-        if let Some(parts) = frame.parts {
-            self.metal.paint(parts);
+        if frame.unit != self.unit {
+            self.unit = frame.unit;
+            let side = CGFloat::from(CANVAS * self.unit);
+            self.body.setContentSize(NSSize::new(side, side));
+            self.metal.rescale(self.scale * self.unit, self.scale);
+        }
+        if let Some(clay) = frame.clay {
+            self.metal.paint(clay);
         }
         let bubble = frame.bubble.cloned();
         self.speak(mtm, bubble.as_ref());
@@ -165,7 +174,8 @@ impl Here {
             let scale = self.body.screen().map_or(2.0, |s| s.backingScaleFactor() as f32);
             if scale != self.scale {
                 self.scale = scale;
-                self.metal.rescale(scale);
+                self.metal.rescale(scale * self.unit, scale);
+                self.app.redraw();
             }
         }
         self.world.pointer = self.pointer();

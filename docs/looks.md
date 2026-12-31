@@ -1,0 +1,87 @@
+# Looks
+
+A look is one JSON object: data, no code. It says only what differs from what it is laid over, and everything in it has a
+name. The ready ones are in `looks/`; a new one is one more file there, named in `looks.ts`.
+
+A person's Pixi is a ready look and changes on it. The same rule puts everything together: a group is changed part by part,
+`null` takes a part away, a number, a text or a list replaces what was there. `looks/base.json` lies under every look: the
+logo's blocks and colours, two hands, and what each mood does.
+
+```json
+{
+	"name": "Pip",
+	"about": "Two big eyes, a button nose, a feather that never sits still.",
+	"speaks": "Short and curious.",
+	"colours": { "nose": "#d9635f" },
+	"eyes": {
+		"left": { "at": [120, 40, 86], "size": [66, 72, 40], "pupil": 0.4 },
+		"right": { "at": [300, 40, 86], "size": [66, 72, 40], "pupil": 0.4 }
+	},
+	"solids": {
+		"nose": { "at": [210, 96, 90], "size": [16, 13, 12], "colour": "nose" },
+		"feather": {
+			"kind": "roll", "at": [210, -10, 0], "by": [230, -70, 0], "to": [280, -90, 0], "thick": [9, 14, 5], "colour": "blue",
+			"moves": [{ "turn": 8, "every": 1.6, "in": ["calm", "happy"] }]
+		}
+	},
+	"when": {
+		"sad": { "eyes": { "*": { "upper": 0.4 } }, "solids": { "tear": { "at": [150, 120, 100], "size": [9, 13, 8], "colour": "blue" } } },
+		"sleep": { "solids": { "feather": { "to": [250, -30, 0] } } }
+	}
+}
+```
+
+## Places
+
+`[x, y, z]` in the logo's units: 140 are one of its cells. x goes right, **y goes down**, z towards the viewer. The red block
+reaches from 0, 0 to 420, 280, he stands on y = 560, and the front of the blocks is at z = 75 (half of `clay.depth`). Things
+on his face are at z 70 to 110. Angles are degrees, clockwise as the viewer sees it.
+
+`on` says what a part moves with: `body`, `red`, `blue`, `yellow`, `ground`, a hand (`"left hand"`) or an eye (`"left eye"`).
+On a hand or an eye the place counts from its middle. "Left" is where the viewer sees it.
+
+A colour is a name from `colours` or `"#d9a93a"`. Changing `colours.red` recolours all that is red.
+
+## What there is
+
+| Group | A part is | Its fields |
+| --- | --- | --- |
+| `clay` | how his clay is worked | `round` 4 to 66: how round the blocks are · `depth` 60 to 260 · `lump` 0 to 20: how far out of true · `uneven` 0 to 0.3: rolled pieces · `lumps` 0 to 2: both together · `seed`: another hand's work · `dents`: up to 16 of `[block 0 to 2, x, y up from the ground, z, wide, deep]` |
+| `blocks` | `red`, `blue`, `yellow` | `colour`, `turn` around the place `around`, `by` (moved), `moves` |
+| `hold` | how he holds himself | `yaw`, `pitch`, `roll` · `bend` -0.5 to 0.5 · `squash` 0.5 to 1.4 · `hop` `[high, seconds]` · `sway` `[degrees, seconds]` · `jitter` 0 to 20 · `pull` `[x, y, right, down, wide]`: clay pulled out · `grip`: where somebody holds him |
+| `eyes` | up to 6, any names | `kind` `ball`, `dot` · `on`, `at`, `size` · `pupil` 0.05 to 0.95 · `slit` `[wide, high]` · `reach` · `thick` · `white`, `ink`, `lid` · `upper`, `lower` 0 to 1: how far the lids are closed · `tilt` · `stalk` `[x, y, thick at the foot, at the eye]` · `moves` |
+| `brows` | up to 6 | `on`, `at`, `wide`, `bent`, `thick` `[ends, middle]`, `colour`, `lean` (the outer end falls), `lift`, `moves` |
+| `hands` | up to 6 | `kind` `glove`, `paddle`, `dough`, `mitt`, `bare` (an arm alone) · `on`, `shoulder`: where the arm begins · `at`: where the hand is · `turn`: 0 with the fingers up · `fingers` `open`, `fist`, `rest`, `point` · `flip` · `size` · `colour`, `arm`: its colours · `thick` `[shoulder, hand]`, 0: no arm · `bend`, `elbow` · `moves` |
+| `solids` | up to 60: anything else, from a hat to a cup | `kind` `ball`, `bar`, `roll`, `wheel` · `on`, `at`, `colour`, `shine` 0 to 3 · `size`: a ball's from its middle, a bar's whole · `round`, `turn` `[nod, turn, lean]` · a roll goes from `at` over `by` to `to` (which moves with `onto`), `thick` `[start, middle, end]`, `flat` · a wheel is turned: `shape`, 2 to 12 of `[how far out, how high]` · `drift`: how far it goes with where he looks · `moves` |
+
+`name`, `about` and `speaks` are texts for people and agents: `speaks` is how he talks.
+
+## Moods
+
+`when` holds changes for what he feels and does. First comes what he feels: `happy`, `love`, `sad`, `angry`, `surprised`, `sleepy`,
+`think`, `sleep`. Over it comes what he does: `walk`, `sit`, `held`, `fall`, `cling`, `dizzy`, `wave`, `habit` (a small thing he
+does now and then). What a mood changes glides there; what can't be half way changes at once.
+
+- `"*"` changes every part of a group: `"eyes": { "*": { "upper": 0.3 } }`. The parts named come after it.
+- A part he doesn't have comes with a mood when it says where it is (`at`). One the look took away stays away.
+- `clay` stays the same in every mood.
+- Lids shut in sleep and blinks come by themselves, and so does the look of his eyes.
+
+## Moves
+
+A part may have one or two small repeated movements:
+`{ "turn": degrees, "shift": [right, up], "every": seconds, "after": 0 to 1, "one_way": true, "in": ["calm"] }`. `every` is 0.17
+to 20; `after` starts one later than another; without `in` it moves in all moods. In rest they play now and then for a moment, asleep
+never. Nothing else moves by itself: no curves, no scripts.
+
+## What he can wear
+
+He is checked in every mood before he puts a look on, and one that fails is refused with the place and what is allowed there:
+`eyes.left.pupil is 7, it goes from 0.05 to 0.95`. Besides the bounds above:
+
+- at most 8,000 triangles in every mood (the ready ones take 3,300 to 5,700),
+- nothing reaches out of his canvas in any mood: 1.3 times his height to each side of his middle, 0.8 above his head, 0.7
+  below the ground (he is drawn 80 points high whatever his look, a tall hat makes the rest smaller),
+- the changes on a look are at most 32 KB, and no number is beyond 1,000.
+
+A field with a wrong name is an error, so a typing mistake never passes in silence.

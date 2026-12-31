@@ -1,0 +1,61 @@
+{
+	"name": "Peep",
+	"about": "One big eyeball pressed into the logo's gap. Paddle hands.",
+	"speaks": "Sees everything, says little. Short, dry remarks.",
+	"clay": {
+		"round": 34,
+		"depth": 165,
+		"lump": 7,
+		"uneven": 0.07,
+		"seed": 2,
+		"dents": [[0, -190, 490, 82, 50, 9], [0, 90, 420, 82, 46, 9], [1, -210, 180, 82, 50, 9], [2, 215, 190, 82, 50, 10], [1, -75, 210, 82, 40, 7], [0, 20, 560, 30, 50, 8]]
+	},
+	"eyes": { "one": {"on": "body", "at": [210, 210, 14], "size": [82, 82, 84], "pupil": 0.5, "upper": 0.14, "reach": 0.42, "thick": 13} },
+	"brows": { "one": {"at": [210, 78, 86], "wide": 140, "bent": 14, "thick": [13, 15], "colour": "ink", "lean": 0} },
+	"hands": {
+		"left": { "kind": "paddle", "colour": "yellow", "at": [-70, 440, 0], "shoulder": [6, 230, 0] },
+		"right": { "kind": "paddle", "colour": "blue", "at": [512, 246, 56], "shoulder": [414, 190, 0] }
+	},
+	"when": {
+		"happy": {
+			"hold": { "hop": [90, 0.95] },
+			"eyes": { "one": {"upper": 0.05, "lower": 0.42} },
+			"brows": { "one": {"lean": 0, "lift": 24, "bent": 34} },
+			"hands": { "left": {"at": [-92, 110, 20]}, "right": {"at": [520, 55, 20]} }
+		},
+		"love": {
+			"eyes": { "one": {"upper": 0.05, "lower": 0.3, "pupil": 0.6} },
+			"brows": { "one": {"lean": 0, "lift": 24, "bent": 34} },
+			"hands": { "left": {"at": [-80, 200, 40]}, "right": {"at": [510, 160, 40]} }
+		},
+		"sad": {
+			"eyes": { "one": {"upper": 0.3} },
+			"brows": { "one": {"lean": 0, "lift": -2, "bent": 32} },
+			"hands": { "left": {"at": [-60, 490, 10]}, "right": {"at": [496, 430, 30]} }
+		},
+		"angry": {
+			"eyes": { "one": {"upper": 0.34, "lower": 0.1, "tilt": 0} },
+			"brows": { "one": {"lean": 0, "lift": -28, "bent": -30} },
+			"hands": { "right": {"at": [490, 420, 40]} }
+		},
+		"surprised": {
+			"eyes": { "one": {"upper": 0, "pupil": 0.33} },
+			"brows": { "one": {"lean": 0, "lift": 38, "bent": 34} },
+			"hands": { "left": {"at": [-86, 150, 20]}, "right": {"at": [514, 110, 20]} }
+		},
+		"sleepy": { "brows": {"one": {"lean": 0, "lift": -26, "bent": -6}} },
+		"think": {
+			"eyes": { "one": {"upper": 0.2} },
+			"brows": { "one": {"lean": -12, "lift": 14, "bent": 10} },
+			"hands": { "left": {"at": [-74, 420, 0]}, "right": {"at": [352, 424, 120]} }
+		},
+		"sleep": {
+			"hold": { "squash": 0.86 },
+			"brows": { "one": {"lean": 3, "lift": -30, "bent": -10} },
+			"hands": { "left": {"at": [-60, 540, 30]}, "right": {"at": [500, 300, 70]} }
+		},
+		"held": { "hands": {"left": {"at": [-80, 360, 10]}, "right": {"at": [478, -112, 10]}}, "hold": {"roll": -16} },
+		"wave": { "brows": {"one": {"lean": -4, "lift": 18, "bent": 20}}, "hands": {"right": {"at": [545, 70, 20], "moves": [{"shift": [20, 0], "every": 0.57}]}} },
+		"habit": { "brows": {"one": {"lean": 0, "lift": 14}}, "hands": {"left": {"moves": [{"shift": [0, 16], "every": 1.3}]}} }
+	}
+}

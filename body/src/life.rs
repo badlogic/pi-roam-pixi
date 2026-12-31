@@ -5,7 +5,7 @@ use crate::wire::Mood;
 use crate::world::{Point, Rect, Window, World, point, rect};
 
 /// His height, in his own points.
-pub const HEIGHT: f32 = 78.0;
+pub const HEIGHT: f32 = 80.0;
 /// Half his width where he stands, on two of his blocks: how much room he needs.
 const FOOT: f32 = 20.0;
 const GRAVITY: f32 = 2400.0;
@@ -24,6 +24,10 @@ const PAUSE: f32 = 1.0;
 /// How often he looks up while nothing about him moves, and asleep: a window under him may move.
 const RESTS: f32 = 0.125;
 const SLEEPS: f32 = 0.5;
+/// How long one of his poses is held, as clay is animated.
+pub const POSE: f32 = 1.0 / 12.0;
+/// Held, he hangs this far below the hand, in his own points.
+const HANGS: f32 = 100.0;
 
 /// What holds him up.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,7 +52,13 @@ pub enum Act {
     Sleep,
     Dizzy { until: f32 },
     Wave { until: f32 },
+    /// Does what only his look does.
+    Habit { until: f32 },
 }
+
+/// How long each of these takes.
+pub const WAVES: f32 = 2.0;
+pub const HABIT: f32 = 2.6;
 
 /// What happened to him.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -112,6 +122,8 @@ pub struct Life {
     pub time: f32,
     /// Own points to the world's.
     pub unit: f32,
+    /// How large a person wants him, 1 as he is.
+    pub size: f32,
     left: f32,
     whim: f32,
     blink: f32,
@@ -150,6 +162,7 @@ impl Life {
             talking: false,
             time: 0.0,
             unit: 1.0,
+            size: 1.0,
             left: 0.0,
             whim: 3.0,
             blink: 2.0,
@@ -167,7 +180,7 @@ impl Life {
     /// Falls in from the top of the main screen.
     pub fn enter(&mut self, world: &World) {
         let Some(screen) = world.screens.first() else { return };
-        self.unit = screen.unit;
+        self.unit = screen.unit * self.size;
         self.feet = point(screen.work.x + screen.work.width * 0.7, screen.work.y + HEIGHT * self.unit);
         self.speed = Point::default();
         self.place = Place::Air;
@@ -183,6 +196,11 @@ impl Life {
         point(self.feet.x, self.feet.y - HEIGHT * 0.45 * self.unit)
     }
 
+    /// Where somebody holds him now.
+    pub fn hand(&self) -> Option<Point> {
+        matches!(self.place, Place::Held { .. }).then(|| self.hold.as_ref().map(|h| h.trail[h.trail.len() - 1].1)).flatten()
+    }
+
     /// The box his body fills, standing.
     pub fn body(&self) -> Rect {
         let (w, h) = (HEIGHT * 0.92 * self.unit, HEIGHT * self.unit);
@@ -195,19 +213,22 @@ impl Life {
         (at.x - m.x).hypot(at.y - m.y) < r
     }
 
-    /// How long until he has to live on: a step while anything about him moves, else until he looks up again.
+    /// How long until he has to live on: a step while he goes somewhere, a pose while only he changes, else until he looks up.
     pub fn pace(&self) -> f32 {
-        let still = matches!(self.place, Place::Ground | Place::Top { .. } | Place::Cling { .. })
-            && matches!(self.act, Act::Rest | Act::Sit { .. } | Act::Sleep)
-            && (self.squash, self.squash_speed, self.angle) == (0.0, 0.0, 0.0)
-            && (self.facing, self.gaze) == (self.side, self.looks)
-            && (self.lids == self.open() && self.time <= self.blink)
-            && self.time - self.carried > 0.4
-            && self.going.is_none();
-        match (still, self.act) {
-            (false, _) => STEP,
-            (true, Act::Sleep) => SLEEPS,
-            (true, _) => (self.blink - self.time).clamp(STEP, RESTS),
+        let glides = matches!(self.place, Place::Air | Place::Held { .. })
+            || matches!(self.act, Act::Walk { .. } | Act::Crouch { .. })
+            || self.time - self.carried < 0.4
+            || self.going.is_some();
+        let stirs = !matches!(self.act, Act::Rest | Act::Sit { .. } | Act::Sleep)
+            || (self.squash, self.squash_speed, self.angle) != (0.0, 0.0, 0.0)
+            || (self.facing, self.gaze) != (self.side, self.looks)
+            || self.lids != self.open()
+            || self.time > self.blink;
+        match (glides, stirs, self.act) {
+            (true, _, _) => STEP,
+            (_, true, _) => POSE,
+            (_, _, Act::Sleep) => SLEEPS,
+            _ => (self.blink - self.time).clamp(STEP, RESTS),
         }
     }
 
@@ -239,7 +260,7 @@ impl Life {
 
     pub fn wave(&mut self) {
         if self.stands() {
-            self.act = Act::Wave { until: self.time + 1.4 };
+            self.act = Act::Wave { until: self.time + WAVES };
         }
     }
 
@@ -354,12 +375,18 @@ impl Life {
     fn tick(&mut self, world: &World) {
         let was = self.feet;
         if let Some(screen) = world.screen(self.middle()) {
-            self.unit = screen.unit;
+            self.unit = screen.unit * self.size;
         }
         match self.place {
             Place::Held { .. } => {
                 let swing = self.hold.as_ref().map_or(0.0, |h| h.trail[h.trail.len() - 1].1.x - h.trail[0].1.x) / self.unit;
                 self.angle += ((swing * 0.006).clamp(-0.6, 0.6) - self.angle) * 0.15;
+                // He lets himself down from where he was grabbed until he hangs from the hand.
+                if let (Place::Held { by }, Some(hold)) = (&mut self.place, &self.hold) {
+                    *by = point(towards(by.x, 0.0, 0.2), towards(by.y, HANGS, 0.2));
+                    let at = hold.trail[hold.trail.len() - 1].1;
+                    self.feet = point(at.x + by.x * self.unit, at.y + by.y * self.unit);
+                }
             }
             Place::Air => self.fly(world),
             Place::Ground => match world.screen(self.feet) {
@@ -554,7 +581,7 @@ impl Life {
         }
         match self.act {
             Act::Crouch { .. } => self.act = Act::Rest,
-            Act::Sit { until } | Act::Dizzy { until } | Act::Wave { until } if self.time > until => {
+            Act::Sit { until } | Act::Dizzy { until } | Act::Wave { until } | Act::Habit { until } if self.time > until => {
                 self.act = Act::Rest;
                 self.whim = self.time + self.between(1.0, 4.0);
             }
@@ -642,10 +669,12 @@ impl Life {
             return;
         }
         let what = self.dice();
-        if what < 0.45 {
+        if what < 0.24 {
+            self.act = Act::Habit { until: self.time + HABIT };
+        } else if what < 0.5 {
             let far = self.between(50.0, 260.0) * self.unit;
             self.act = Act::Walk { to: self.feet.x + if self.dice() < 0.5 { -far } else { far } };
-        } else if what < 0.65 {
+        } else if what < 0.68 {
             self.act = Act::Sit { until: self.time + self.between(6.0, 20.0) };
         } else if what < 0.8 {
             let near: Vec<u64> = world.windows.iter().filter(|w| self.room_above(w, world) && self.landing(w.id, world).is_some_and(|to| (to.x - self.feet.x).abs() < 700.0 * self.unit)).map(|w| w.id).collect();
@@ -899,7 +928,7 @@ mod tests {
     }
 
     #[test]
-    fn carried_to_a_sharper_screen_he_stays_where_he_was_held() {
+    fn carried_to_a_sharper_screen_he_hangs_from_the_same_hand() {
         let mut world = desk(vec![]);
         world.screens.push(Screen { frame: rect(1440.0, 0.0, 2880.0, 1800.0), work: rect(1440.0, 0.0, 2880.0, 1800.0), unit: 2.0 });
         let mut life = standing(&world, 1200.0);
@@ -910,7 +939,8 @@ mod tests {
             life.drag(at);
         }
         assert_eq!(life.unit, 2.0);
-        assert!((life.middle().x - at.x).abs() < 1.0 && (life.middle().y - at.y).abs() < 6.0, "{:?} for {at:?}", life.middle());
+        assert_eq!(life.hand(), Some(at));
+        assert!((life.feet.x - at.x).abs() < 1.0 && (life.feet.y - at.y - HANGS * 2.0).abs() < 1.0, "{:?} for {at:?}", life.feet);
     }
 
     #[test]
@@ -919,7 +949,7 @@ mod tests {
         let mut life = standing(&world, 1200.0);
         drag(&mut life, &world, point(-700.0, -300.0), 60);
         // The hand rests before it lets go.
-        let at = point(life.middle().x, life.middle().y);
+        let at = life.hand().unwrap();
         for _ in 0..12 {
             life.step(STEP, &world);
             life.drag(at);

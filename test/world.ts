@@ -51,7 +51,8 @@ async function prepared() {
 	// The repository can't be a test server's plugin: Pi Roam's own plugins lie in its `node_modules`.
 	const plugin = join(folder, "plugin");
 	for (const name of await readdir(ROOT))
-		if (/\.(ts|tsx|json)$/.test(name) && name !== "package-lock.json") await cp(join(ROOT, name), join(plugin, name));
+		if (name === "looks" || (/\.(ts|tsx|json)$/.test(name) && name !== "package-lock.json"))
+			await cp(join(ROOT, name), join(plugin, name), { recursive: true });
 	process.env.PIXI_REAL_BODY = join(ROOT, "body/target/release/desktop-creature");
 	process.env.PIXI_BODY_LINUX = join(ROOT, "test/body.mjs");
 	process.env.PIXI_HANDS = join(folder, "hands.sock");
@@ -131,22 +132,19 @@ export class World {
 	/** The creature of `session` once `test` holds of where he is. */
 	where(session: SessionId, test: (where: Whereabouts) => boolean, what: string): Promise<Whereabouts> {
 		return this.as(async (ctx) => {
-			const workspace = session as unknown as WorkspaceId;
-			const held = await ctx.get(ThingsList, { workspace, kind: CreatureKind.name, from: "here" });
-			const { rows } = await until(held.list, (list) => list.rows.length > 0, within(`${what}: the creature`, ctx));
-			const thing = await ctx.get(CreatureKind.contract, { workspace, thing: idOf(CreatureKind, rows[0]!)! });
-			return until(withTicks(thing, "read")!.where, test, within(what, ctx));
+			return until(withTicks(await creatureOf(session, ctx), "read")!.where, test, within(what, ctx));
 		});
 	}
 
 	/** Lets the creature of `session` out, or takes him in, as the owner. */
 	setOut(session: SessionId, out: boolean): Promise<void> {
+		return this.edit(session, (edit, ctx) => edit.setOut({ out }, ctx));
+	}
+
+	/** Does something to the creature of `session` as the owner. */
+	edit(session: SessionId, act: (edit: Edit, ctx: Ctx<PiRoamPrincipal>) => Promise<unknown>): Promise<void> {
 		return this.as(async (ctx) => {
-			const workspace = session as unknown as WorkspaceId;
-			const held = await ctx.get(ThingsList, { workspace, kind: CreatureKind.name, from: "here" });
-			const { rows } = await until(held.list, (list) => list.rows.length > 0, within("the creature", ctx));
-			const thing = await ctx.get(CreatureKind.contract, { workspace, thing: idOf(CreatureKind, rows[0]!)! });
-			await withTicks(thing, "edit")!.setOut({ out }, ctx);
+			await act(await editOf(session, ctx), ctx);
 		});
 	}
 
@@ -174,6 +172,19 @@ export class World {
 	}
 }
 
+/** The creature of `session`, once it is there. */
+async function creatureOf(session: SessionId, ctx: Ctx<PiRoamPrincipal>) {
+	const workspace = session as unknown as WorkspaceId;
+	const held = await ctx.get(ThingsList, { workspace, kind: CreatureKind.name, from: "here" });
+	const { rows } = await until(held.list, (list) => list.rows.length > 0, within("the creature", ctx));
+	return ctx.get(CreatureKind.contract, { workspace, thing: idOf(CreatureKind, rows[0]!)! });
+}
+
+/** What somebody who may change the creature does with it. */
+type Edit = Awaited<ReturnType<typeof editOf>>;
+const editOf = async (session: SessionId, ctx: Ctx<PiRoamPrincipal>) =>
+	withTicks(await creatureOf(session, ctx), "edit")!;
+
 type Feed = Awaited<ReturnType<typeof feedOf>>;
 
 async function feedOf(session: SessionId, ctx: Ctx<PiRoamPrincipal>) {
@@ -191,9 +202,10 @@ export function isPixis(entry: EntryRecord): boolean {
 	return author?.kind === "plugin" && author.plugin === "badlogic.pixi";
 }
 
-/** What he shows: his place, his bubble. */
+/** What he shows: his place, his look, his bubble. */
 export type Shown = {
 	readonly at: readonly [number, number] | null;
+	readonly wears: string | null;
 	readonly bubble: { readonly text: string; readonly hint: string | null; readonly buttons: readonly string[] } | null;
 };
 

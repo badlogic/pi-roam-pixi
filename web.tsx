@@ -12,7 +12,8 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
-import { CreatureKind, CreatureView, LookKind, LookView, PIXI_SWITCHES, PixiToolsKind } from "./contract.ts";
+import { CreatureKind, CreatureView, PIXI_SWITCHES, PixiToolsKind } from "./contract.ts";
+import { READY } from "./looks.ts";
 import { messages } from "./messages.ts";
 
 export default defineFacet((_host, self) => {
@@ -25,14 +26,9 @@ export default defineFacet((_host, self) => {
 				title: messages.message("view"),
 				area: "main",
 				component: Creature,
-				read: ["out", "where"],
+				read: ["out", "where", "wears"],
 			},
 		],
-	});
-	thingPage(self, LookKind, {
-		title: messages.message("lookTitle"),
-		icon: SmartToyIcon,
-		views: [{ id: LookView, title: messages.message("lookTitle"), area: "main", component: Looks, read: ["wears"] }],
 	});
 	switchesPage(self, PixiToolsKind, {
 		makeRow: CheckRow,
@@ -54,14 +50,9 @@ export default defineFacet((_host, self) => {
 	self.contribute(Translations, messages.translations);
 });
 
-/** How he looks. */
-function Looks({ held }: ThingViewProps<typeof LookKind, ["wears"]>) {
-	return <Text data-pixi-look={held.data.wears}>{held.data.wears}</Text>;
-}
-
 /** Where he is, and the way out or in for those who may. */
-function Creature({ held }: ThingViewProps<typeof CreatureKind, ["out", "where"]>) {
-	const { out, where } = held.data;
+function Creature({ held }: ThingViewProps<typeof CreatureKind, ["out", "where", "wears"]>) {
+	const { out, where, wears } = held.data;
 	const { t } = useMessages(messages);
 	const action = useAction(held);
 	const edit = held.can.edit;
@@ -83,6 +74,21 @@ function Creature({ held }: ThingViewProps<typeof CreatureKind, ["out", "where"]
 				>
 					{out ? t("takeIn") : t("letOut")}
 				</Button>
+			)}
+			{edit !== undefined && (
+				<Stack direction="row" gap="small">
+					{[...READY].map(([look, { name }]) => (
+						<Button
+							key={look}
+							aria-pressed={look === wears.look}
+							data-pixi-look={look}
+							hierarchy={look === wears.look ? "primary" : "secondary"}
+							onClick={() => action.run((ctx) => edit.wear({ look, changes: {} }, ctx))}
+						>
+							{String(name)}
+						</Button>
+					))}
+				</Stack>
 			)}
 			<ErrorLine text={action.error} />
 		</Stack>

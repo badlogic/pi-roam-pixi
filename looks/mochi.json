@@ -1,0 +1,123 @@
+{
+	"name": "Mochi",
+	"about": "The softest. Dot eyes, dough balls for hands. Pulls like dough.",
+	"speaks": "Gentle, cheerful, few words. Never sarcastic.",
+	"clay": {
+		"round": 52,
+		"depth": 185,
+		"lump": 11,
+		"uneven": 0.09,
+		"seed": 3,
+		"dents": [[0, -60, 500, 92, 60, 8], [1, -225, 220, 92, 60, 14], [2, 220, 150, 92, 60, 12], [1, -280, 330, 0, 60, 12], [0, 90, 560, 0, 60, 12], [0, 70, 360, 92, 50, 10], [2, 280, 220, 20, 46, 10]]
+	},
+	"hold": { "jitter": 7 },
+	"eyes": {
+		"left": { "kind": "dot", "at": [126, 70, 93], "size": [21, 24, 13], "reach": 0.6 },
+		"right": { "kind": "dot", "at": [294, 70, 93], "size": [21, 24, 13], "reach": 0.6 }
+	},
+	"solids": {
+		"cheek": { "at": [74, 106, 88], "size": [27, 16, 8], "colour": "cheek", "drift": [6, 0] },
+		"cheek2": { "at": [346, 106, 88], "size": [27, 16, 8], "colour": "cheek", "drift": [6, 0] },
+		"mouth": { "kind": "roll", "at": [186, 91, 94], "by": [198, 114, 94], "to": [210, 93, 94], "thick": [5.5, 5.5, 5.5], "colour": "ink", "drift": [13, 6] },
+		"mouth2": { "kind": "roll", "at": [210, 93, 94], "by": [222, 114, 94], "to": [234, 91, 94], "thick": [5.5, 5.5, 5.5], "colour": "ink", "drift": [13, 6] }
+	},
+	"hands": { "left": {"kind": "dough", "colour": "yellow", "at": [-22, 292, 10]}, "right": {"kind": "dough", "colour": "blue", "at": [446, 190, 20]} },
+	"when": {
+		"happy": {
+			"hold": { "hop": [130, 0.9] },
+			"eyes": { "*": {"lower": 1} },
+			"hands": { "left": {"at": [-22, 190, 10]}, "right": {"at": [446, 110, 20]} },
+			"solids": {
+				"mouth": null,
+				"mouth2": null,
+				"open": { "at": [210, 98, 91], "size": [27, 22, 9], "colour": "ink", "drift": [13, 6] },
+				"tongue": { "at": [210, 107, 96], "size": [17, 10, 8], "colour": "cheek", "drift": [13, 6] }
+			}
+		},
+		"love": {
+			"eyes": { "*": {"lower": 1} },
+			"hands": { "left": {"at": [-22, 220, 30]}, "right": {"at": [446, 150, 30]} },
+			"solids": {
+				"mouth": null,
+				"mouth2": null,
+				"open": { "at": [210, 98, 91], "size": [27, 22, 9], "colour": "ink", "drift": [13, 6] },
+				"tongue": { "at": [210, 107, 96], "size": [17, 10, 8], "colour": "cheek", "drift": [13, 6] }
+			}
+		},
+		"sad": {
+			"eyes": { "*": {"upper": 0} },
+			"brows": {
+				"left": { "at": [126, 34, 96], "wide": 52, "bent": 2, "thick": [6, 6], "colour": "ink", "lean": 16 },
+				"right": { "at": [294, 34, 96], "wide": 52, "bent": 2, "thick": [6, 6], "colour": "ink", "lean": 16 }
+			},
+			"hands": { "left": {"at": [-22, 380, 10]}, "right": {"at": [446, 300, 20]} },
+			"solids": {
+				"mouth": {
+					"kind": "roll",
+					"at": [188, 106, 94],
+					"by": [210, 80, 94],
+					"to": [232, 106, 94],
+					"thick": [5.5, 5.5, 5.5],
+					"colour": "ink",
+					"drift": [13, 6]
+				},
+				"mouth2": null
+			}
+		},
+		"angry": {
+			"eyes": { "*": {"upper": 0, "lower": 0} },
+			"brows": {
+				"left": { "at": [126, 34, 96], "wide": 52, "bent": 2, "thick": [6, 6], "colour": "ink", "lean": -16 },
+				"right": { "at": [294, 34, 96], "wide": 52, "bent": 2, "thick": [6, 6], "colour": "ink", "lean": -16 }
+			},
+			"hands": { "left": {"at": [-22, 320, 30]}, "right": {"at": [446, 250, 40]} },
+			"solids": {
+				"mouth": {
+					"kind": "roll",
+					"at": [190, 100, 94],
+					"by": [210, 94, 94],
+					"to": [230, 100, 94],
+					"thick": [5.5, 5.5, 5.5],
+					"colour": "ink",
+					"drift": [13, 6]
+				},
+				"mouth2": null
+			}
+		},
+		"surprised": {
+			"eyes": { "*": {"size": [24, 28, 13]} },
+			"hands": { "left": {"at": [-22, 210, 20]}, "right": {"at": [446, 120, 20]} },
+			"solids": { "mouth": null, "mouth2": null, "open": {"at": [210, 104, 93], "size": [10, 11, 7], "colour": "ink", "drift": [13, 6]} }
+		},
+		"sleepy": {
+			"eyes": { "*": {"upper": 0.6} },
+			"solids": { "mouth": null, "mouth2": null, "open": {"at": [210, 104, 93], "size": [10, 11, 7], "colour": "ink", "drift": [13, 6]} }
+		},
+		"think": {
+			"hold": { "bend": 0.1 },
+			"hands": { "right": {"at": [332, 258, 96]} },
+			"solids": {
+				"mouth": { "kind": "roll", "at": [202, 102, 94], "by": [218, 86, 94], "to": [236, 97, 94], "thick": [5.5, 5.5, 5.5], "colour": "ink", "drift": [13, 6] },
+				"mouth2": null
+			}
+		},
+		"sleep": {
+			"hold": { "squash": 0.74 },
+			"hands": { "left": {"at": [-22, 430, 20]}, "right": {"at": [500, 262, 50]} },
+			"solids": { "mouth": null, "mouth2": null, "open": {"at": [210, 104, 93], "size": [10, 11, 7], "colour": "ink", "drift": [13, 6]} }
+		},
+		"held": {
+			"hold": { "roll": 17, "squash": 1.08, "pull": [65, -40, -34, -120, 135], "grip": [45, -25, 0] },
+			"hands": { "left": {"at": [4, 14, 30]}, "right": {"at": [462, 150, 20]} },
+			"solids": {
+				"open": null,
+				"mouth": { "kind": "roll", "at": [182, 102, 94], "by": [196, 80, 94], "to": [210, 98, 94], "thick": [5.5, 5.5, 5.5], "colour": "ink", "drift": [13, 6] },
+				"mouth2": { "kind": "roll", "at": [210, 98, 94], "by": [224, 116, 94], "to": [238, 96, 94], "thick": [5.5, 5.5, 5.5], "colour": "ink", "drift": [13, 6] }
+			}
+		},
+		"fall": { "hands": {"left": {"at": [-22, 180, 10]}, "right": {"at": [446, 110, 20]}} },
+		"cling": { "hands": {"left": {"at": [0, 20, 80]}, "right": {"at": [420, 20, 80]}} },
+		"wave": { "hands": {"right": {"at": [450, 80, 40], "moves": [{"shift": [14, 6], "every": 0.57}]}} },
+		"habit": { "hold": {"squash": 0.93}, "hands": {"*": {"moves": [{"shift": [0, 18], "every": 0.5}]}} }
+	}
+}

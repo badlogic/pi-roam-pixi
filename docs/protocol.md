@@ -29,6 +29,7 @@ When its input ends, the body ends. Logs go to standard error.
 | `do` | Takes | Answers |
 | --- | --- | --- |
 | `ping` | | `{}` |
+| `wear` | `look`: a finished look (`looks.md`), `size`: 0.6 to 2 | `{}`: he has it on. He isn't seen before his first |
 | `look` | | `{ on, windows, hidden }`: the window he is on or `null`, those he sees from front to back, and whether he can be seen |
 | `say` | `text`, `hint` | `{}` at once. The bubble goes by itself; `hint` is what its empty field says |
 | `ask` | `ask` (an id), `text`, `buttons`, `hint` | `{}` at once. It stands until answered: `buttons`, or without any a field |
@@ -45,6 +46,7 @@ A window is `{ window, app, title, frame: [x, y, width, height] }`; `title` is e
 | `covered` | it is there, but nothing of it he could stand on |
 | `hidden` | he can't be seen now: the screen is locked or off, or an app fills it; also said to one on his way |
 | `lost` | it went away before he got there, or somebody picked him up |
+| `bad_look` | where the look is wrong and what is allowed there; he keeps what he has on |
 | `bad_request` | it can't be read |
 
 ## Events
