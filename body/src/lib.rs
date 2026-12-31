@@ -13,6 +13,7 @@ pub mod life;
 pub mod look;
 pub mod mind;
 pub mod paint;
+pub mod sound;
 pub mod space;
 pub mod system;
 pub mod wire;

@@ -7,6 +7,7 @@
 mod bubble;
 mod desk;
 mod pixels;
+mod sound;
 
 use std::cell::{Cell, RefCell};
 use std::io::stdout;
@@ -29,7 +30,7 @@ use crate::clay::Clay;
 use crate::form::{BASE, CANVAS};
 use crate::life::{HEIGHT, STEP};
 use crate::paint::Painter;
-use crate::wire::{self, Heard, REQUEST};
+use crate::wire::{self, Heard, REQUEST, VOICE};
 use crate::world::{Point, point};
 use bubble::Speech;
 use desk::Desk;
@@ -58,6 +59,11 @@ thread_local! {
 
 fn did(what: Did) {
     DID.with_borrow_mut(|all| all.push(what));
+}
+
+/// His voice here.
+pub fn sound() -> Box<dyn crate::sound::Sound> {
+    Box::<sound::Speaker>::default()
 }
 
 pub fn run(mut app: App) -> ! {
@@ -92,8 +98,10 @@ pub fn run(mut app: App) -> ! {
         before = now;
         world = desk.look(if him.unit > 0.0 { him.middle() } else { world.screens.first().map_or(Point::default(), |s| point(s.frame.x, s.frame.y)) });
         for message in asked {
-            if let Heard::Message(REQUEST, id, body) = message {
-                app.asked(id, &body, &world);
+            match message {
+                Heard::Message(REQUEST, id, body) => app.asked(id, &body, &world),
+                Heard::Message(VOICE, rate, samples) => app.speaks(rate, &samples),
+                _ => {}
             }
         }
         for what in happened {

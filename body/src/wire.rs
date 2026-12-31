@@ -15,6 +15,8 @@ pub const REQUEST: u8 = 2;
 pub const ANSWER: u8 = 3;
 pub const FAILURE: u8 = 4;
 pub const EVENT: u8 = 5;
+/// His voice, from the plugin: the id is its rate, the body its samples.
+pub const VOICE: u8 = 6;
 /// What a person would do, for the stand-in without a desktop alone (`system/still.rs`).
 pub const HAND: u8 = 9;
 
@@ -68,6 +70,8 @@ pub enum Request {
     Mood { mood: Mood, seconds: f32 },
     /// Puts on a finished look (`docs/looks.md`), so large. He is not to be seen before the first.
     Wear { look: Value, size: f32 },
+    /// Stops what he says aloud, at once.
+    Hush,
     /// Whether the session works on something, and what it does now; `answered`: it is done, and the answer is there.
     Busy {
         on: bool,

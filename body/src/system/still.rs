@@ -2,7 +2,7 @@
 //! kind only this one knows, `HAND`: `{ "press": [x, y] }`, `{ "drag": [x, y] }`, `{ "release": true }`, `{ "typed": "…" }`,
 //! `{ "chosen": 0 }`, `{ "closed": true }`, `{ "hidden": true }`, `{ "state": true }`; the last is answered.
 
-use std::io::stdout;
+use std::io::{Write, stdout};
 use std::process::exit;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
@@ -10,8 +10,40 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::app::App;
-use crate::wire::{self, HAND, Heard, REQUEST, Said};
+use crate::sound::Sound;
+use crate::wire::{self, HAND, Heard, REQUEST, Said, VOICE};
 use crate::world::{Screen, Window, World, point, rect};
+
+/// Lasts as long as it would, and writes it to the file `PIXI_SPEAKS` names.
+#[derive(Default)]
+struct Written(Option<Instant>);
+
+impl Sound for Written {
+    fn play(&mut self, rate: u32, samples: &[u8]) {
+        let now = Instant::now();
+        let ends = self.0.filter(|ends| *ends > now).unwrap_or(now);
+        self.0 = Some(ends + Duration::from_secs_f32(samples.len() as f32 / 2.0 / rate as f32));
+        if let Some(path) = std::env::var_os("PIXI_SPEAKS") {
+            let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path).expect("a test's file");
+            file.write_all(samples).expect("a test's file");
+        }
+    }
+
+    fn hush(&mut self) {
+        self.0 = None;
+    }
+
+    fn plays(&self) -> bool {
+        self.0.is_some_and(|ends| ends > Instant::now())
+    }
+
+    fn tick(&mut self) {}
+}
+
+/// His voice here.
+pub fn sound() -> Box<dyn Sound> {
+    Box::<Written>::default()
+}
 
 pub fn run(mut app: App) -> ! {
     let (send, heard) = channel();
@@ -35,9 +67,11 @@ pub fn run(mut app: App) -> ! {
         let wait = Duration::from_secs_f32(frame.next);
         state["wears"] = json!(app.worn());
         state["work"] = json!(app.work());
+        state["speaks"] = json!(app.is_heard());
         flush(&mut app);
         match heard.recv_timeout(wait) {
             Ok(Heard::Message(REQUEST, id, body)) => app.asked(id, &body, &world),
+            Ok(Heard::Message(VOICE, rate, samples)) => app.speaks(rate, &samples),
             Ok(Heard::Message(HAND, id, body)) => {
                 let hand: Value = serde_json::from_slice(&body).expect("a test writes JSON");
                 if let Some(on) = hand.get("hidden") {

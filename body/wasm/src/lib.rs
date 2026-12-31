@@ -10,6 +10,7 @@ use desktop_creature::figure::{Doing, Figure};
 use desktop_creature::form::{BASE, CANVAS, Worn, afford, poses};
 use desktop_creature::life::HANGS;
 use desktop_creature::paint::Painter;
+use desktop_creature::sound::Silent;
 use desktop_creature::wire::Said;
 use desktop_creature::world::{Point, Screen, World, point, rect};
 
@@ -123,7 +124,7 @@ pub extern "C" fn live(width: f32, height: f32, seed: u32) {
     // He falls in at seven tenths of what he may stand on: in the middle, then.
     let screen = Screen { frame: rect(0.0, 0.0, width, height), work: rect(0.0, 0.0, width / 1.4, height), unit: 1.0 };
     let world = World { screens: vec![screen], pointer: point(-900.0, -900.0), ..World::default() };
-    LIVING.set(Some(Living { app: App::new(seed), world, at: Point::default(), next: 0.0 }));
+    LIVING.set(Some(Living { app: App::new(seed, Box::new(Silent)), world, at: Point::default(), next: 0.0 }));
 }
 
 /// Asks him what is written in `room`, a request of `docs/protocol.md`: 0, or how many bytes at `said` say what is wrong.

@@ -21,14 +21,14 @@
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
-pub use macos::run;
+pub use macos::{run, sound};
 
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use self::windows::run;
+pub use self::windows::{run, sound};
 
 #[cfg(not(any(target_os = "macos", windows)))]
 mod still;
 #[cfg(not(any(target_os = "macos", windows)))]
-pub use still::run;
+pub use still::{run, sound};

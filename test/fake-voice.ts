@@ -1,0 +1,45 @@
+// What the tests say for the Voice mode plugin's stand-in (`fake-voice/`), and the speech server behind it: it "says" a sentence as
+// a second of silence, in pieces, and notes what it was asked.
+
+import { fileURLToPath } from "node:url";
+import { WebSocketServer } from "ws";
+import type { RoomPerson, SpeechState } from "../voice-door.ts";
+
+export type FakeVoice = {
+	/** How far voice is set up. */
+	state: SpeechState;
+	url: string;
+	readonly rooms: { readonly room: string; readonly person: RoomPerson }[];
+};
+
+export const FAKE_VOICE = fileURLToPath(new URL("./fake-voice/", import.meta.url));
+const RATE = 24_000;
+
+/** The stand-in's state, one for the process (the plugin's server facet reads the same). */
+export const fakeVoice: FakeVoice = { state: "ready", url: "", rooms: [] };
+(globalThis as unknown as { fakeVoice: FakeVoice }).fakeVoice = fakeVoice;
+
+/** A speech server until it is closed: the sentences asked for, and how often it was told to stop. */
+export async function speechServer() {
+	const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+	await new Promise((resolve) => server.once("listening", resolve));
+	fakeVoice.url = `ws://127.0.0.1:${(server.address() as { port: number }).port}`;
+	fakeVoice.state = "ready";
+	fakeVoice.rooms.length = 0;
+	const said: string[] = [];
+	const heard = { said, cancels: 0, open: () => server.clients.size, close: () => server.close() };
+	server.on("connection", (socket) => {
+		socket.on("message", (data) => {
+			const command = JSON.parse(String(data)) as { type: string; id: string; text: string };
+			if (command.type === "cancel") heard.cancels++;
+			if (command.type !== "speak") return;
+			said.push(command.text);
+			socket.send(JSON.stringify({ type: "tts_start", id: command.id, voice: "a voice", sampleRate: RATE }));
+			const { length } = command.id;
+			const head = Buffer.from([1, length, ...Buffer.from(command.id, "ascii"), ...(length % 2 === 1 ? [0] : [])]);
+			for (let i = 0; i < 10; i++) socket.send(Buffer.concat([head, Buffer.alloc((RATE / 10) * 2)]));
+			socket.send(JSON.stringify({ type: "tts_done", id: command.id, cancelled: false }));
+		});
+	});
+	return heard;
+}

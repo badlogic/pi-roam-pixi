@@ -118,7 +118,7 @@ fn main() {
     let mut sheet = Sheet::new(size, columns, finished.len());
     let world = World { screens: vec![Screen { frame: rect(0.0, 0.0, 1440.0, 900.0), work: rect(0.0, 0.0, 1440.0, 860.0), unit: 1.0 }], pointer: desktop_creature::world::point(1300.0, 100.0), ..World::default() };
     for (row, (name, look)) in finished.iter().enumerate() {
-        let mut app = App::new(row as u32 * 77 + 5);
+        let mut app = App::new(row as u32 * 77 + 5, Box::new(desktop_creature::sound::Silent));
         let ask = |app: &mut App, body: Value| app.asked(1, body.to_string().as_bytes(), &world);
         ask(&mut app, json!({ "do": "wear", "look": look, "size": 1 }));
         for _ in 0..180 {

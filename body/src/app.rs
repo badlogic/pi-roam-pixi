@@ -9,6 +9,7 @@ use crate::clay::Clay;
 use crate::figure::Figure;
 use crate::mind::{Mind, Turn};
 use crate::form::{BASE, CANVAS, Worn, afford};
+use crate::sound::Sound;
 use crate::wire::{Request, Said, Work};
 use crate::world::{Point, Rect, Window, World, point};
 
@@ -66,6 +67,8 @@ pub struct Frame<'a> {
 
 pub struct App {
     life: Life,
+    /// What he says aloud goes there.
+    sound: Box<dyn Sound>,
     /// Something he said, which goes by itself.
     word: Option<Bubble>,
     /// Questions that stand, the oldest first. They wait while he says something.
@@ -96,13 +99,17 @@ const SIZES: (f32, f32) = (0.6, 2.0);
 /// How often a hidden him looks whether he can be seen again.
 const HIDDEN: f32 = 1.0;
 
+/// How often he looks whether he is still heard.
+const SPEAKS: f32 = 0.1;
+
 /// So long he doubts it: a system takes a moment to notice that he came back onto a screen.
 const DOUBTS: f32 = 0.5;
 
 impl App {
-    pub fn new(seed: u32) -> App {
+    pub fn new(seed: u32, sound: Box<dyn Sound>) -> App {
         App {
             life: Life::new(seed),
+            sound,
             word: None,
             asks: Vec::new(),
             going: Vec::new(),
@@ -129,7 +136,10 @@ impl App {
             true => self.covered + seconds,
             false => 0.0,
         };
+        self.sound.tick();
         if self.covered > DOUBTS || world.screens.is_empty() || self.worn.is_none() {
+            // Nobody there to hear him: the screen is locked, or something fills it.
+            self.falls_silent();
             self.drawn = 0.0;
             self.life.stay();
             self.said.extend(self.going.drain(..).map(|(id, _)| hidden(id)));
@@ -144,6 +154,11 @@ impl App {
         self.life.step(seconds, world);
         self.hear(world);
         self.think();
+        let speaks = self.sound.plays();
+        if let (true, Some(Bubble { until: Some(until), .. })) = (speaks, &mut self.word) {
+            // It stays as long as he says it, and a moment more.
+            *until = until.max(self.life.time + 1.5);
+        }
         if !self.kept && self.word.as_ref().and_then(|b| b.until).is_some_and(|until| self.life.time > until) {
             self.word = None;
         }
@@ -155,7 +170,7 @@ impl App {
             unit,
             clay: changed.then_some(&self.clay),
             bubble: self.word.as_ref().or(self.asks.first()),
-            next: self.life.pace().min(if settled { f32::MAX } else { POSE }),
+            next: self.life.pace().min(if settled { f32::MAX } else { POSE }).min(if speaks { SPEAKS } else { f32::MAX }),
         }
     }
 
@@ -226,6 +241,11 @@ impl App {
             Some(("closed", _)) => self.closed(),
             other => panic!("no hand does {other:?}"),
         }
+    }
+
+    /// Whether he is saying something aloud.
+    pub fn is_heard(&self) -> bool {
+        self.sound.plays()
     }
 
     /// What he shows of the session's work.
@@ -339,6 +359,30 @@ impl App {
         self.word.take().or_else(|| (!self.asks.is_empty()).then(|| self.asks.remove(0)))
     }
 
+    // ---- his voice
+
+    /// Another piece of what he says aloud, `rate` samples a second. Nobody hears him in the middle of a call.
+    pub fn speaks(&mut self, rate: u32, samples: &[u8]) {
+        if self.covered > DOUBTS || !(8_000..=48_000).contains(&rate) {
+            return;
+        }
+        if !self.sound.plays() && self.sound.is_recorded() {
+            self.said.push(Said::Event(json!({ "event": "hushed" })));
+            return;
+        }
+        self.sound.play(rate, samples);
+    }
+
+    /// Stops what he says, and tells the plugin that nothing more of it is wanted; whether he was saying something.
+    fn falls_silent(&mut self) -> bool {
+        let spoke = self.sound.plays();
+        self.sound.hush();
+        if spoke {
+            self.said.push(Said::Event(json!({ "event": "hushed" })));
+        }
+        spoke
+    }
+
     // ---- the plugin
 
     /// Message `body` as request `id`.
@@ -410,6 +454,7 @@ impl App {
                     return None;
                 }
             },
+            Request::Hush => self.sound.hush(),
             Request::Busy { on, work, answered } => {
                 self.life.busy = on;
                 self.life.notice();
@@ -465,6 +510,10 @@ impl App {
 
     /// A click opens what there is to write in, or closes that again.
     fn clicked(&mut self) {
+        // While he talks a click only stops him.
+        if self.falls_silent() {
+            return;
+        }
         self.said.push(Said::Event(json!({ "event": "clicked" })));
         let shown = self.word.as_ref().or(self.asks.first());
         match shown {
@@ -498,6 +547,7 @@ fn about(window: &Window) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sound::Silent;
     use crate::life::STEP;
     use crate::world::{Screen, rect};
 
@@ -530,7 +580,7 @@ mod tests {
     }
 
     fn settled(world: &World) -> App {
-        let mut app = App::new(3);
+        let mut app = App::new(3, Box::new(Silent));
         ask(&mut app, 0, json!({ "do": "wear", "look": plain(), "size": 1 }), world);
         assert_eq!(app.said(), [Said::Answer(0, json!({}))]);
         run(&mut app, 3.0, world);
@@ -550,7 +600,7 @@ mod tests {
     #[test]
     fn without_a_look_he_is_not_seen_and_a_wrong_one_is_told() {
         let world = desk();
-        let mut app = App::new(1);
+        let mut app = App::new(1, Box::new(Silent));
         assert!(app.frame(0.0, &world).at.is_none());
         ask(&mut app, 1, json!({ "do": "wear", "look": { "eyes": { "left": { "pupil": 7 } } }, "size": 1 }), &world);
         assert_eq!(app.said(), [Said::Failure(1, "bad_look", "eyes.left.pupil is 7, it goes from 0.05 to 0.95".into())]);
@@ -765,7 +815,7 @@ mod tests {
                 for speed in [800.0, 3200.0, 20000.0] {
                     for (turn, across) in (0..16).flat_map(|turn| [0.06, 0.6, 0.94].map(|across| (turn, across))) {
                         for home in 0..screens.len() {
-                            let mut app = App::new(3);
+                            let mut app = App::new(3, Box::new(Silent));
                             let world = World { screens: screens.clone(), ..World::default() };
                             ask(&mut app, 0, json!({ "do": "wear", "look": plain(), "size": size }), &world);
                             let mut mac = Mac::new(world, &mut app);
@@ -794,7 +844,7 @@ mod tests {
     #[test]
     fn a_display_taken_away_while_he_is_on_it_or_above_it_brings_him_to_another() {
         for high in [-400.0, 300.0, 860.0] {
-            let mut app = App::new(3);
+            let mut app = App::new(3, Box::new(Silent));
             let world = World { screens: vec![screen(0.0, 0.0, 1440.0, 900.0), screen(1440.0, 0.0, 1440.0, 900.0)], ..World::default() };
             ask(&mut app, 0, json!({ "do": "wear", "look": plain(), "size": 1 }), &world);
             run(&mut app, 3.0, &world);
@@ -805,6 +855,60 @@ mod tests {
             let away = mac.longest_away(&mut app, 6.0);
             assert!(away <= 2.0 && mac.sees(&app), "from {high}: away for {away} s, now at {:?}", app.life.middle());
         }
+    }
+
+    /// Hears everything, for as long as it lasts by his clock.
+    #[derive(Default)]
+    struct Heard {
+        pieces: usize,
+        plays: bool,
+        recorded: bool,
+    }
+
+    impl Sound for std::rc::Rc<std::cell::RefCell<Heard>> {
+        fn play(&mut self, _: u32, _: &[u8]) {
+            let mut heard = self.borrow_mut();
+            (heard.pieces, heard.plays) = (heard.pieces + 1, true);
+        }
+        fn hush(&mut self) {
+            self.borrow_mut().plays = false;
+        }
+        fn plays(&self) -> bool {
+            self.borrow().plays
+        }
+        fn tick(&mut self) {}
+        fn is_recorded(&self) -> bool {
+            self.borrow().recorded
+        }
+    }
+
+    #[test]
+    fn a_click_or_a_lock_stops_what_he_says_and_in_a_call_he_says_nothing() {
+        let mut world = desk();
+        world.windows.clear();
+        let heard = std::rc::Rc::<std::cell::RefCell<Heard>>::default();
+        let mut app = App::new(3, Box::new(heard.clone()));
+        ask(&mut app, 0, json!({ "do": "wear", "look": plain(), "size": 1 }), &world);
+        run(&mut app, 3.0, &world);
+        app.said();
+        ask(&mut app, 1, json!({ "do": "say", "text": "Hello.", "hint": "" }), &world);
+        app.speaks(24_000, &[0; 480]);
+        app.said();
+        run(&mut app, 20.0, &world);
+        assert!(app.frame(0.0, &world).bubble.is_some(), "what he says stays as long as he says it");
+        let hushed = Said::Event(json!({ "event": "hushed" }));
+        assert_eq!(click(&mut app, &world), [hushed.clone()], "no field opens");
+        assert!(!heard.borrow().plays);
+        app.speaks(24_000, &[0; 480]);
+        world.hidden = true;
+        assert_eq!(run(&mut app, 2.0, &world).1, [hushed.clone()]);
+        app.speaks(24_000, &[0; 480]);
+        assert!(!heard.borrow().plays, "nobody is there");
+        world.hidden = false;
+        run(&mut app, 1.0, &world);
+        heard.borrow_mut().recorded = true;
+        app.speaks(24_000, &[0; 480]);
+        assert_eq!((app.said(), heard.borrow().pieces), (vec![hushed], 2), "somebody is in a call");
     }
 
     #[test]
@@ -834,7 +938,7 @@ mod tests {
             "aha": { "lasts": [1, 1], "only": true, "change": { "hold": { "hop": [40, 0.6] } } },
             "waits": { "lasts": [1, 1], "only": true },
         });
-        let mut app = App::new(3);
+        let mut app = App::new(3, Box::new(Silent));
         ask(&mut app, 0, json!({ "do": "wear", "look": look, "size": 1 }), world);
         run(&mut app, 3.0, world);
         app.said();

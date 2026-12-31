@@ -15,6 +15,7 @@ export function messageOf(
 	switch (event.event) {
 		// The field that opens is his answer.
 		case "clicked":
+		case "hushed":
 			return undefined;
 		case "said":
 			return `Someone at ${machine} wrote to you through ${NAME}:\n\n${event.text}\n\n${BUBBLE}`;

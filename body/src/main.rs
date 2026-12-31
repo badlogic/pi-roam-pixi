@@ -13,5 +13,5 @@ fn main() {
         return;
     }
     let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |t| t.subsec_nanos());
-    system::run(App::new(seed));
+    system::run(App::new(seed, system::sound()));
 }

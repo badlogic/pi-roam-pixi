@@ -46,7 +46,7 @@ export const SETUP = { size: num({ min: 0.6, max: 2 }), talk: Talk };
 export const LookName = str({ min: 1, max: 40 });
 
 /** The creature: whether he is out, where he is, and how he looks. Made in a session only. */
-export const CreatureKind = pixiPlugin.thing("creature", {
+const CreatureKindV1 = pixiPlugin.thing("creature", {
 	version: 1,
 	make: { atLeast: editor },
 	state: {
@@ -86,6 +86,26 @@ export const CreatureKind = pixiPlugin.thing("creature", {
 	/** The look he comes with. */
 	input: LookChange,
 });
+
+/** Whether he can speak: he does; speech is on its way, nobody set it up yet, or there is no Voice mode plugin. */
+export const VoiceState = oneOf("ready", "going", "unset", "missing");
+
+/** Whether he can speak (see `VoiceState`). */
+export type VoiceState = Static<typeof VoiceState>;
+
+/** The creature with a voice: whether he says aloud what stands in his bubble. */
+export const CreatureKind = CreatureKindV1.evolve((e) =>
+	e
+		.addState("speaks", bool())
+		.addMethod("setSpeaks", obj({ speaks: bool() }), nul())
+		.addMethod("voiceState", obj({}), obj({ state: VoiceState }))
+		.changeTick("read", {
+			gives: ["out", "where", "wears", "saved", "before", "size", "talk", "speaks", "voiceState"],
+		})
+		.changeTick("edit", {
+			gives: ["read", "setOut", "setUp", "change", "back", "save", "forget", "setSpeaks"],
+		}),
+);
 
 /** A creature's id. */
 export type CreatureId = IdOf<typeof CreatureKind>;

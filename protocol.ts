@@ -6,7 +6,7 @@ import { arr, num, obj, oneOf, opt, type Static, str, union } from "@earendil-wo
 export const PROTOCOL = 1;
 
 /** The kinds of frames. `hand` is what a person would do, for the stand-in without a desktop alone. */
-export const KIND = { hello: 1, request: 2, answer: 3, failure: 4, event: 5, hand: 9 } as const;
+export const KIND = { hello: 1, request: 2, answer: 3, failure: 4, event: 5, voice: 6, hand: 9 } as const;
 
 /** The most a frame says it carries. */
 const FRAME_MAX = 1 << 20;
@@ -17,9 +17,9 @@ const HEAD = 9;
 /** One frame. */
 export type Frame = { readonly kind: number; readonly id: number; readonly body: unknown };
 
-/** `body` as the frame that carries it. */
-export function encode(kind: number, id: number, body: object): Uint8Array {
-	const text = new TextEncoder().encode(JSON.stringify(body));
+/** `body` as the frame that carries it: JSON, or sound as it is. */
+export function encode(kind: number, id: number, body: object | Uint8Array): Uint8Array {
+	const text = body instanceof Uint8Array ? body : new TextEncoder().encode(JSON.stringify(body));
 	const out = new Uint8Array(HEAD + text.length);
 	const view = new DataView(out.buffer);
 	view.setUint32(0, text.length + HEAD - 4, true);
@@ -63,7 +63,8 @@ export type DeskWindow = Static<typeof DeskWindow>;
 
 /** What a body tells by itself. A program of ours wrote it, checked for its hash before it was started. */
 export type BodyEvent =
-	| { readonly event: "clicked" | "thrown" }
+	/** `hushed`: somebody stopped what he said aloud, or nobody can hear him now. */
+	| { readonly event: "clicked" | "thrown" | "hushed" }
 	| { readonly event: "said"; readonly text: string }
 	| {
 			readonly event: "answered";

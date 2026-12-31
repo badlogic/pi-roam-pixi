@@ -3,9 +3,17 @@
 // It needs no desktop: what is chosen here he wears when he gets there, and at once where he is.
 
 import { Button, IconButton, Input, SegmentedControl, Stack, Text } from "@earendil-works/elanor-react";
-import { CloseIcon, ErrorLine, type ThingViewProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import {
+	CloseIcon,
+	ErrorLine,
+	RowList,
+	SwitchRow,
+	type ThingViewProps,
+	useAction,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
-import type { CreatureKind } from "./contract.ts";
+import type { CreatureKind, VoiceState } from "./contract.ts";
 import type { Pose } from "./drawing.ts";
 import { finished, type LookChange, type LookData, READY, SWAPS, type Swap, type Wears } from "./looks.ts";
 import { messages } from "./messages.ts";
@@ -13,7 +21,7 @@ import styles from "./pixi.module.css";
 import { Portrait, Stage } from "./stage.tsx";
 
 /** What the view reads of him. */
-export const READS = ["out", "where", "wears", "saved", "before"] as const;
+export const READS = ["out", "where", "wears", "saved", "before", "speaks"] as const;
 type Held = ThingViewProps<typeof CreatureKind, typeof READS>["held"];
 
 /** The poses to try. */
@@ -116,6 +124,7 @@ export function PixiView({ held }: ThingViewProps<typeof CreatureKind, typeof RE
 					/>
 				</>
 			)}
+			<Aloud held={held} />
 			<Stack align="center" direction="row" gap="auto" wrap="wrap">
 				<Text data-pixi-where={out ? where.kind : "away"}>{line}</Text>
 				{edit !== undefined && (
@@ -145,6 +154,41 @@ export function PixiView({ held }: ThingViewProps<typeof CreatureKind, typeof RE
 				)}
 			</Stack>
 		</Stack>
+	);
+}
+
+/** How often it is looked whether speech is there by now. */
+const AGAIN_MS = 10_000;
+
+/** Whether he says aloud what stands in his bubble; where he can't, what is missing. */
+function Aloud({ held }: { readonly held: Held }) {
+	const { t } = useMessages(messages);
+	const { read, edit } = held.can;
+	const { speaks } = held.data;
+	const action = useAction(held);
+	const [state, setState] = useState<VoiceState>();
+	const ask = useEffectEvent(async () => {
+		const answer = await action.overlap((ctx) => read?.voiceState({}, ctx));
+		if (answer.kind === "done" && answer.value !== undefined) setState(answer.value.state);
+	});
+	useEffect(() => {
+		void ask();
+		if (state === "ready") return;
+		const timer = setInterval(() => void ask(), AGAIN_MS);
+		return () => clearInterval(timer);
+	}, [state]);
+	if (state === undefined) return null;
+	return (
+		<RowList>
+			<SwitchRow
+				checked={speaks && state === "ready"}
+				data={{ "data-pixi-aloud": state }}
+				description={state === "ready" ? t("aloudNote") : t(state)}
+				disabled={edit === undefined || state !== "ready"}
+				label={t("aloud")}
+				onChange={(next) => action.run((ctx) => edit!.setSpeaks({ speaks: next }, ctx))}
+			/>
+		</RowList>
 	);
 }
 

@@ -38,9 +38,11 @@ import { messages } from "./messages.ts";
 import { NAME } from "./name.ts";
 import { CreatureState, KnownSystems } from "./own.ts";
 import { pixiPlugin } from "./plugin.ts";
-import type { BodyEvent, Command } from "./protocol.ts";
+import { type BodyEvent, type Command, KIND } from "./protocol.ts";
 import { SaidError } from "./said-error.ts";
 import { findSystem, install } from "./systems.ts";
+import { reportSilence, Voice } from "./voice.ts";
+import type { DoorNow } from "./voice-door.ts";
 import { bubbleText, messageOf } from "./words.ts";
 import { type Work, workOf } from "./work.ts";
 
@@ -61,6 +63,9 @@ const HINT = `Write to ${NAME}…`;
 /** A creature on a desktop now. */
 type Out = {
 	readonly body: Body;
+	/** Says `text` aloud where he is set to. */
+	readonly speak: (text: string) => void;
+	readonly voice: Voice;
 	readonly machine: string;
 	readonly questions: Map<string, string>;
 	/** How much he says by himself, now. */
@@ -79,7 +84,10 @@ export class Keeper {
 	readonly #runtime: () => ServerRuntime;
 	readonly #connections: () => Parameters<typeof reachMachine>[1];
 
-	constructor(runtime: () => ServerRuntime, connections: () => Parameters<typeof reachMachine>[1]) {
+	readonly #door: DoorNow;
+
+	constructor(door: DoorNow, runtime: () => ServerRuntime, connections: () => Parameters<typeof reachMachine>[1]) {
+		this.#door = door;
 		this.#runtime = runtime;
 		this.#connections = connections;
 	}
@@ -94,10 +102,12 @@ export class Keeper {
 			);
 		switch (command.do) {
 			case "say":
+				out.speak(command.text);
 				return out.body.ask({ do: "say", text: bubbleText(command.text), hint: HINT }, ctx);
 			case "ask": {
 				const ask = uuidv7();
 				out.questions.set(ask, command.text);
+				out.speak(command.text);
 				await out.body.ask({ ...command, ask, hint: HINT }, ctx);
 				return { ask };
 			}
@@ -199,7 +209,15 @@ export class Keeper {
 
 		const name = answers.value[machine]?.name ?? machine;
 		await this.#says(creature, { kind: "coming", machine: name, why: "" }, root);
-		const out = await this.#come(session, machine, place, name, () => shown.talk.value, root);
+		const out = await this.#come(
+			session,
+			machine,
+			place,
+			name,
+			() => shown.talk.value,
+			() => shown.speaks.value,
+			root,
+		);
 		// Whatever comes first ends the stay; the others end with it.
 		const { context, cancel } = withCancel(root);
 		try {
@@ -219,6 +237,14 @@ export class Keeper {
 					});
 				}
 			};
+			/** Switched off, he stops in the middle of a word. */
+			const quiets = async (): Promise<undefined> => {
+				for (;;) {
+					await until(shown.speaks, (now) => !now, context);
+					out.voice.stop();
+					await until(shown.speaks, (now) => now, context);
+				}
+			};
 			// What the session does is nice to see: whatever goes wrong with it, he stays.
 			void this.#showWorks(agent, out, context).catch((error) => {
 				if (context.abortSignal?.aborted !== true)
@@ -227,6 +253,7 @@ export class Keeper {
 			const ended = await Promise.race([
 				changes("wears"),
 				changes("size"),
+				quiets(),
 				out.body.ended,
 				until(shown.out, (now) => !now, context).then(() => undefined),
 				until(agent.location, (now) => now?.machine !== machine, context).then(() => undefined),
@@ -247,6 +274,7 @@ export class Keeper {
 		place: WorkspaceId,
 		name: string,
 		talk: () => Talk,
+		speaks: () => boolean,
 		root: Ctx<PiRoamPrincipal>,
 	): Promise<Out> {
 		const host = await reachMachine(await root.get(Things, {}), this.#connections(), place, machine, root);
@@ -259,12 +287,37 @@ export class Keeper {
 		const body = await Body.start(host, path, (event) => {
 			if (out !== undefined) void this.#happened(session, out, event);
 		});
-		out = { body, machine: name, questions: new Map(), talk, following: undefined, work: undefined, thrownAt: 0 };
+		const voice = new Voice(
+			this.#door,
+			place,
+			{ id: session, name: "Pixi's person" },
+			{
+				play: (rate, samples) => body.send(KIND.voice, rate, samples),
+				hush: () => body.tell({ do: "hush" }),
+			},
+		);
+		void body.ended.then(() => voice.close());
+		const speak = (text: string) => {
+			if (speaks()) void voice.say(text, root).catch((error) => reportSilence(error, root));
+		};
+		out = {
+			body,
+			voice,
+			speak,
+			machine: name,
+			questions: new Map(),
+			talk,
+			following: undefined,
+			work: undefined,
+			thrownAt: 0,
+		};
 		return out;
 	}
 
 	/** Something happened to him: the session's agent hears of it. */
 	async #happened(session: SessionId, out: Out, event: BodyEvent): Promise<void> {
+		// Whoever writes, or clicks him while he talks, has heard enough.
+		if (event.event !== "thrown") out.voice.stop();
 		if (event.event === "thrown") {
 			if (out.talk() === "quiet") return;
 			if (Date.now() - out.thrownAt < THROWN_MS) return;
@@ -311,7 +364,10 @@ export class Keeper {
 				const answer = answers.at(-1);
 				if (answer !== undefined && Number(answer.at) >= since) {
 					const text = bubbleText(answer.text);
-					if (text !== "") out.body.tell({ do: "say", text, hint: HINT });
+					if (text !== "") {
+						out.body.tell({ do: "say", text, hint: HINT });
+						out.speak(answer.text);
+					}
 					isAnswered = true;
 					return;
 				}
@@ -386,13 +442,14 @@ const controlOf = (session: SessionId, ctx: Ctx<PiRoamPrincipal>) => ctx.get(Ses
 const whyOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).slice(0, 300);
 
 /** Runs the server's keeper; answers how to reach it. */
-export function serveKeeper(host: FacetHost<PiRoamPrincipal>): () => Keeper {
+export function serveKeeper(host: FacetHost<PiRoamPrincipal>, door: DoorNow): () => Keeper {
 	let keeper: Keeper | undefined;
 	contribute(host, pixiPlugin.id("keeper"), (self) => {
 		const runtime = self.registry(ServerRuntime);
 		const connections = self.registry(MachineConnections);
 		self.onLive(async (ctx) => {
 			keeper = new Keeper(
+				door,
 				() => runtime.value,
 				() => connections.value,
 			);

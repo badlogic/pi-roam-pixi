@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { OpenedPage } from "@earendil-works/pi-roam/v1/testing";
+import { FAKE_VOICE } from "./fake-voice.ts";
 import { hand, script, shown, TOOLS, World } from "./world.ts";
 
 const SKIP = process.env.CHROMIUM_BIN === undefined ? "no CHROMIUM_BIN" : false;
@@ -27,7 +28,7 @@ it(
 		timeout: 90_000,
 	},
 	async () => {
-		const { world, page } = await World.withPage();
+		const { world, page } = await World.withPage(false, [FAKE_VOICE]);
 		try {
 			const { browser } = page;
 			const session = await world.session([script(`await ${TOOLS}come({}); return "ok"`), "He is out."]);
@@ -68,6 +69,14 @@ it(
 			await shoot(page, "forget");
 			await browser.click("[data-pixi-forget-yes]");
 			await browser.wait(`document.querySelector('[data-pixi-look="Night Monday"]') === null`);
+			await has('[data-pixi-aloud="ready"]');
+			await browser.click("[data-pixi-aloud]");
+			for (let left = 50; !(await world.read(session, async (read) => read.speaks.value)); left--) {
+				assert.ok(left > 0, "he speaks from now on");
+				await pause(100);
+			}
+			await pause(400);
+			await shoot(page, "speaks");
 			await hand({ hidden: true });
 			await shown(({ at }) => at === null, "lost from sight");
 			await browser.evaluate(

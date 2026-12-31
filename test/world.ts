@@ -55,20 +55,20 @@ export const TOOLS = "tools.badlogic__pixi__tools__";
 export const script = (code: string): string => callAnswer("codemode", { code });
 
 /** A folder with a copy of the plugin, and his body without a desktop for whoever starts one now. */
-async function prepared() {
+async function prepared(others: readonly string[] = []) {
 	const folder = await mkdtemp(join(tmpdir(), "pixi-test-"));
 	// The repository can't be a test server's plugin: Pi Roam's own plugins lie in its `node_modules`.
 	const plugin = join(folder, "plugin");
 	for (const name of await readdir(ROOT))
 		if (
-			["looks", "docs", "bodies", "drawing.wasm"].includes(name) ||
+			["looks", "docs", "bodies", "voice", "drawing.wasm"].includes(name) ||
 			(/\.(ts|tsx|json|css)$/.test(name) && name !== "package-lock.json")
 		)
 			await cp(join(ROOT, name), join(plugin, name), { recursive: true });
 	process.env.PIXI_REAL_BODY = join(ROOT, "body/target/release/desktop-creature");
 	process.env.PIXI_BODY_LINUX = join(ROOT, "test/body.mjs");
 	process.env.PIXI_HANDS = join(folder, "hands.sock");
-	return { folder, plugins: [plugin, TEST_MODEL_PROVIDER] };
+	return { folder, plugins: [plugin, TEST_MODEL_PROVIDER, ...others] };
 }
 
 /** A server with the plugin, whose machine has the body without a desktop. */
@@ -86,15 +86,19 @@ export class World {
 	}
 
 	/** A world whose owner has Pi's page open in a browser, on a desktop or a phone. */
-	static async withPage(phone = false): Promise<{ readonly world: World; readonly page: OpenedPage }> {
-		const { folder, plugins } = await prepared();
+	static async withPage(
+		phone = false,
+		others: readonly string[] = [],
+	): Promise<{ readonly world: World; readonly page: OpenedPage }> {
+		const { folder, plugins } = await prepared(others);
 		const viewport = phone ? { width: 390, height: 844, phone } : { width: 1300, height: 900, phone };
 		const page = await openPage({ plugins, as: machineOwner, viewport }, context);
 		return { world: await World.#on(page.server, page.as, folder), page };
 	}
 
-	static async open(): Promise<World> {
-		const { folder, plugins } = await prepared();
+	/** A world, with `others` as plugins beside. */
+	static async open(others: readonly string[] = []): Promise<World> {
+		const { folder, plugins } = await prepared(others);
 		const server = await testServer({ plugins }, context);
 		return World.#on(server, await machineOwner(server, context), folder);
 	}
@@ -331,6 +335,7 @@ export type Shown = {
 	readonly at: readonly [number, number] | null;
 	readonly wears: string | null;
 	readonly work: string | null;
+	readonly speaks: boolean;
 	readonly bubble: { readonly text: string; readonly hint: string | null; readonly buttons: readonly string[] } | null;
 };
 

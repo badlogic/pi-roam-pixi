@@ -3,6 +3,7 @@
 
 mod bubble;
 mod metal;
+mod sound;
 
 use std::cell::RefCell;
 use std::process::exit;
@@ -58,6 +59,11 @@ struct Here {
     round: u64,
 }
 
+/// His voice here.
+pub fn sound() -> Box<dyn crate::sound::Sound> {
+    Box::<sound::Speaker>::default()
+}
+
 pub fn run(app: App) -> ! {
     let mtm = MainThreadMarker::new().expect("called by main");
     let program = NSApplication::sharedApplication(mtm);
@@ -95,6 +101,7 @@ pub fn run(app: App) -> ! {
     wire::listen(|heard| {
         DispatchQueue::main().exec_async(move || match heard {
             Heard::Message(REQUEST, id, body) => act(|here| here.app.asked(id, &body, &here.world)),
+            Heard::Message(wire::VOICE, rate, samples) => act(|here| here.app.speaks(rate, &samples)),
             #[cfg(feature = "hands")]
             Heard::Message(wire::HAND, _, body) => act(|here| here.app.by_hand(&body, &here.world)),
             Heard::Message(..) => {}

@@ -104,7 +104,7 @@ export class Body {
 	}
 
 	/** Sends a frame; dropped once he ended. */
-	send(kind: number, id: number, body: object): void {
+	send(kind: number, id: number, body: object | Uint8Array): void {
 		if (!this.#over) this.#pipes?.write(encode(kind, id, body));
 	}
 

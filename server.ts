@@ -17,6 +17,7 @@ import {
 	type SessionId,
 	ShareList,
 	type Source,
+	type Static,
 	str,
 	type ThingId,
 	ThingsList,
@@ -52,18 +53,32 @@ import { AgentsCreature, CreatureState } from "./own.ts";
 import { ownDrawing } from "./own-files.ts";
 import { pixiPlugin } from "./plugin.ts";
 import { SAVED_MAX, SavedLooks, serveSaved } from "./saved.ts";
+import { findDoor, voiceStateAt } from "./voice-door.ts";
 
 /** The tools' switches, a value per thing. */
 const Switches = pixiPlugin.thingValue(PixiToolsKind, "switches", switchesValue(PIXI_SWITCHES));
+
+/** What is kept of a creature. */
+type Kept = Static<typeof KEPT>;
+const KEPT = obj({
+	...SETUP,
+	speaks: bool(),
+	out: bool(),
+	where: Whereabouts,
+	wears: Wears,
+	before: arr(Wears),
+	owner: str(),
+});
 
 /**
  * Whether a creature is out, where he is, how he looks, how he looked before (the last one last) and whose he is
  * (the person who made him; made by nobody's hand, he himself). Made, he comes out at once.
  */
 const State = pixiPlugin.thingValue(CreatureKind, "state", {
-	version: 1,
-	schema: obj({ ...SETUP, out: bool(), where: Whereabouts, wears: Wears, before: arr(Wears), owner: str() }),
+	version: 2,
+	schema: KEPT,
 	empty: {
+		speaks: false,
 		size: 1,
 		talk: "normal",
 		out: true,
@@ -72,6 +87,8 @@ const State = pixiPlugin.thingValue(CreatureKind, "state", {
 		before: [],
 		owner: "",
 	},
+	// Version 1 had no voice.
+	migrate: (old) => ({ ...(old as Omit<Kept, "speaks">), speaks: false }),
 });
 
 /** How many looks from before are kept. */
@@ -88,11 +105,12 @@ export default defineFacet((host) => {
 	serveSelections(host, [Creatures]);
 	serveSaved(host);
 	serveDesktops(host);
-	const keeper = serveKeeper(host);
+	const door = findDoor(host);
+	const keeper = serveKeeper(host, door);
 
 	thingServer(host, CreatureKind, {
 		values: [State],
-		implement: ({ thing, self }) => {
+		implement: ({ thing, workspace, self }) => {
 			const state = State.at(self, thing);
 			const store = self.get(SavedLooks, {});
 			const ownerOf = (now: { readonly owner: string }) => now.owner || thing;
@@ -114,6 +132,9 @@ export default defineFacet((host) => {
 				talk: () => self.derive([state.value], ([now]) => now.talk),
 				setUp: ({ size, talk }, ctx) =>
 					state.update((now) => ({ ...now, size: size ?? now.size, talk: talk ?? now.talk }), ctx),
+				speaks: () => self.derive([state.value], ([now]) => now.speaks),
+				setSpeaks: ({ speaks }, ctx) => state.update((now) => ({ ...now, speaks }), ctx),
+				voiceState: async (_args, ctx) => ({ state: await voiceStateAt(door(), workspace, ctx) }),
 				setOut: ({ out }, ctx) => state.update((now) => ({ ...now, out }), ctx),
 				change: async (change, ctx) => {
 					const known = await savedNow(ctx);

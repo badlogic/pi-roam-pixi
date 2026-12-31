@@ -22,6 +22,10 @@ a name. For everything else ask the agent: a hat, a dog, your grandma.
 - **Throw** him.
 - Left alone he strolls, sits on your windows and falls asleep. He hides while an app fills the screen.
 
+**He speaks**, if you turn it on in his tab: what stands in his bubble he also says, in the voice of the Speech service of this Pi (the
+[Voice mode plugin](https://github.com/badlogic/pi-roam-voice), 0.4.0 or newer; without it he only writes). He reads no code and no
+addresses. Click him, write to him or lock the screen and he stops; while another program on a Mac uses the microphone he says nothing.
+
 He needs no permission on either system. Work inside apps is the
 [computer use plugin](https://github.com/badlogic/pi-roam-computer-use)'s; without it the agent can't look into a window he
 was set down on, only knows its name.
@@ -45,6 +49,8 @@ does he.
 | `tools.ts`, `picture.ts` | the agents' tools: him on the desktop, how he looks, and a session with one of his own |
 | `drawing.wasm`, `drawing.ts` | the program's own drawing for Pi's server and pages, built from `body/wasm` with `npm run drawing` |
 | `saved.ts` | the looks a person saved |
+| `voice.ts`, `voice-door.ts`, `voice/` | what he says aloud, through the Voice mode plugin |
+| `work.ts` | what he shows of the session's work |
 | `pixi-view.tsx`, `stage.tsx` | his view: him alive, and what there is to choose |
 | `new-session.tsx`, `desktop-choice.ts`, `desktops.ts` | New Pixi session, and which computer it works on |
 | `character.ts` | how the agent talks where he lives, from his look and his settings |

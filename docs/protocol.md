@@ -21,6 +21,7 @@ Both ways, one after the other, numbers little endian:
 | 3 answer | body | the answer |
 | 4 failure | body | `{ code, message }`, instead of an answer |
 | 5 event | body | `{ event, … }` |
+| 6 voice | plugin | sound, not JSON: what he says aloud, 16 bit samples of one channel, little endian; the id is their number a second |
 
 When its input ends, the body ends. Logs go to standard error.
 
@@ -36,6 +37,7 @@ When its input ends, the body ends. Logs go to standard error.
 | `unask` | `ask` | `{}` |
 | `go` | `window`: its number, its app's name, or a part of either name | `{ on }` once he is there |
 | `mood` | `mood`: `calm`, `happy`, `sad`, `angry`, `love`, `surprised`, `sleepy`; `seconds` | `{}` |
+| `hush` | | `{}`: what he says aloud stops at once |
 | `busy` | `on`, `work`: `think` (as if left out), `read`, `write`, `run`, `wait`; `answered` | `{}`: he thinks, under a sign for what the session does. Off with `answered` he is glad of the answer, then looks at the person; without it he only stops |
 
 A window is `{ window, app, title, frame: [x, y, width, height] }`; `title` is empty where the system doesn't tell.
@@ -58,3 +60,4 @@ A window is `{ window, app, title, frame: [x, y, width, height] }`; `title` is e
 | `answered` | `ask`, and `button`, `text` or `closed: true` | a question was answered or closed |
 | `dropped` | `window` | somebody set him down on a window |
 | `thrown` | | somebody threw him |
+| `hushed` | | a click stopped what he said aloud, or nobody can hear him now: the screen is locked, or somebody is in a call |
