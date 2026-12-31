@@ -55,11 +55,22 @@ const windows: System = {
 	allow: async () => {},
 };
 
+/** The lowest macOS his body is built for (`scripts/build-body.sh`). */
+const MINIMUM_MACOS = 14;
+
 /** The system of the machine behind `host`, named `name` where it has none he lives on. */
 export async function findSystem(host: MachineHost, name: string, context: Context): Promise<System> {
 	if (host.platform === "windows") return windows;
 	const { out } = await run(host.env, ["uname", "-s"], context);
-	if (out === "Darwin") return macos;
+	if (out === "Darwin") {
+		const { out: version } = await run(host.env, ["/usr/bin/sw_vers", "-productVersion"], context);
+		if (Number.parseInt(version, 10) < MINIMUM_MACOS)
+			throw new SaidError(
+				`${name} runs macOS ${version}: he needs ${MINIMUM_MACOS} or newer`,
+				messages.message("tooOld", name, version, MINIMUM_MACOS),
+			);
+		return macos;
+	}
 	if (out === "Linux" && process.env.PIXI_BODY_LINUX) return linux;
 	throw new SaidError(`${name} is neither a Mac nor a Windows PC`, messages.message("noDesktop", name));
 }

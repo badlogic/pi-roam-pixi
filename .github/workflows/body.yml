@@ -46,7 +46,8 @@ jobs:
         with:
           node-version: '26.15.1'
       - run: npm ci --ignore-scripts
-      - run: node --import @earendil-works/pi-roam/v1/testing/register scripts/check-body.mjs "${{ github.ref_name }}"
+      - run: node --import @earendil-works/pi-roam/v1/testing/register scripts/check-body.mjs "$GITHUB_REF_NAME"
+        shell: bash
 
   # Nothing of the repository and no package runs here: this job may write.
   publish:

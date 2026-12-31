@@ -60,6 +60,8 @@ export const messages = pixiPlugin.messages({
 		// Why he can't come out.
 		noMachine: "this session works on no machine",
 		noDesktop: (machine: string) => `${machine} is neither a Mac nor a Windows PC`,
+		tooOld: (machine: string, version: string, needs: number) =>
+			`${machine} runs macOS ${version}, he needs ${needs} or newer`,
 		unreachable: (machine: string) => `${machine} can't be reached`,
 		notReleased: "this version of the plugin has no program for that system yet",
 		// The tools' Settings.
@@ -138,6 +140,8 @@ export const messages = pixiPlugin.messages({
 		notASession: `${NAME} gehört in eine Sitzung: Leg ihn dort an.`,
 		noMachine: "diese Sitzung arbeitet auf keinem Rechner",
 		noDesktop: (machine: string) => `${machine} ist weder ein Mac noch ein Windows-PC`,
+		tooOld: (machine: string, version: string, needs: number) =>
+			`auf ${machine} läuft macOS ${version}, er braucht ${needs} oder neuer`,
 		unreachable: (machine: string) => `${machine} ist nicht erreichbar`,
 		notReleased: "diese Version des Plugins hat für dieses System noch kein Programm",
 		toolsTitle: `${NAME}s Werkzeuge`,
