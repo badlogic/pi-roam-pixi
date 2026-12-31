@@ -6,10 +6,10 @@ use crate::world::{Point, Rect, Window, World, point, rect};
 
 /// His height, in his own points.
 pub const HEIGHT: f32 = 78.0;
-/// Half his width at the feet: how much room he needs to stand.
-const FOOT: f32 = 16.0;
+/// Half his width where he stands, on two of his blocks: how much room he needs.
+const FOOT: f32 = 20.0;
 const GRAVITY: f32 = 2400.0;
-const WALK: f32 = 62.0;
+const WALK: f32 = 54.0;
 /// Let go faster than this he was thrown; slower than `SET_DOWN` somebody put him there on purpose.
 const THROWN: f32 = 1300.0;
 const SET_DOWN: f32 = 350.0;
@@ -80,7 +80,7 @@ struct Hold {
 }
 
 pub struct Life {
-    /// Where he stands, between his feet.
+    /// Where he stands: on the ground, in the middle between his two blocks. He has no feet.
     pub feet: Point,
     pub speed: Point,
     /// How far he is turned, clockwise, around his middle.
@@ -618,7 +618,7 @@ impl Life {
             self.whim = self.time + self.between(1.0, 4.0);
             return;
         }
-        self.stride += step / self.unit / 34.0;
+        self.stride += step / self.unit / 30.0;
         self.feet.x = next;
         if let Place::Top { window, .. } = self.place
             && let Some(w) = world.window(window)
