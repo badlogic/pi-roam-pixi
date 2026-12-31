@@ -122,3 +122,10 @@
 	background: var(--semantic-color-background-canvas);
 	border-radius: 12px;
 }
+/* Scrolled to, as with the Tab key, it stops below what stays at the top. */
+.aloud {
+	scroll-margin-top: 30rem;
+}
+.aloud * {
+	scroll-margin-top: 30rem;
+}

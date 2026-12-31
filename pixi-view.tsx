@@ -179,16 +179,18 @@ function Aloud({ held }: { readonly held: Held }) {
 	}, [state]);
 	if (state === undefined) return null;
 	return (
-		<RowList>
-			<SwitchRow
-				checked={speaks && state === "ready"}
-				data={{ "data-pixi-aloud": state }}
-				description={state === "ready" ? t("aloudNote") : t(state)}
-				disabled={edit === undefined || state !== "ready"}
-				label={t("aloud")}
-				onChange={(next) => action.run((ctx) => edit!.setSpeaks({ speaks: next }, ctx))}
-			/>
-		</RowList>
+		<div className={styles.aloud}>
+			<RowList>
+				<SwitchRow
+					checked={speaks && state === "ready"}
+					data={{ "data-pixi-aloud": state }}
+					description={state === "ready" ? t("aloudNote") : t(state)}
+					disabled={edit === undefined || state !== "ready"}
+					label={t("aloud")}
+					onChange={(next) => action.run((ctx) => edit!.setSpeaks({ speaks: next }, ctx))}
+				/>
+			</RowList>
+		</div>
 	);
 }
 
