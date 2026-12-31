@@ -338,6 +338,9 @@ export class Keeper {
 		await (await root.get(KnownSystems, {})).remember({ machine, system: system.name }, root);
 		const { hash, bytes } = await bodyFile(system.name, join(this.#runtime().dataDir, pixiPlugin.name));
 		const path = await install(host, system, hash, bytes, root);
+		const kept = await root.get(CreatureState, { creature });
+		const whose = { workspace: place, conversation, person: await kept.owner({}, root) };
+		// From here on nothing waits: whoever called takes him away again, and knows of him only once this is back.
 		let out: Out | undefined;
 		const body = await Body.start(
 			host,
@@ -351,8 +354,6 @@ export class Keeper {
 			play: (rate: number, samples: Uint8Array) => body.send(KIND.voice, rate, samples),
 			hush: () => body.tell({ do: "hush" }),
 		};
-		const kept = await root.get(CreatureState, { creature });
-		const whose = { workspace: place, conversation, person: await kept.owner({}, root) };
 		const voice = new Voice(this.#door, () => whose, ears);
 		const talked = new Conversation({
 			door: this.#door,
