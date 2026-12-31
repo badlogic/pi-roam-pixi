@@ -128,22 +128,22 @@ export class Conversation {
 		const { whose, session, door, ears } = this.#deps;
 		const isOver = () => round !== this.#round;
 		const room = await enter(door, whose, "en", () => !isOver() && this.#end("page"), ctx);
-		if (isOver()) return room?.socket.close();
-		if (room === undefined) return this.#end("missing");
-		if (room.isShared()) {
-			room.socket.close();
-			return this.#end("page");
+		if (isOver()) {
+			if (room instanceof WebSocket) room.close();
+			return;
 		}
+		if (room === undefined) return this.#end("missing");
+		if (room === "page") return this.#end("page");
 		const feed = await ctx.get(AgentConversation, { session, conversation: whose.conversation as never });
 		const view = withTicks(feed, "read")?.view;
 		if (view === undefined) throw new Error("the conversation can't be read");
 		const watch = await view.watch(ctx);
 		if (isOver()) {
 			void watch.stop();
-			return room.socket.close();
+			return room.close();
 		}
 		const talk = new Talk({
-			socket: room.socket,
+			socket: room,
 			ears,
 			send: this.#deps.send,
 			stop: async () => {

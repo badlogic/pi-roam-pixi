@@ -2,7 +2,7 @@
 // The room is there only while he talks and for a moment after. The body gets sound and nothing else: no address, no token.
 
 import { type Ctx, reportWarning } from "@earendil-works/pi-roam/v1";
-import { enter, type Room, type Whose } from "./room.ts";
+import { enter, type Whose } from "./room.ts";
 import { SpeechChunker } from "./voice/speech-text.ts";
 import type { DoorNow } from "./voice-door.ts";
 
@@ -27,7 +27,7 @@ export class Voice {
 	readonly #door: DoorNow;
 	readonly #whose: () => Whose;
 	readonly #ears: Ears;
-	#room: (Room & { readonly language: string }) | undefined;
+	#room: { readonly socket: WebSocket; readonly language: string } | undefined;
 	/** The text he is saying now, by the start of its sentences' ids; what else comes in is dropped. */
 	#saying: string | undefined;
 	#rate = 0;
@@ -50,11 +50,6 @@ export class Voice {
 		const room = await this.#enter(languageOf(text), ctx);
 		// Stopped, or told something else, while the room opened.
 		if (room === undefined || this.#saying !== saying) return;
-		// Voice mode is on in the page of Pi: it reads the answers there.
-		if (this.#room?.isShared()) {
-			this.#saying = undefined;
-			return;
-		}
 		for (const [index, sentence] of sentences.entries())
 			room.send(JSON.stringify({ type: "speak", id: `${saying}-${index}`, text: sentence }));
 		this.#linger();
@@ -87,14 +82,14 @@ export class Voice {
 			return this.#room.socket;
 		this.#room?.socket.close();
 		this.#room = undefined;
-		const room = await enter(this.#door, this.#whose(), language, () => this.stop(), ctx);
-		if (room === undefined) return undefined;
-		const { socket } = room;
+		// Somebody talks or dictates in the page of Pi: then he is quiet here.
+		const socket = await enter(this.#door, this.#whose(), language, () => this.stop(), ctx);
+		if (socket === undefined || socket === "page") return undefined;
 		socket.addEventListener("message", ({ data }) => this.#hear(data));
 		socket.addEventListener("close", () => {
 			if (this.#room?.socket === socket) this.#room = undefined;
 		});
-		this.#room = { ...room, language };
+		this.#room = { socket, language };
 		return socket;
 	}
 

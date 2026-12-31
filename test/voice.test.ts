@@ -172,24 +172,40 @@ it("is talked with: what is said arrives, the answer is read, real words over it
 	}
 });
 
-it("leaves the conversation to the page of Pi when voice mode is on there", async () => {
-	const speech = await speechServer();
-	const world = await World.open([FAKE_VOICE]);
-	try {
-		const session = await world.session(["Fine."]);
-		await world.makePixi(session);
-		await world.where(session, ({ kind }) => kind === "here", "he is here");
-		const phase = () => world.read(session, async (read) => read.conversing.value.phase);
-		await world.edit(session, (edit, ctx) => edit.converse({ on: true, mic: true, voice: true }, ctx));
-		await until(async () => (await phase()) === "listening", "it is on, from his tab");
-		speech.share(2);
-		await until(async () => (await phase()) === "off", "the page comes in: he leaves");
-		await shown(({ bubble }) => bubble?.text.startsWith("Voice mode is on in Pi") === true, "and says why");
-		await world.edit(session, (edit, ctx) => edit.converse({ on: true, mic: true, voice: true }, ctx));
-		await until(() => speech.open() === 0, "he does not begin while it is there");
-		await until(async () => (await phase()) === "off", "off");
-	} finally {
-		speech.close();
-		assert.deepEqual(await world.close(), []);
-	}
-});
+for (const version of ["0.4.0", "0.4.1"] as const)
+	it(`leaves the conversation to the page of Pi when somebody talks there, and waits for a click (voice ${version})`, async () => {
+		const speech = await speechServer(version);
+		const page = (on: boolean) => (version === "0.4.0" ? speech.share(on ? 2 : 1) : speech.watch(on));
+		const world = await World.open([FAKE_VOICE]);
+		try {
+			const session = await world.session(["Fine."]);
+			await world.makePixi(session);
+			await world.where(session, ({ kind }) => kind === "here", "he is here");
+			const phase = () => world.read(session, async (read) => read.conversing.value.phase);
+			await world.edit(session, (edit, ctx) => edit.converse({ on: true, mic: true, voice: true }, ctx));
+			await until(async () => (await phase()) === "listening", "it is on, from his tab");
+			assert.match(fakeVoice.rooms.at(-1)!.room, version === "0.4.0" ? /^p2-roam-/ : /^p2-pixi-/);
+			page(true);
+			await until(async () => (await phase()) === "off", "the page comes in: he leaves");
+			await shown(
+				({ bubble }) => bubble?.text.startsWith("Somebody talks or dictates in Pi") === true,
+				"and says why",
+			);
+			await world.edit(session, (edit, ctx) => edit.converse({ on: true, mic: true, voice: true }, ctx));
+			await until(() => speech.open() === 0, "he does not begin while it is there");
+			await until(async () => (await phase()) === "off", "off");
+			await world.edit(session, (edit, ctx) => edit.setSpeaks({ speaks: true }, ctx));
+			await hand({ typed: "hi" });
+			await shown(({ bubble }) => bubble?.text === "Fine.", "he writes his answer");
+			await new Promise((resolve) => setTimeout(resolve, 500));
+			assert.deepEqual(speech.said, [], "but doesn't read it into what somebody says there");
+			page(false);
+			await new Promise((resolve) => setTimeout(resolve, 1500));
+			assert.equal(await phase(), "off", "he waits for a click");
+			await world.edit(session, (edit, ctx) => edit.converse({ on: true, mic: true, voice: true }, ctx));
+			await until(async () => (await phase()) === "listening", "and listens again");
+		} finally {
+			speech.close();
+			assert.deepEqual(await world.close(), []);
+		}
+	});

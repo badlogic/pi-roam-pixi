@@ -9,6 +9,10 @@ export type FakeVoice = {
 	/** How far voice is set up. */
 	state: SpeechState;
 	url: string;
+	/** Whether its door has `watching`, as from 0.4.1 on, and what that says. */
+	watches: boolean;
+	page: boolean;
+	readonly changed: Set<() => void>;
 	readonly rooms: { readonly room: string; readonly person: RoomPerson }[];
 };
 
@@ -16,16 +20,25 @@ export const FAKE_VOICE = fileURLToPath(new URL("./fake-voice/", import.meta.url
 const RATE = 24_000;
 
 /** The stand-in's state, one for the process (the plugin's server facet reads the same). */
-export const fakeVoice: FakeVoice = { state: "ready", url: "", rooms: [] };
+export const fakeVoice: FakeVoice = {
+	state: "ready",
+	url: "",
+	watches: false,
+	page: false,
+	changed: new Set(),
+	rooms: [],
+};
 (globalThis as unknown as { fakeVoice: FakeVoice }).fakeVoice = fakeVoice;
 
 /** A speech server until it is closed: the sentences asked for, and how often it was told to stop. */
-export async function speechServer() {
+export async function speechServer(version: "0.4.0" | "0.4.1" = "0.4.1") {
 	const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
 	await new Promise((resolve) => server.once("listening", resolve));
 	fakeVoice.url = `ws://127.0.0.1:${(server.address() as { port: number }).port}`;
 	fakeVoice.state = "ready";
 	fakeVoice.rooms.length = 0;
+	fakeVoice.watches = version === "0.4.1";
+	fakeVoice.page = false;
 	const said: string[] = [];
 	let shared = 1;
 	const tell = (event: object) => {
@@ -42,6 +55,11 @@ export async function speechServer() {
 		ends: (text: string) => {
 			tell({ type: "speech_end" });
 			tell({ type: "final", text, ms: 1 });
+		},
+		/** Somebody talks or dictates in the page, as the door says it. */
+		watch: (on: boolean) => {
+			fakeVoice.page = on;
+			for (const changed of [...fakeVoice.changed]) changed();
 		},
 		/** So many of the person are in the room; 2: the page of Pi, too. */
 		share: (connections: number) => {

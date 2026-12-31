@@ -30,8 +30,8 @@ addresses. Click him, write to him or lock the screen and he stops; while anothe
 speak, and he answers aloud, sentence by sentence while the answer is written. Talk over him and he stops and listens; say "stop" and the
 work stops, too. Three switches stay at his side: your microphone, his voice, the end of it. Red is off. Control+Option+Command+M on a
 Mac, Ctrl+Alt+Shift+M on Windows, mutes your microphone during a conversation; another letter is in his settings. It is off until somebody
-turns it on, also after a restart, and ends when the screen is locked or an app fills it. Voice mode in Pi's page goes first: while it is
-on for the same conversation, he leaves the talking to it.
+turns it on, also after a restart, and ends when the screen is locked or an app fills it. Voice mode and
+dictation in Pi's page go first: when one is turned on in the same session he stops, says so, and waits for a click.
 
 The first time, macOS asks whether Pixi may use the microphone. For the rest he needs no permission. Work inside apps is the
 [computer use plugin](https://github.com/badlogic/pi-roam-computer-use)'s; without it the agent can't look into a window he

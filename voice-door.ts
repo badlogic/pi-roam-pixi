@@ -1,4 +1,4 @@
-// The Voice mode plugin's door as he uses it (`badlogic.voice`, 0.4.0): speech for other plugins' server code. Restated here instead
+// The Voice mode plugin's door as he uses it (`badlogic.voice`, 0.4.0 and newer): speech for other plugins' server code. Restated here instead
 // of imported, as he works without that plugin: Pi Roam binds a registry by its name and version, and while the plugin isn't there,
 // there is no door. The door hands out no address and no token, and checks no caller.
 
@@ -8,6 +8,8 @@ import {
 	type FacetHost,
 	type PiRoamPrincipal,
 	plugin,
+	type SessionId,
+	type Watchable,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
@@ -25,6 +27,11 @@ export type SpeechDoor = {
 	look(speech: string, ctx: Ctx): Promise<{ readonly state: SpeechState }>;
 	/** A socket into `room`, in the voice chosen for `speech`; `undefined` while it can't be used. The caller closes it. */
 	room(speech: string, room: string, person: RoomPerson, ctx: Ctx): Promise<WebSocket | undefined>;
+	/**
+	 * Whether voice mode or dictation is on in the page for `session`, for anybody, muted too, live; rooms of `room` don't count.
+	 * Not there before 0.4.1. What it answers stays right when that plugin is replaced.
+	 */
+	watching?(at: { readonly session: SessionId }, ctx: Ctx): Promise<Watchable<boolean>>;
 };
 
 const SpeechDoors = plugin("badlogic.voice").registry<SpeechDoor, SpeechDoor | undefined>("door", { version: 1 });
