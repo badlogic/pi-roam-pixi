@@ -1,6 +1,7 @@
 //! A small renderer without a graphics card: triangles with depth, one soft light worked out for every pixel, a grain on the
 //! clay, smooth edges. It draws a creature of a few hundred pixels; the picture is what both systems take for a transparent
-//! window: BGRA, colours times alpha.
+//! window: BGRA, colours times alpha. A graphics card does the same for far less of the processor (`system/macos/metal.rs`,
+//! measured there); this one is for the sheet of poses, for tests, and where there is no card to use.
 //!
 //! First it finds which triangle each sample shows, then it lights each pixel once for every triangle in it, which is one
 //! almost everywhere: what is covered costs no light.

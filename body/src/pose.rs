@@ -1,8 +1,10 @@
 //! What he looks like at a moment: each part of him, where it is and how it is turned. Shared by every system; a renderer
-//! only draws the list, and only when it differs from the last: nothing here may move by itself while he rests. THE LOOK IS A PLACEHOLDER until Mario has picked one: the Pi logo's three blocks with eyes, hands
-//! and feet. Everything that belongs to a look is in this file and `meshes`.
+//! only draws the list, and only when it differs from the last: nothing here may move by itself while he rests.
+//!
+//! THE LOOK IS A PLACEHOLDER until Mario has picked one: the Pi logo's three blocks in clay, with eyes and hands. No feet,
+//! which he decided: he stands on his blocks. Everything that belongs to a look is in this file.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 
 use crate::life::{Act, HEIGHT, Life, Place};
 use crate::mesh::{Mesh, ball, bar, joined, kneaded, solid};
@@ -12,6 +14,9 @@ use crate::wire::Mood;
 pub const CANVAS: f32 = 136.0;
 /// Where his feet are in it, from its top.
 pub const BASE: f32 = 106.0;
+
+/// A cell of the logo's grid of four by four.
+const CELL: f32 = 16.4;
 
 /// The shapes, by their place in `meshes`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -130,78 +135,70 @@ pub fn parts(life: &Life) -> Vec<Part> {
 
     let walks = matches!(life.act, Act::Walk { .. });
     let hangs = matches!(life.place, Place::Cling { .. } | Place::Held { .. });
-    let sits = matches!(life.act, Act::Sit { .. } | Act::Sleep);
+    let sits = matches!(life.act, Act::Sit { .. });
     let asleep = life.act == Act::Sleep;
-    let phase = life.stride * TAU;
+    // One step is a tip to one side, the next to the other.
+    let tip = if walks { (life.stride * TAU).sin() } else { 0.0 };
 
-    // The canvas: from y up to y down, his feet at `BASE`. `angle` turns him around his middle.
+    // The canvas: from y up to y down, what he stands on at `BASE`. `angle` turns him around his middle.
     let middle = HEIGHT * 0.45;
     let canvas = Turn([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [CANVAS / 2.0, BASE, 0.0]]);
     let whole = canvas.at(0.0, middle, 0.0).roll(life.angle).at(0.0, -middle, 0.0);
-    let (flat, tall) = (1.0 + life.squash * 0.55, 1.0 - life.squash);
+    let low = if asleep { 0.07 } else if sits { 0.03 } else { 0.0 };
+    let (flat, tall) = (1.0 + (life.squash + low) * 0.55, 1.0 - life.squash - low);
 
-    // ---- the blocks: 14 points a cell, on legs of 13
-    const CELL: f32 = 13.6;
-    let legs = if sits { 5.0 } else { 13.0 };
-    let bob = if walks { (phase * 2.0).sin().abs() * 2.2 } else { 0.0 };
-    let nod = life.gaze.y * 0.20 + if asleep { 0.28 } else { 0.0 };
-    let turned = life.facing * if walks { 0.75 } else { 0.28 } + life.gaze.x * 0.42;
-    let sway = if walks { phase.sin() * 0.07 } else if let Act::Dizzy { .. } = life.act { (life.time * 9.0).sin() * 0.16 } else { 0.0 };
-    let body = whole.sized(flat, tall, flat).at(0.0, legs + bob, 0.0).yaw(turned).roll(sway).at(0.0, CELL * 2.0, 0.0).pitch(nod).at(0.0, -CELL * 2.0, 0.0);
+    // ---- the blocks: he stands on the blue and the yellow one, and walks by tipping from one to the other
+    let sway = if let Act::Dizzy { .. } = life.act { (life.time * 9.0).sin() * 0.13 } else { tip * 0.13 };
+    let edge = CELL * 2.0 * sway.signum();
+    // Sitting he leans back on the rear edge of his blocks, asleep he hangs his head.
+    let (nod, heel) = if sits { (-0.17, -CELL * 0.6) } else { (life.gaze.y * 0.10 + if asleep { 0.20 } else { 0.0 }, CELL * 0.6) };
+    let turned = life.facing * if walks { 0.70 } else { 0.26 } + life.gaze.x * 0.40 + tip * 0.22;
+    let ground = whole.sized(flat, tall, flat).at(edge, 0.0, 0.0).roll(sway).at(-edge, 0.0, 0.0).yaw(turned);
+    let body = ground.at(0.0, 0.0, heel).pitch(nod).at(0.0, 0.0, -heel);
     let logo = body.at(-CELL * 2.0, CELL * 4.0, 0.0).sized(CELL, CELL, CELL);
     put(Shape::Red, logo, RED, 0.22);
     put(Shape::Blue, logo, BLUE, 0.22);
     put(Shape::Yellow, logo, YELLOW, 0.22);
 
-    // ---- eyes on the top bar, brows over them
+    // ---- eyes on the top bar, brows over them; sizes in cells
     let front = CELL * 0.62;
     let wide = if life.mood == Mood::Surprised { 1.18 } else { 1.0 };
     let squint = if life.mood == Mood::Happy || life.mood == Mood::Love { 0.8 } else { 1.0 };
     let open = (life.lids * squint).max(0.09);
     for side in [-1.0_f32, 1.0] {
-        let eye = body.at(-CELL * 0.45 + side * CELL * 0.78, CELL * 3.35, front);
-        put(Shape::Ball, eye.sized(7.6 * wide, 8.8 * wide * open, 4.6), WHITE, 0.9);
+        let eye = body.at(CELL * (side * 0.78 - 0.45), CELL * 3.35, front).sized(CELL, CELL, CELL);
+        put(Shape::Ball, eye.sized(0.55 * wide, 0.64 * wide * open, 0.34), WHITE, 0.9);
         if life.lids > 0.25 {
-            let (gx, gy) = (life.gaze.x * 2.9, -life.gaze.y * 3.2 * open);
-            let (size, colour) = if life.mood == Mood::Love { (4.6, PINK) } else { (3.7, INK) };
-            put(Shape::Ball, eye.at(gx, gy, 3.1).sized(size, size * open.min(1.0), 2.4), colour, 1.0);
+            let (size, colour) = if life.mood == Mood::Love { (0.34, PINK) } else { (0.27, INK) };
+            let pupil = eye.at(life.gaze.x * 0.21, -life.gaze.y * 0.23 * open, 0.23);
+            put(Shape::Ball, pupil.sized(size, size * open, 0.18), colour, 1.0);
         }
         let (lift, lean) = match life.mood {
-            Mood::Angry => (-2.4, 0.45),
-            Mood::Sad => (0.6, -0.42),
-            Mood::Surprised => (4.4, -0.1),
-            Mood::Happy | Mood::Love => (2.2, -0.12),
-            Mood::Sleepy => (-1.0, -0.1),
-            Mood::Calm => (if life.busy { 1.4 + side * 1.6 } else { 0.8 }, -0.05),
+            Mood::Angry => (-0.18, 0.45),
+            Mood::Sad => (0.04, -0.42),
+            Mood::Surprised => (0.32, -0.1),
+            Mood::Happy | Mood::Love => (0.16, -0.12),
+            Mood::Sleepy => (-0.07, -0.1),
+            Mood::Calm => (if life.busy { 0.10 + side * 0.12 } else { 0.06 }, -0.05),
         };
-        let brow = body.at(-CELL * 0.45 + side * CELL * 0.80, CELL * 3.35 + 11.0 + lift, front + 1.2).roll(lean * side * -1.0);
-        put(Shape::Ball, brow.sized(5.6, 1.35, 1.5), INK, 0.2);
+        let brow = eye.at(side * 0.02, 0.80 + lift, 0.09).roll(-lean * side);
+        put(Shape::Ball, brow.sized(0.41, 0.10, 0.11), INK, 0.2);
     }
 
     // ---- hands
     for side in [-1.0_f32, 1.0] {
-        let wave = matches!(life.act, Act::Wave { .. }) && side > 0.0;
-        let swing = if walks { (phase + if side > 0.0 { PI } else { 0.0 }).sin() } else { 0.0 };
-        let (x, y, z) = if hangs || matches!(life.place, Place::Air) {
-            let flail = if life.place == Place::Air { (life.time * 17.0 + side).sin() * 3.0 } else { 0.0 };
-            (31.0, 60.0 + flail, 6.0)
-        } else if wave {
-            (36.0 + (life.time * 12.0).sin() * 4.5, 57.0, 8.0)
+        let (x, y, z) = if hangs || life.place == Place::Air {
+            let flail = if life.place == Place::Air { (life.time * 17.0 + side).sin() * 0.22 } else { 0.0 };
+            (2.35, 4.0 + flail, 0.45)
+        } else if matches!(life.act, Act::Wave { .. }) && side > 0.0 {
+            (2.60 + (life.time * 12.0).sin() * 0.30, 3.7, 0.6)
         } else if life.busy && side < 0.0 {
-            (17.0, 25.0, 17.0)
+            (1.25, 1.9, 1.25)
         } else {
-            (32.5, legs + 17.0, 5.0 + swing * 10.0)
+            (2.45, 1.45, 0.35 - tip * side * 0.7)
         };
-        put(Shape::Ball, whole.sized(flat, tall, flat).yaw(turned * 0.8).at(side * x, y, z).sized(5.6, 5.6, 5.0), WHITE, 0.4);
-    }
-
-    // ---- feet
-    for side in [-1.0_f32, 1.0] {
-        let step = if walks { phase + if side > 0.0 { PI } else { 0.0 } } else { 0.0 };
-        let (ahead, up) = if walks { (step.sin() * 9.0, step.cos().max(0.0) * 5.0) } else { (0.0, 0.0) };
-        let (y, z) = if matches!(life.place, Place::Air | Place::Held { .. }) { (3.0 + (life.time * 5.0 + side).sin() * 1.6, 0.0) } else if sits { (4.6, 15.0) } else { (4.2 + up, 2.0 + ahead) };
-        let foot = whole.yaw(turned * 0.8).at(side * CELL * 1.5, y, z);
-        put(Shape::Ball, foot.sized(6.8, 4.2, 9.0), INK, 0.5);
+        let hand = ground.at(side * x * CELL, y * CELL, z * CELL);
+        put(Shape::Ball, hand.sized(0.40 * CELL, 0.40 * CELL, 0.36 * CELL), WHITE, 0.4);
     }
     out
 }

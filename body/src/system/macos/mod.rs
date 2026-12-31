@@ -1,5 +1,7 @@
-//! macOS: a panel for his body, whose layer shows the painter's picture, and one for his bubble, made of AppKit's own text,
+//! macOS: a panel for his body, which Metal draws into (`metal.rs`), and one for his bubble, made of AppKit's own text,
 //! field and buttons. Neither ever makes this program the one in front. Everything runs on the main thread.
+
+mod metal;
 
 use std::cell::RefCell;
 use std::process::exit;
@@ -8,25 +10,24 @@ use std::time::{Duration, Instant};
 use dispatch2::{DispatchQueue, DispatchTime};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{AnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSColor, NSControlTextEditingDelegate, NSEvent, NSFont, NSLayoutAttribute, NSPanel, NSScreen, NSStackView,
     NSTextField, NSTextFieldDelegate, NSTrackingArea, NSTrackingAreaOptions, NSUserInterfaceLayoutOrientation, NSView, NSWindowCollectionBehavior, NSWindowDelegate, NSWindowOcclusionState,
     NSWindowStyleMask,
 };
-use objc2_core_foundation::{CFArray, CFData, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGFloat, CGRect};
+use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGFloat, CGRect};
 use objc2_core_graphics::{
-    CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo,
-    CGWindowListOption, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowName, kCGWindowNumber, kCGWindowOwnerName, kCGWindowOwnerPID,
+    CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowName, kCGWindowNumber, kCGWindowOwnerName,
+    kCGWindowOwnerPID,
 };
 use objc2_foundation::{NSEdgeInsets, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
-use objc2_quartz_core::{CALayer, CATransaction};
 
 use crate::app::{App, Bubble};
-use crate::paint::Painter;
-use crate::pose::{CANVAS, meshes};
+use crate::pose::CANVAS;
 use crate::wire::{self, Heard, REQUEST};
 use crate::world::{Point, Rect, Screen, Window, World, point, rect};
+use metal::Metal;
 
 /// Over the windows of programs, under menus (`NSFloatingWindowLevel`); his bubble is over him.
 const LEVEL: isize = 3;
@@ -43,11 +44,10 @@ thread_local! {
 struct Here {
     app: App,
     world: World,
-    painter: Painter,
+    metal: Metal,
     /// Pixels to a point where he is.
     scale: f32,
     body: Retained<Panel>,
-    layer: Retained<CALayer>,
     hands: Retained<Hands>,
     bubble: Option<Shown>,
     before: Instant,
@@ -76,8 +76,11 @@ pub fn run(app: App) -> ! {
     let body = Panel::new(mtm, NSSize::new(side, side), LEVEL);
     body.setDelegate(Some(ProtocolObject::from_ref(&*hands)));
     let view: Retained<BodyView> = unsafe { msg_send![BodyView::alloc(mtm), initWithFrame: NSRect::new(NSPoint::ZERO, NSSize::new(side, side))] };
-    let layer = CALayer::new();
-    view.setLayer(Some(&layer));
+    let metal = Metal::new(2.0).unwrap_or_else(|why| {
+        eprintln!("he can't be drawn: {why}");
+        exit(1);
+    });
+    view.setLayer(Some(&metal.layer));
     view.setWantsLayer(true);
     body.setContentView(Some(&view));
     // Shown from the start, still empty: whether it can be seen is how he knows that he can (`seen`).
@@ -86,10 +89,9 @@ pub fn run(app: App) -> ! {
         *here = Some(Here {
             app,
             world: World::default(),
-            painter: Painter::new(meshes(), 2.0),
+            metal,
             scale: 2.0,
             body,
-            layer,
             hands,
             bubble: None,
             before: Instant::now(),
@@ -152,11 +154,7 @@ impl Here {
             self.body.setFrameTopLeftPoint(NSPoint::new(snapped(at.x), snapped(self.height - at.y)));
         }
         if let Some(parts) = frame.parts {
-            self.painter.paint(parts);
-            show(&self.layer, &self.painter, self.scale);
-        } else if frame.at.is_none() {
-            // Out of sight he keeps no picture, and is drawn anew once he is seen.
-            unsafe { self.layer.setContents(None) };
+            self.metal.paint(parts);
         }
         let bubble = frame.bubble.cloned();
         self.speak(mtm, bubble.as_ref());
@@ -178,7 +176,7 @@ impl Here {
             let scale = self.body.screen().map_or(2.0, |s| s.backingScaleFactor() as f32);
             if scale != self.scale {
                 self.scale = scale;
-                self.painter = Painter::new(meshes(), scale);
+                self.metal.rescale(scale);
             }
         }
         self.world.pointer = self.pointer();
@@ -239,21 +237,6 @@ impl Here {
         let kept = self.bubble.as_ref().is_some_and(|b| b.hovered || b.field.as_ref().is_some_and(|f| f.stringValue().length() > 0));
         self.app.keep(kept);
     }
-}
-
-/// Gives the painter's picture to the layer.
-fn show(layer: &CALayer, painter: &Painter, scale: f32) {
-    let bytes: Vec<u8> = painter.pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
-    let data = CFData::from_bytes(&bytes);
-    let (Some(provider), Some(space)) = (CGDataProvider::with_cf_data(Some(&data)), CGColorSpace::new_device_rgb()) else { return };
-    let info = CGBitmapInfo(CGImageAlphaInfo::PremultipliedFirst.0 | CGImageByteOrderInfo::Order32Little.0);
-    let size = painter.size;
-    let image = unsafe { CGImage::new(size, size, 8, 32, size * 4, Some(&space), info, Some(&provider), std::ptr::null(), false, CGColorRenderingIntent::RenderingIntentDefault) };
-    CATransaction::begin();
-    CATransaction::setDisableActions(true);
-    layer.setContentsScale(CGFloat::from(scale));
-    unsafe { layer.setContents(image.as_deref().map(|i| i.as_ref())) };
-    CATransaction::commit();
 }
 
 /// The windows of other programs that are on the screen now, the front one first. Their titles need a permission he doesn't
@@ -364,7 +347,7 @@ impl Shown {
             layer.setBorderColor(Some(&NSColor::separatorColor().CGColor()));
         }
         let options = NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::ActiveAlways | NSTrackingAreaOptions::InVisibleRect;
-        let area = unsafe { NSTrackingArea::initWithRect_options_owner_userInfo(NSTrackingArea::alloc(), NSRect::ZERO, options, Some(target), None) };
+        let area = unsafe { NSTrackingArea::initWithRect_options_owner_userInfo(<NSTrackingArea as AnyThread>::alloc(), NSRect::ZERO, options, Some(target), None) };
         rows.addTrackingArea(&area);
         panel.setContentView(Some(&rows));
         Shown { id: bubble.id, panel, field, size, hovered: false }
@@ -497,7 +480,6 @@ define_class!(
 impl Hands {
     fn new(mtm: MainThreadMarker) -> Retained<Hands> {
         let this = Hands::alloc(mtm).set_ivars(());
-        let _ = this.ivars();
         unsafe { msg_send![super(this), init] }
     }
 }

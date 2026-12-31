@@ -102,7 +102,7 @@ fn slope(field: &impl Fn(V3) -> f32, at: V3, reach: f32) -> V3 {
 
 // ---- fields
 
-/// A ball of radius 1; stretched, it is an eye, a hand or a foot.
+/// A ball of radius 1; stretched, it is an eye or a hand.
 pub fn ball(at: V3) -> f32 {
     (at[0] * at[0] + at[1] * at[1] + at[2] * at[2]).sqrt() - 1.0
 }
