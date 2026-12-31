@@ -12,6 +12,7 @@ export const messages = pixiPlugin.messages({
 		again: "Try again",
 		notHere: "No session can be made here.",
 		whichMachine: `Which computer should ${NAME} live on?`,
+		chooseOne: "Choose a computer.",
 		offline: "offline",
 		allOffline: "Turn it on and try again: a session can only begin on a computer that answers.",
 		noDesktops: `${NAME} needs a Mac or a Windows PC, and none is connected here.`,
@@ -99,6 +100,7 @@ export const messages = pixiPlugin.messages({
 		again: "Nochmal versuchen",
 		notHere: "Hier kann keine Sitzung angelegt werden.",
 		whichMachine: `Auf welchem Rechner soll ${NAME} wohnen?`,
+		chooseOne: "Wähle einen Rechner.",
 		offline: "offline",
 		allOffline:
 			"Schalte ihn ein und versuch es nochmal: Eine Sitzung kann nur auf einem Rechner beginnen, der antwortet.",

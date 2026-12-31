@@ -86,9 +86,11 @@ function NewSheet({ place, onClose }: { readonly place: WorkspaceId; readonly on
 
 /** His kind's make form: it makes by itself, so the sheet's own Make has nothing to do. */
 export function PixiMake({ workspace, onState }: MakeProps<LookChange>) {
+	const { t } = useMessages(messages);
+	const [isAsking, setAsking] = useState(false);
 	const tell = useEffectEvent(onState);
-	useEffect(() => tell({ kind: "waiting" }), []);
-	return <Making place={workspace} />;
+	useEffect(() => tell(isAsking ? { kind: "missing", line: t("chooseOne") } : { kind: "waiting" }), [isAsking, t]);
+	return <Making onAsk={() => setAsking(true)} place={workspace} />;
 }
 
 const INFO = ["info"] as const;
@@ -99,12 +101,14 @@ const SYSTEMS = { macos: "Mac", windows: "Windows", linux: "Linux" } as const;
 const isSettled = ({ kind }: { readonly kind: string }) => kind !== "loading";
 
 /** Makes him at `place` and shows him: with a session of his own, or in the session `place` is. */
-function Making({ place }: { readonly place: WorkspaceId }) {
+function Making({ place, onAsk }: { readonly place: WorkspaceId; readonly onAsk?: () => void }) {
 	const { t } = useMessages(messages);
 	const held = useWorkspace(place, INFO);
 	const isInSession = held.kind === "ready" && held.held.data.info.kind === SessionWorkspace.name;
-	const machines = useHeld(Machines, { workspace: place }, MACHINES);
-	const desktops = useHeld(Desktops, { workspace: place }, []);
+	// A session has its machine already.
+	const asks = held.kind === "ready" && !isInSession ? { workspace: place } : undefined;
+	const machines = useHeld(Machines, asks, MACHINES);
+	const desktops = useHeld(Desktops, asks, []);
 	const makeIn = useMakeIn();
 	const links = useLinks();
 	const action = useAction();
@@ -163,6 +167,7 @@ function Making({ place }: { readonly place: WorkspaceId }) {
 				case "one":
 					return makeOn(ctx, where.desktop.machine);
 				case "ask":
+					onAsk?.();
 					return setChoices(where.desktops);
 				case "none":
 					throw new Error(t("noDesktops"));
