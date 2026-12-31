@@ -101,6 +101,8 @@ impl App {
     pub fn frame(&mut self, seconds: f32, world: &World) -> Frame<'_> {
         if world.hidden || world.screens.is_empty() {
             self.drawn.clear();
+            self.life.stay();
+            self.said.extend(self.going.drain(..).map(|(id, _)| hidden(id)));
             return Frame { at: None, unit: self.life.unit, parts: None, bubble: None, next: HIDDEN };
         }
         if !self.here {
@@ -262,6 +264,10 @@ impl App {
                 self.asks.push(bubble);
             }
             Request::Unask { ask } => self.asks.retain(|b| b.ask.as_ref() != Some(&ask)),
+            Request::Go { .. } if world.hidden || world.screens.is_empty() => {
+                self.said.push(hidden(id));
+                return None;
+            }
             Request::Go { window } => {
                 let Some(found) = world.find(&window) else {
                     self.said.push(Said::Failure(id, "no_window", format!("there is no window {window:?} to be seen")));
@@ -342,6 +348,11 @@ impl App {
             }
         }
     }
+}
+
+/// Why he goes nowhere: nobody would see it, and out of sight his time stands still.
+fn hidden(id: u32) -> Said {
+    Said::Failure(id, "hidden", "he can't be seen now: the screen is locked or off, or an app fills it".into())
 }
 
 fn about(window: &Window) -> Value {
@@ -472,6 +483,18 @@ mod tests {
     }
 
     #[test]
+    fn hidden_on_his_way_he_says_so() {
+        let mut world = desk();
+        let mut app = settled(&world);
+        ask(&mut app, 4, json!({ "do": "go", "window": "notes" }), &world);
+        app.frame(STEP, &world);
+        world.hidden = true;
+        assert!(matches!(&run(&mut app, 1.0, &world).1[..], [Said::Failure(4, "hidden", _)]));
+        world.hidden = false;
+        assert_eq!(run(&mut app, 3.0, &world).1, [], "and doesn't set off again by himself");
+    }
+
+    #[test]
     fn at_rest_he_is_hardly_drawn_and_asleep_or_hidden_not_at_all() {
         let mut world = desk();
         world.windows.clear();
@@ -486,6 +509,8 @@ mod tests {
         assert_eq!(run(&mut app, 60.0, &world).0, 0);
         world.hidden = true;
         app.life.notice();
+        ask(&mut app, 9, json!({ "do": "go", "window": "x" }), &world);
+        assert!(matches!(&app.said()[..], [Said::Failure(9, "hidden", _)]));
         let frame = app.frame(1.0, &world);
         assert!(frame.at.is_none() && frame.next >= 1.0);
         world.hidden = false;

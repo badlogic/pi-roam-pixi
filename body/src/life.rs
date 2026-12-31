@@ -254,6 +254,11 @@ impl Life {
         true
     }
 
+    /// He goes nowhere any more, and nobody is told: whoever calls this does.
+    pub fn stay(&mut self) {
+        self.going = None;
+    }
+
     fn give_up(&mut self) {
         if let Some(Going { window, asked: true, .. }) = self.going.take() {
             self.news.push(News::Lost { window });

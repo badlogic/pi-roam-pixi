@@ -43,6 +43,7 @@ A window is `{ window, app, title, frame: [x, y, width, height] }`; `title` is e
 | --- | --- |
 | `no_window` | no window of that name can be seen |
 | `covered` | it is there, but nothing of it he could stand on |
+| `hidden` | he can't be seen now: the screen is locked or off, or an app fills it; also said to one on his way |
 | `lost` | it went away before he got there, or somebody picked him up |
 | `bad_request` | it can't be read |
 
