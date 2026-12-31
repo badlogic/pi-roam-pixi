@@ -73,6 +73,8 @@ names, by version and SHA-256, for the Mac (one file for both chips) and Windows
 2. `git tag body-v2 && git push origin refs/tags/body-v2`: the Body workflow builds, checks and publishes both.
 3. Put the tag and the two SHA-256 it shows into `body.json`, and commit.
 
+A copy of the plugin can bring its own instead, where nothing is released: `"file": "bodies/pixi-macos"` beside the hash in `body.json`.
+
 By hand: `scripts/build-body.sh` on a Mac, `scripts/build-body-windows.ps1` on Windows, then `scripts/check-body.mjs`.
 
 MIT. The way a program is put on a machine comes from the computer use plugin.

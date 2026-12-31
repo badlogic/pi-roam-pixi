@@ -53,7 +53,7 @@ async function prepared() {
 	const plugin = join(folder, "plugin");
 	for (const name of await readdir(ROOT))
 		if (
-			["looks", "docs", "drawing.wasm"].includes(name) ||
+			["looks", "docs", "bodies", "drawing.wasm"].includes(name) ||
 			(/\.(ts|tsx|json|css)$/.test(name) && name !== "package-lock.json")
 		)
 			await cp(join(ROOT, name), join(plugin, name), { recursive: true });
