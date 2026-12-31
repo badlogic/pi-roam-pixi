@@ -22,6 +22,7 @@ Both ways, one after the other, numbers little endian:
 | 4 failure | body | `{ code, message }`, instead of an answer |
 | 5 event | body | `{ event, … }` |
 | 6 voice | plugin | sound, not JSON: what he says aloud, 16 bit samples of one channel, little endian; the id is their number a second |
+| 7 heard | body | sound, not JSON: what the microphone hears while it is open, 16,000 samples a second, else as 6 |
 
 When its input ends, the body ends. Logs go to standard error.
 
@@ -38,6 +39,8 @@ When its input ends, the body ends. Logs go to standard error.
 | `go` | `window`: its number, its app's name, or a part of either name | `{ on }` once he is there |
 | `mood` | `mood`: `calm`, `happy`, `sad`, `angry`, `love`, `surprised`, `sleepy`; `seconds` | `{}` |
 | `hush` | | `{}`: what he says aloud stops at once |
+| `talk` | `can`: whether there can be a conversation by voice, `on`, `mic`: the microphone is open, `voice`: his answers are heard, `key`: a letter | `{}`: the switches stand so. While it is on the key mutes the microphone, with Control, Option and Command on a Mac, Ctrl, Alt and Shift on Windows. `hidden`: he can't be seen |
+| `hears` | `on` | `{}`: somebody speaks to him now |
 | `busy` | `on`, `work`: `think` (as if left out), `read`, `write`, `run`, `wait`; `answered` | `{}`: he thinks, under a sign for what the session does. Off with `answered` he is glad of the answer, then looks at the person; without it he only stops |
 
 A window is `{ window, app, title, frame: [x, y, width, height] }`; `title` is empty where the system doesn't tell.
@@ -60,4 +63,6 @@ A window is `{ window, app, title, frame: [x, y, width, height] }`; `title` is e
 | `answered` | `ask`, and `button`, `text` or `closed: true` | a question was answered or closed |
 | `dropped` | `window` | somebody set him down on a window |
 | `thrown` | | somebody threw him |
+| `talk` | `on`, `mic`, `voice` | somebody used the switches at his side or the key, or it ended as nobody can see him. It is done already |
+| `mic` | `is`: `closed`, `asks`, `open`, `denied`, `missing` | what became of the microphone |
 | `hushed` | | a click stopped what he said aloud, or nobody can hear him now: the screen is locked, or somebody is in a call |

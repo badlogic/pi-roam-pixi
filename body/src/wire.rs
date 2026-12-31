@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 /// Which body this is: the tag it is released under (`README.md`, "A new body").
-pub const BODY: &str = "body-v3";
+pub const BODY: &str = "body-v4";
 
 pub const PROTOCOL: u32 = 1;
 

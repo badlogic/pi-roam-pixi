@@ -26,7 +26,14 @@ a name. For everything else ask the agent: a hat, a dog, your grandma.
 [Voice mode plugin](https://github.com/badlogic/pi-roam-voice), 0.4.0 or newer; without it he only writes). He reads no code and no
 addresses. Click him, write to him or lock the screen and he stops; while another program on a Mac uses the microphone he says nothing.
 
-He needs no permission on either system. Work inside apps is the
+**Talk with him**: point at him and a microphone appears at his side (or turn it on in his tab). From then on he hears you until you end it:
+speak, and he answers aloud, sentence by sentence while the answer is written. Talk over him and he stops and listens; say "stop" and the
+work stops, too. Three switches stay at his side: your microphone, his voice, the end of it. Red is off. Control+Option+Command+M on a
+Mac, Ctrl+Alt+Shift+M on Windows, mutes your microphone during a conversation; another letter is in his settings. It is off until somebody
+turns it on, also after a restart, and ends when the screen is locked or an app fills it. Voice mode in Pi's page goes first: while it is
+on for the same conversation, he leaves the talking to it.
+
+The first time, macOS asks whether Pixi may use the microphone. For the rest he needs no permission. Work inside apps is the
 [computer use plugin](https://github.com/badlogic/pi-roam-computer-use)'s; without it the agent can't look into a window he
 was set down on, only knows its name.
 
@@ -35,6 +42,10 @@ was set down on, only knows its name.
 He goes where the session's agents may work already, and leaves when they may no longer. Whoever sits at that computer can
 write to the agent through him, as if they sat in the session: their messages are marked as Pixi's, not as a person's.
 The agent can list the names and titles of the windows there.
+
+While a conversation is on, what the microphone of that computer hears goes to the Speech service of this Pi, which turns it into words;
+the words become messages of the session. Muted or off, the microphone is closed at the system. The sound is not kept, and the program on
+the computer gets no address and no token.
 
 ## How it works
 
@@ -49,7 +60,10 @@ does he.
 | `tools.ts`, `picture.ts` | the agents' tools: him on the desktop, how he looks, and a session with one of his own |
 | `drawing.wasm`, `drawing.ts` | the program's own drawing for Pi's server and pages, built from `body/wasm` with `npm run drawing` |
 | `saved.ts` | the looks a person saved |
-| `voice.ts`, `voice-door.ts`, `voice/` | what he says aloud, through the Voice mode plugin |
+| `voice.ts`, `voice-door.ts`, `room.ts` | what he says aloud, through the Voice mode plugin |
+| `conversation.ts`, `talk.ts` | a conversation by voice: when it is on, and who speaks when |
+| `voice/` | the Voice mode plugin's own rules for that, taken over: what is read aloud, what interrupts, what waits |
+| `ears/` | Pixi.app: his microphone on a Mac |
 | `work.ts` | what he shows of the session's work |
 | `pixi-view.tsx`, `stage.tsx` | his view: him alive, and what there is to choose |
 | `new-session.tsx`, `desktop-choice.ts`, `desktops.ts` | New Pixi session, and which computer it works on |
@@ -71,13 +85,19 @@ npm run check && npm test
 `PIXI_BODY_MACOS` and `PIXI_BODY_WINDOWS` name a program built by hand. `cargo run --release --example sheet -- ../looks sheet.ppm`
 in `body/` checks the looks and draws them without a desktop, `scripts/body.py` starts a body and talks to it.
 
+### His ears on a Mac
+
+`ears/` is a program of its own, a small Pixi.app that his body carries (`body/ears/`) and lays beside itself: macOS then asks for the
+microphone in his name. It is signed ad hoc, so macOS takes every other build for a stranger and asks again. Build it anew
+(`scripts/build-ears.sh`, on a Mac) only when `ears/` changed, and commit what comes out.
+
 ### A new body
 
 His body is built on GitHub and downloaded from there, as most computers can't build it. The plugin runs exactly the one `body.json`
 names, by version and SHA-256, for the Mac (one file for both chips) and Windows.
 
-1. Raise `BODY` in `body/src/wire.rs` (`body-v2`) and commit.
-2. `git tag body-v2 && git push origin refs/tags/body-v2`: the Body workflow builds, checks and publishes both.
+1. Raise `BODY` in `body/src/wire.rs` (`body-v4`) and commit.
+2. `git tag body-v4 && git push origin refs/tags/body-v4`: the Body workflow builds, checks and publishes both.
 3. Put the tag and the two SHA-256 it shows into `body.json`, and commit.
 
 A copy of the plugin can bring its own instead, where nothing is released: `"file": "bodies/pixi-macos"` beside the hash in `body.json`.
