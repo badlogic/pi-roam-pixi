@@ -95,6 +95,8 @@ pub fn run(app: App) -> ! {
     wire::listen(|heard| {
         DispatchQueue::main().exec_async(move || match heard {
             Heard::Message(REQUEST, id, body) => act(|here| here.app.asked(id, &body, &here.world)),
+            #[cfg(feature = "hands")]
+            Heard::Message(wire::HAND, _, body) => act(|here| here.app.by_hand(&body, &here.world)),
             Heard::Message(..) => {}
             Heard::End => exit(0),
         });
@@ -180,7 +182,10 @@ impl Here {
         }
         self.world.pointer = self.pointer();
         self.world.hidden = !self.seen();
-        self.world.windows = if self.world.hidden { Vec::new() } else { windows() };
+        // Those from before stay for the moment he still doubts it: he would fall off his window whenever the screen is locked.
+        if !self.world.hidden {
+            self.world.windows = windows();
+        }
     }
 
     /// Whether any of him can be seen: not with the screen locked or off, nor where an app fills it.

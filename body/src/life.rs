@@ -378,6 +378,16 @@ impl Life {
         if let Some(screen) = world.screen(self.middle()) {
             self.unit = screen.unit * self.size;
         }
+        // A display was taken away, or the window he is on was moved off the screen: he falls in where he is nearest.
+        if !matches!(self.place, Place::Air | Place::Held { .. })
+            && !world.screens.iter().any(|s| s.frame.holds(self.middle()))
+            && let Some(screen) = world.screen(self.middle())
+        {
+            let (f, r) = (screen.frame, FOOT * 1.6 * self.unit);
+            self.feet = point(self.feet.x.clamp(f.x + r, f.right() - r), self.feet.y.clamp(screen.work.y + HEIGHT * self.unit, screen.work.bottom() - 1.0));
+            self.give_up();
+            self.fall();
+        }
         match self.place {
             Place::Held { .. } => {
                 let swing = self.hold.as_ref().map_or(0.0, |h| h.trail[h.trail.len() - 1].1.x - h.trail[0].1.x) / self.unit;
@@ -543,7 +553,7 @@ impl Life {
         }
     }
 
-    fn stands(&self) -> bool {
+    pub fn stands(&self) -> bool {
         matches!(self.place, Place::Ground | Place::Top { .. })
     }
 

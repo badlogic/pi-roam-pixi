@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::app::App;
 use crate::wire::{self, HAND, Heard, REQUEST, Said};
-use crate::world::{Point, Screen, Window, World, point, rect};
+use crate::world::{Screen, Window, World, point, rect};
 
 pub fn run(mut app: App) -> ! {
     let (send, heard) = channel();
@@ -37,18 +37,13 @@ pub fn run(mut app: App) -> ! {
         match heard.recv_timeout(wait) {
             Ok(Heard::Message(REQUEST, id, body)) => app.asked(id, &body, &world),
             Ok(Heard::Message(HAND, id, body)) => {
-                let body: Value = serde_json::from_slice(&body).expect("a test writes JSON");
-                let place = |v: &Value| -> Point { point(v[0].as_f64().unwrap() as f32, v[1].as_f64().unwrap() as f32) };
-                match body.as_object().and_then(|o| o.iter().next()).map(|(k, v)| (k.as_str(), v)) {
-                    Some(("press", at)) => app.press(place(at)),
-                    Some(("drag", at)) => app.drag(place(at)),
-                    Some(("release", _)) => app.release(&world),
-                    Some(("typed", text)) => app.typed(text.as_str().unwrap()),
-                    Some(("chosen", at)) => app.chosen(at.as_u64().unwrap() as usize),
-                    Some(("closed", _)) => app.closed(),
-                    Some(("hidden", on)) => world.hidden = on.as_bool().unwrap(),
-                    Some(("state", _)) => tell(&Said::Answer(id, state)),
-                    other => panic!("no hand does {other:?}"),
+                let hand: Value = serde_json::from_slice(&body).expect("a test writes JSON");
+                if let Some(on) = hand.get("hidden") {
+                    world.hidden = on.as_bool().unwrap();
+                } else if hand.get("state").is_some() {
+                    tell(&Said::Answer(id, state));
+                } else {
+                    app.by_hand(&body, &world);
                 }
             }
             Ok(Heard::Message(..)) | Err(RecvTimeoutError::Timeout) => {}

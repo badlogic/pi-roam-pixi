@@ -3,7 +3,7 @@
 //! 1. **Listens** with `wire::listen`, whose closure passes each message to the main thread and wakes it.
 //! 2. **Looks**: makes the `World` before every frame. Screens, windows of other programs from front to back that a person
 //!    can see on this desktop (no menus, tooltips, docks, nothing of his own, nothing see-through), the pointer. `hidden`
-//!    while the screen is locked or sleeps, or an app fills the screen he is on.
+//!    while the screen is locked or sleeps, or an app fills the screen he is on; whether he is on a screen at all is `App`'s to know.
 //! 3. **Shows** what `App::frame` answers, `frame.next` seconds later or as soon as anything happened:
 //!    - `at`: his window, without a frame, over the others but under menus, never in front of anybody's keyboard, on every
 //!      desktop or space. Only moved, not drawn, while `parts` is none. None: hidden.

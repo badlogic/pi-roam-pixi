@@ -83,6 +83,8 @@ pub struct App {
     /// How large the last pose formed is shown; 0: it isn't.
     drawn: f32,
     here: bool,
+    /// For how long the system has said, while he was on a screen, that nobody can see him.
+    covered: f32,
     last: u32,
 }
 
@@ -91,6 +93,9 @@ const SIZES: (f32, f32) = (0.6, 2.0);
 
 /// How often a hidden him looks whether he can be seen again.
 const HIDDEN: f32 = 1.0;
+
+/// So long he doubts it: a system takes a moment to notice that he came back onto a screen.
+const DOUBTS: f32 = 0.5;
 
 impl App {
     pub fn new(seed: u32) -> App {
@@ -108,13 +113,20 @@ impl App {
             clay: Clay::default(),
             drawn: 0.0,
             here: false,
+            covered: 0.0,
             last: 0,
         }
     }
 
     /// `seconds` later, on the desktop as it is now.
     pub fn frame(&mut self, seconds: f32, world: &World) -> Frame<'_> {
-        if world.hidden || world.screens.is_empty() || self.worn.is_none() {
+        // Beside every screen, too, he can't be seen, and only by living on does he come back.
+        self.covered = match world.hidden && (self.is_on_screen(world) || !self.here) {
+            true if !self.here => f32::INFINITY,
+            true => self.covered + seconds,
+            false => 0.0,
+        };
+        if self.covered > DOUBTS || world.screens.is_empty() || self.worn.is_none() {
             self.drawn = 0.0;
             self.life.stay();
             self.said.extend(self.going.drain(..).map(|(id, _)| hidden(id)));
@@ -142,6 +154,15 @@ impl App {
         }
     }
 
+    /// Whether nobody sees him: locked or off, under an app that fills the screen, or not dressed yet.
+    fn is_hidden(&self, world: &World) -> bool {
+        world.hidden && self.is_on_screen(world) || self.covered > DOUBTS || world.screens.is_empty() || self.worn.is_none()
+    }
+
+    fn is_on_screen(&self, world: &World) -> bool {
+        world.screens.iter().any(|s| s.frame.holds(self.life.middle()))
+    }
+
     /// The picture there is no longer right: the next frame brings one.
     pub fn redraw(&mut self) {
         self.drawn = 0.0;
@@ -163,6 +184,22 @@ impl App {
             return true;
         }
         false
+    }
+
+    /// Does what a person would, as `body` says (`system/still.rs`): for tests, in no program people get.
+    #[cfg(any(feature = "hands", not(any(target_os = "macos", windows))))]
+    pub fn by_hand(&mut self, body: &[u8], world: &World) {
+        let body: Value = serde_json::from_slice(body).expect("a test writes JSON");
+        let place = |v: &Value| -> Point { point(v[0].as_f64().unwrap() as f32, v[1].as_f64().unwrap() as f32) };
+        match body.as_object().and_then(|o| o.iter().next()).map(|(k, v)| (k.as_str(), v)) {
+            Some(("press", at)) => self.press(place(at)),
+            Some(("drag", at)) => self.drag(place(at)),
+            Some(("release", _)) => self.release(world),
+            Some(("typed", text)) => self.typed(text.as_str().unwrap()),
+            Some(("chosen", at)) => self.chosen(at.as_u64().unwrap() as usize),
+            Some(("closed", _)) => self.closed(),
+            other => panic!("no hand does {other:?}"),
+        }
     }
 
     /// The name of the look he has on.
@@ -286,7 +323,7 @@ impl App {
             Request::Look => {
                 let on = self.window().and_then(|id| world.window(id)).map(about);
                 let windows: Vec<Value> = world.windows.iter().map(about).collect();
-                return Some(json!({ "on": on, "windows": windows, "hidden": world.hidden || world.screens.is_empty() || self.worn.is_none() }));
+                return Some(json!({ "on": on, "windows": windows, "hidden": self.is_hidden(world) }));
             }
             Request::Say { text, hint } => {
                 self.hint = hint.clone();
@@ -305,7 +342,7 @@ impl App {
                 self.asks.push(bubble);
             }
             Request::Unask { ask } => self.asks.retain(|b| b.ask.as_ref() != Some(&ask)),
-            Request::Go { .. } if world.hidden || world.screens.is_empty() => {
+            Request::Go { .. } if self.is_hidden(world) => {
                 self.said.push(hidden(id));
                 return None;
             }
@@ -620,6 +657,128 @@ mod tests {
         assert!(frame.at.is_none() && frame.next >= 1.0);
         world.hidden = false;
         assert!(app.frame(1.0, &world).clay.is_some(), "seen again, he is drawn again");
+    }
+
+    /// A Mac around him: it says he can't be seen when his window touches no screen (its occlusion state), or `covered`.
+    struct Mac {
+        world: World,
+        covered: bool,
+        window: Point,
+        unit: f32,
+        /// How long he asked it to wait for the next frame.
+        waits: f32,
+    }
+
+    impl Mac {
+        fn new(world: World, app: &mut App) -> Mac {
+            let frame = app.frame(0.0, &world);
+            Mac { window: frame.at.unwrap(), unit: frame.unit, waits: STEP, covered: false, world }
+        }
+
+        fn frame(&mut self, app: &mut App) -> f32 {
+            let side = CANVAS * self.unit;
+            let him = rect(self.window.x, self.window.y, side, side);
+            let touches = |s: &Screen| him.x < s.frame.right() && him.right() > s.frame.x && him.y < s.frame.bottom() && him.bottom() > s.frame.y;
+            self.world.hidden = self.covered || !self.world.screens.iter().any(touches);
+            let frame = app.frame(self.waits, &self.world);
+            (self.window, self.unit, self.waits) = (frame.at.unwrap_or(self.window), frame.unit, frame.next.max(STEP));
+            self.waits
+        }
+
+        /// Whether his middle is on a screen.
+        fn sees(&self, app: &App) -> bool {
+            self.world.screens.iter().any(|s| s.frame.holds(app.life.middle()))
+        }
+
+        /// The longest he was out of sight in the next `seconds`, by the clock.
+        fn longest_away(&mut self, app: &mut App, seconds: f32) -> f32 {
+            let (mut clock, mut away, mut longest) = (0.0, 0.0, 0.0_f32);
+            while clock < seconds {
+                let waits = self.frame(app);
+                clock += waits;
+                away = if self.sees(app) { 0.0 } else { away + waits };
+                longest = longest.max(away);
+                // Landed where he is seen, the rest is another story.
+                if away == 0.0 && clock > 0.5 && app.life.stands() {
+                    break;
+                }
+            }
+            longest
+        }
+    }
+
+    fn screen(x: f32, y: f32, width: f32, height: f32) -> Screen {
+        Screen { frame: rect(x, y, width, height), work: rect(x, y + 25.0, width, height - 65.0), unit: 1.0 }
+    }
+
+    #[test]
+    fn thrown_anywhere_he_is_back_in_sight_within_two_seconds() {
+        let one = vec![screen(0.0, 0.0, 1728.0, 1117.0)];
+        let beside = vec![screen(0.0, 0.0, 1728.0, 1117.0), screen(1728.0, -300.0, 2560.0, 1440.0)];
+        let above = vec![screen(0.0, 0.0, 1728.0, 1117.0), screen(400.0, -900.0, 1440.0, 900.0), screen(-1200.0, 500.0, 1200.0, 900.0)];
+        for (which, screens) in [one, beside, above].into_iter().enumerate() {
+            for size in [0.6, 1.0, 2.0] {
+                for speed in [800.0, 3200.0, 20000.0] {
+                    for (turn, across) in (0..16).flat_map(|turn| [0.06, 0.6, 0.94].map(|across| (turn, across))) {
+                        for home in 0..screens.len() {
+                            let mut app = App::new(3);
+                            let world = World { screens: screens.clone(), ..World::default() };
+                            ask(&mut app, 0, json!({ "do": "wear", "look": plain(), "size": size }), &world);
+                            let mut mac = Mac::new(world, &mut app);
+                            // From close to the top of a screen, by a hand that lets go this fast.
+                            let frame = screens[home].frame;
+                            app.life.feet = point(frame.x + frame.width * across, frame.y + 200.0 * size);
+                            mac.frame(&mut app);
+                            let at = app.life.middle();
+                            app.press(at);
+                            let (s, c) = (turn as f32 / 16.0 * std::f32::consts::TAU).sin_cos();
+                            for i in 1..=5 {
+                                let far = speed * STEP * i as f32;
+                                app.drag(point(at.x + c * far, at.y + s * far));
+                                mac.frame(&mut app);
+                            }
+                            app.release(&mac.world);
+                            let away = mac.longest_away(&mut app, 6.0);
+                            assert!(away <= 2.0 && mac.sees(&app), "screens {which}, from {home}, at {across}, size {size}, {speed} a second towards {turn}/16: away for {away} s, now at {:?}", app.life.middle());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_display_taken_away_while_he_is_on_it_or_above_it_brings_him_to_another() {
+        for high in [-400.0, 300.0, 860.0] {
+            let mut app = App::new(3);
+            let world = World { screens: vec![screen(0.0, 0.0, 1440.0, 900.0), screen(1440.0, 0.0, 1440.0, 900.0)], ..World::default() };
+            ask(&mut app, 0, json!({ "do": "wear", "look": plain(), "size": 1 }), &world);
+            run(&mut app, 3.0, &world);
+            let mut mac = Mac::new(world, &mut app);
+            app.life.feet = point(2200.0, high);
+            mac.frame(&mut app);
+            mac.world.screens.pop();
+            let away = mac.longest_away(&mut app, 6.0);
+            assert!(away <= 2.0 && mac.sees(&app), "from {high}: away for {away} s, now at {:?}", app.life.middle());
+        }
+    }
+
+    #[test]
+    fn locked_or_under_a_full_app_he_pauses_where_he_is() {
+        let mut world = desk();
+        world.windows.clear();
+        let mut app = settled(&world);
+        let mut mac = Mac::new(world, &mut app);
+        mac.covered = true;
+        while mac.frame(&mut app) < HIDDEN {}
+        let (at, time) = (app.life.feet, app.life.time);
+        for _ in 0..60 {
+            assert!(mac.frame(&mut app) >= HIDDEN);
+        }
+        assert_eq!((app.life.feet, app.life.time), (at, time), "nothing of him goes on");
+        mac.covered = false;
+        mac.frame(&mut app);
+        assert!(app.life.time > time);
     }
 
     #[test]

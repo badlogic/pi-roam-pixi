@@ -9,6 +9,8 @@ publish = false
 [features]
 # For working on him while the Mac's screen is locked: he is drawn as if somebody saw him.
 always-seen = []
+# A test's hand reaches him over the protocol, as in the program without a desktop.
+hands = []
 
 [dependencies]
 serde = { version = "=1.0.228", features = ["derive"] }
@@ -55,6 +57,10 @@ strip = true
 
 [profile.release.package."*"]
 opt-level = "s"
+
+# Some tests let him live for hours, or fly in every direction there is.
+[profile.test]
+opt-level = 2
 
 [lints.clippy]
 all = "warn"
