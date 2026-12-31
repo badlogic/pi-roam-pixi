@@ -1,7 +1,9 @@
-//! Looks at his thinking without a desktop.
+//! Looks at his thinking and his talking without a desktop.
 //!   cargo run --release --example film -- LOOKS OUT.ppm beats NAMES        each beat of these looks in three pictures, three beats beside each other
 //!   cargo run --release --example film -- LOOKS OUT.ppm live NAMES FROM EVERY COLUMNS [WORK]
-//!       the program itself, a row for each look: pictures from that second on; with FROM below 0 the answer comes at 0
+//!   cargo run --release --example film -- LOOKS OUT.ppm aloud NAMES         a row for each look: listens, as he stirs, hears twice, speaks four times
+//!       the program itself, a row for each look: pictures from that second on; with FROM below 0 the answer comes at 0.
+//!       WORK: what the session does, or listens, hears, speaks
 //! Prints what each row shows, and for `live` how many pictures he took and what they cost.
 
 use std::io::Write;
@@ -9,17 +11,30 @@ use std::time::Instant;
 
 use desktop_creature::app::App;
 use desktop_creature::clay::Clay;
-use desktop_creature::figure::{Doing, Face, Figure};
+use desktop_creature::figure::{Doing, Face, Figure, loud, sentence};
 use desktop_creature::form::{Worn, afford};
 use desktop_creature::life::STEP;
 use desktop_creature::look::finish;
 use desktop_creature::paint::Painter;
+use desktop_creature::sound::Sound;
 use desktop_creature::wire::Work;
 use desktop_creature::world::{Screen, World, rect};
 use serde_json::{Map, Value, json};
 
 /// What is shown of his canvas, in its parts: from the left, from the top, wide, high.
 const CUT: [f32; 4] = [0.12, 0.1, 0.8, 0.68];
+
+/// Says something, always or never; nobody hears it.
+struct Says(bool);
+
+impl Sound for Says {
+    fn play(&mut self, _rate: u32, _samples: &[u8]) {}
+    fn hush(&mut self) {}
+    fn plays(&self) -> bool {
+        self.0
+    }
+    fn tick(&mut self) {}
+}
 
 struct Sheet {
     size: usize,
@@ -75,7 +90,7 @@ fn main() {
         }
     }
     let number = |at: usize, or: f32| args.get(at).and_then(|n| n.parse().ok()).unwrap_or(or);
-    let mut painter = Painter::new(if args[2] == "beats" { 1.4 } else { 1.0 });
+    let mut painter = Painter::new(if args[2] == "live" { 1.0 } else { 1.4 });
     // What a picture costs on a sharp screen.
     let mut sharp = Painter::new(2.0);
     let size = painter.size;
@@ -113,18 +128,41 @@ fn main() {
         println!();
         return sheet.save(&args[1]);
     }
+    if args[2] == "aloud" {
+        let shown = [(Face::Listens, 0.0), (Face::Listens, 0.35), (Face::Hears, 0.1), (Face::Hears, 0.7), (Face::Speaks, 0.1), (Face::Speaks, 0.34), (Face::Speaks, 2.7), (Face::Speaks, 5.36)];
+        let mut sheet = Sheet::new(size, shown.len(), finished.len());
+        let mut clay = Clay::default();
+        for (row, (name, look)) in finished.iter().enumerate() {
+            println!("{row}: {name}");
+            let Ok(mut worn) = Worn::new(look) else { continue };
+            for (column, (face, t)) in shown.into_iter().enumerate() {
+                let speaks = face == Face::Speaks;
+                let figure = Figure { face, t, playing: true, stirs: f32::from(t > 0.0), loud: if speaks { loud(t) } else { 0.0 }, sentence: sentence(t), ..Figure::default() };
+                worn.pose_now(&figure);
+                worn.form(&figure, &mut clay, None);
+                painter.paint(&clay);
+                sheet.put(&painter, column, row, 0);
+            }
+        }
+        return sheet.save(&args[1]);
+    }
     let (from, every, columns) = (number(4, 0.0), number(5, 0.5), number(6, 12.0) as usize);
     let work = args.get(7).map_or("think", String::as_str);
     let mut sheet = Sheet::new(size, columns, finished.len());
     let world = World { screens: vec![Screen { frame: rect(0.0, 0.0, 1440.0, 900.0), work: rect(0.0, 0.0, 1440.0, 860.0), unit: 1.0 }], pointer: desktop_creature::world::point(1300.0, 100.0), ..World::default() };
     for (row, (name, look)) in finished.iter().enumerate() {
-        let mut app = App::new(row as u32 * 77 + 5, Box::new(desktop_creature::sound::Silent));
+        let mut app = App::new(row as u32 * 77 + 5, Box::new(Says(work == "speaks")));
         let ask = |app: &mut App, body: Value| app.asked(1, body.to_string().as_bytes(), &world);
         ask(&mut app, json!({ "do": "wear", "look": look, "size": 1 }));
         for _ in 0..180 {
             app.frame(STEP, &world);
         }
-        ask(&mut app, json!({ "do": "busy", "on": true, "work": work }));
+        if ["listens", "hears", "speaks"].contains(&work) {
+            ask(&mut app, json!({ "do": "talk", "can": true, "on": true, "mic": true, "voice": true, "key": "m" }));
+            ask(&mut app, json!({ "do": "hears", "on": work == "hears" }));
+        } else {
+            ask(&mut app, json!({ "do": "busy", "on": true, "work": work }));
+        }
         let home = app.frame(0.0, &world).at.map_or(0.0, |at| at.x);
         let (mut column, mut time, mut told, mut last) = (0, from.min(0.0) - if from < 0.0 { 8.0 } else { 0.0 }, false, String::new());
         let (mut pictures, mut formed, mut painted, mut line) = (0, 0.0, 0.0, String::new());

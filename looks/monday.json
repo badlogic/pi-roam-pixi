@@ -22,8 +22,8 @@
 	"solids": {
 		"bag": { "part": "eyes", "kind": "roll", "at": [62, 126, 82], "by": [112, 154, 82], "to": [162, 126, 82], "thick": [8, 8, 8], "colour": "lid", "drift": [0, 0] },
 		"bag2": { "part": "eyes", "kind": "roll", "at": [258, 126, 82], "by": [308, 154, 82], "to": [358, 126, 82], "thick": [8, 8, 8], "colour": "lid", "drift": [0, 0] },
-		"moustache": { "kind": "roll", "at": [206, 158, 100], "by": [118, 136, 114], "to": [76, 226, 88], "thick": [22, 27, 11], "flat": 0.75, "colour": "hair" },
-		"moustache2": { "kind": "roll", "at": [214, 158, 100], "by": [302, 136, 114], "to": [344, 226, 88], "thick": [22, 27, 11], "flat": 0.75, "colour": "hair" },
+		"moustache": { "voice": { "turn": 15, "shift": [0, 6] }, "kind": "roll", "at": [206, 158, 100], "by": [118, 136, 114], "to": [76, 226, 88], "thick": [22, 27, 11], "flat": 0.75, "colour": "hair" },
+		"moustache2": { "voice": { "turn": -15, "shift": [0, 6] }, "kind": "roll", "at": [214, 158, 100], "by": [302, 136, 114], "to": [344, 226, 88], "thick": [22, 27, 11], "flat": 0.75, "colour": "hair" },
 		"cup": {
 			"kind": "wheel",
 			"on": "right hand",
@@ -43,7 +43,31 @@
 		"left": { "kind": "mitt", "colour": "blue", "thick": [26, 24], "at": [-34, 424, 40], "bend": -80, "shoulder": [6, 225, 0] },
 		"right": { "kind": "mitt", "colour": "red", "thick": [26, 24], "at": [560, 330, 60], "turn": 0, "bend": 46, "shoulder": [414, 215, 0] }
 	},
+	"blocks": { "red": { "voice": { "turn": -5 } } },
 	"when": {
+		"listens": {
+			"hold": { "gaze": [-0.04, 0.06], "yaw": -7, "roll": 3, "bend": 0.04, "sway": [2.2, 2] },
+			"eyes": { "*": { "upper": 0.42, "lower": 0.1, "tilt": 7 } },
+			"brows": { "*": { "lean": 3, "lift": 2 }, "right": { "lift": 12 } }
+		},
+		"hears": {
+			"hold": { "gaze": [-0.04, 0.02], "yaw": -10, "roll": 7, "bend": 0.08, "pitch": 8 },
+			"eyes": { "*": { "upper": 0.2, "lower": 0, "tilt": 3 } },
+			"brows": { "*": { "lean": 2, "lift": 14 }, "right": { "lift": 24 } },
+			"hands": {
+				"left": { "at": [-40, 70, 90], "bend": -30, "elbow": [-60, 0, 10], "moves": [] },
+				"right": { "at": [560, 330, 60], "turn": 0, "bend": 46, "elbow": [0, 0, 10], "moves": [] }
+			}
+		},
+		"speaks": {
+			"hold": { "gaze": [-0.04, 0.05], "yaw": -7, "roll": 0, "sway": [2, 2.3] },
+			"eyes": { "*": { "upper": 0.4, "lower": 0.1, "tilt": 7 } },
+			"brows": { "*": { "lean": 3, "lift": 2, "voice": { "shift": [0, 12] } } },
+			"hands": {
+				"left": { "at": [-34, 424, 40], "bend": -80, "elbow": [0, 0, 20], "moves": [] },
+				"right": { "at": [574, 268, 96], "turn": 0, "bend": 30, "elbow": [0, 0, 20], "moves": [], "voice": { "shift": [4, 24] } }
+			}
+		},
 		"happy": {
 			"hold": { "hop": [30, 1.05] },
 			"eyes": { "*": {"upper": 0.36, "lower": 0.3, "tilt": 0} },

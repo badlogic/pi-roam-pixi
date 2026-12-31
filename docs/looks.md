@@ -65,7 +65,7 @@ answer and talks so itself, there and in his bubble ("Tired, dry, resigned. Help
 ## Moods
 
 `when` holds changes for what he feels and does. First comes what he feels: `happy`, `love`, `sad`, `angry`, `surprised`, `sleepy`,
-`think`, `sleep`. Over it comes what he does: `walk`, `sit`, `held`, `fall`, `cling`, `dizzy`, `wave`, `habit` (a small thing he
+`think`, `sleep`, and `listens`, `hears`, `speaks` (below, "By voice"). Over it comes what he does: `walk`, `sit`, `held`, `fall`, `cling`, `dizzy`, `wave`, `habit` (a small thing he
 does now and then). What a mood changes glides there; what can't be half way changes at once.
 
 - `"*"` changes every part of a group: `"eyes": { "*": { "upper": 0.3 } }`. The parts named come after it.
@@ -106,6 +106,35 @@ of your own; what it changes is laid over the mood `think`:
   a sign comes.
 - `looks/base.json` has beats for every look that has a `left` and a `right` hand. `null` takes one away, as everywhere.
 - Where the system is set to less motion there are no beats: only the mood `think` and the thoughts or the sign.
+
+## By voice
+
+In a conversation he has three moods more. They count while his mood is calm; `hears` and `speaks` also come before what he thinks about.
+
+| Mood | When |
+| --- | --- |
+| `listens` | the microphone is open and nobody speaks. It lasts minutes: what moves in it moves for a moment every twenty seconds, and in between only his eyes blink |
+| `hears` | somebody speaks to him now |
+| `speaks` | he says something, also outside a conversation |
+
+A part's `voice` moves it with what he says, whatever his mood is then, on a rhythm of its own with a breath after each sentence:
+
+```json
+"solids": { "mouth": { "at": [210, 104, 92], "size": [28, 6, 8], "colour": "ink", "voice": { "grow": [0.1, 2.8] } } },
+"blocks": { "red": { "voice": { "turn": -8.5 } } }
+```
+
+| Field | How far it goes where he is loudest |
+| --- | --- |
+| `turn` | degrees clockwise, -90 to 90 |
+| `shift` | `[right, up]` |
+| `grow` | `[wide, high]`: larger by this part of its size, -0.9 to 5. A flat ball opens as a mouth. For balls, bars and eyes that are balls |
+| `turns` | `[1, 3]`: only the first of every three sentences, for heads that take turns (`looks/trio.json`) |
+
+- A look without a mouth talks with the red block, which goes up and down as a puppet's: so says `looks/base.json`. One with a
+  mouth of its own takes that away: `"blocks": { "red": { "voice": null } }`.
+- A mouth that is a line can't open. Take the line away in `speaks` and bring a flat ball: `"mouth": null, "open": { "at": … }`.
+- Where the system is set to less motion he has the face of each and nothing moves, the mouth neither.
 
 ## Moves
 

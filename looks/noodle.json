@@ -16,6 +16,7 @@
 	},
 	"solids": {
 		"mouth": {
+			"voice": { "shift": [0, -9] },
 			"kind": "roll",
 			"at": [122, 60.0, 76],
 			"by": [210, 102.0, 76],
@@ -53,12 +54,74 @@
 			"bend": 0
 		}
 	},
+	"blocks": { "red": { "voice": null } },
 	"when": {
+		"listens": {
+			"hold": { "gaze": [-0.04, 0.06], "yaw": -7, "roll": 3, "bend": 0.04, "sway": [2.2, 2] },
+			"eyes": { "left": { "moves": [{ "shift": [0, 10], "every": 1 }] }, "right": { "moves": [{ "shift": [0, 10], "every": 1, "after": 0.3 }] } }
+		},
+		"hears": {
+			"hold": { "gaze": [-0.04, 0.02], "yaw": -10, "roll": 7, "bend": 0.08, "pitch": 8 },
+			"eyes": {
+				"*": { "upper": 0, "lower": 0, "pupil": 0.5 },
+				"left": { "at": [128, -104, 96], "moves": [] },
+				"right": { "at": [300, -112, 96], "moves": [] }
+			},
+			"hands": {
+				"left": { "at": [-104, 446, 70], "turn": 190, "fingers": "rest", "elbow": [-102, -80, 15], "bend": 0, "moves": [] },
+				"right": { "at": [500, 20, 80], "turn": -34, "fingers": "open", "elbow": [150, 40, 10], "bend": 0, "moves": [] }
+			},
+			"solids": {
+				"cheek": null,
+				"cheek2": null,
+				"mouth": {
+					"kind": "roll",
+					"on": "red",
+					"at": [122, 64.25, 76],
+					"by": [210, 72, 76],
+					"to": [298, 64.25, 76],
+					"thick": [9.5, 9.5, 9.5],
+					"colour": "ink",
+					"drift": [10, 0]
+				}
+			}
+		},
+		"speaks": {
+			"hold": { "gaze": [-0.04, 0.05], "yaw": -7, "roll": 0, "sway": [2, 2.3] },
+			"eyes": { "left": { "voice": { "shift": [-3, 12] } }, "right": { "voice": { "shift": [3, 12] } } },
+			"hands": {
+				"left": { "at": [-104, 446, 70], "turn": 190, "fingers": "rest", "elbow": [-102, -80, 15], "bend": 0, "moves": [] },
+				"right": {
+					"at": [566, 262, 120],
+					"turn": 34,
+					"fingers": "open",
+					"elbow": [130, -40, 30],
+					"bend": 0,
+					"moves": [{ "turn": 10, "every": 1.7 }],
+					"voice": { "shift": [6, 28] }
+				}
+			},
+			"solids": {
+				"cheek": null,
+				"cheek2": null,
+				"mouth": null,
+				"open": { "on": "red", "at": [210, 74, 74], "size": [58, 8, 10], "colour": "ink", "drift": [10, 0], "voice": { "grow": [-0.15, 3.2] } },
+				"gums": {
+					"on": "red",
+					"at": [210, 80, 79],
+					"size": [35.96, 4, 8],
+					"colour": "cheek",
+					"drift": [10, 0],
+					"voice": { "shift": [0, -9], "grow": [-0.15, 3.2] }
+				}
+			}
+		},
 		"happy": {
 			"hold": { "hop": [44, 1.1] },
 			"eyes": { "*": {"lower": 0}, "left": {"at": [84, -124, 20]}, "right": {"at": [344, -148, 20]} },
 			"solids": {
 				"mouth": {
+					"voice": { "shift": [0, -9] },
 					"kind": "roll",
 					"at": [122, 54.4, 76],
 					"by": [210, 125.8, 76],
@@ -77,6 +140,7 @@
 			"eyes": { "left": {"at": [120, -124, 20]}, "right": {"at": [312, -130, 20]} },
 			"solids": {
 				"mouth": {
+					"voice": { "shift": [0, -9] },
 					"kind": "roll",
 					"at": [122, 56.0, 76],
 					"by": [210, 119.0, 76],
@@ -95,6 +159,7 @@
 			"eyes": { "*": {"upper": 0.34}, "left": {"at": [60, -84, 20]}, "right": {"at": [366, -96, 20]} },
 			"solids": {
 				"mouth": {
+					"voice": { "shift": [0, -9] },
 					"kind": "roll",
 					"at": [122, 76.8, 76],
 					"by": [210, 30.6, 76],
@@ -115,6 +180,7 @@
 			"eyes": { "left": {"at": [128, -116, 20]}, "right": {"at": [304, -126, 20]} },
 			"solids": {
 				"mouth": {
+					"voice": { "shift": [0, -9] },
 					"kind": "roll",
 					"at": [122, 72.8, 76],
 					"by": [210, 47.6, 76],
@@ -135,6 +201,7 @@
 			"eyes": { "*": {"pupil": 0.3}, "left": {"at": [76, -140, 20]}, "right": {"at": [346, -176, 20]} },
 			"solids": {
 				"mouth": {
+					"voice": { "shift": [0, -9] },
 					"kind": "roll",
 					"at": [122, 73.6, 76],
 					"by": [210, 44.2, 76],
@@ -155,6 +222,7 @@
 			"eyes": { "left": {"at": [70, -88, 20]}, "right": {"at": [352, -120, 20]} },
 			"solids": {
 				"mouth": {
+					"voice": { "shift": [0, -9] },
 					"kind": "roll",
 					"at": [122, 64.8, 76],
 					"by": [210, 81.6, 76],
@@ -171,6 +239,7 @@
 			"eyes": { "left": {"at": [110, -150, 20]}, "right": {"at": [330, -104, 20], "upper": 0.42} },
 			"solids": {
 				"mouth": {
+					"voice": { "shift": [0, -9] },
 					"kind": "roll",
 					"at": [122, 71.6, 76],
 					"by": [210, 52.7, 76],
@@ -191,6 +260,7 @@
 			"eyes": { "left": {"at": [-38, 96, 20]}, "right": {"at": [450, 40, 20]} },
 			"solids": {
 				"mouth": {
+					"voice": { "shift": [0, -9] },
 					"kind": "roll",
 					"at": [122, 64.8, 76],
 					"by": [210, 81.6, 76],
@@ -233,6 +303,7 @@
 		"wave": {
 			"solids": {
 				"mouth": {
+					"voice": { "shift": [0, -9] },
 					"kind": "roll",
 					"at": [122, 55.2, 76],
 					"by": [210, 122.4, 76],
@@ -257,6 +328,7 @@
 			"eyes": { "*": {"lower": 0}, "left": {"at": [104, -86, 20]}, "right": {"at": [350, -168, 20]} },
 			"solids": {
 				"mouth": {
+					"voice": { "shift": [0, -9] },
 					"kind": "roll",
 					"at": [122, 56.8, 76],
 					"by": [210, 115.6, 76],

@@ -101,6 +101,25 @@ impl Default for Move {
     }
 }
 
+/// How a part moves with what he says, in every mood: its way while he is loudest, back as he pauses.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Voice {
+    /// Degrees clockwise, and sideways and up.
+    pub turn: f32,
+    pub shift: [f32; 2],
+    /// Larger by this part of its width and height: a ball that opens as a mouth. Balls, bars and eyes only.
+    pub grow: [f32; 2],
+    /// It speaks only every so many-th sentence: the first of three is `[1, 3]`.
+    pub turns: [u8; 2],
+}
+
+impl Default for Voice {
+    fn default() -> Voice {
+        Voice { turn: 0.0, shift: [0.0; 2], grow: [0.0; 2], turns: [1, 1] }
+    }
+}
+
 /// One of the logo's blocks: its colour, and what it does by itself. Turned clockwise around a place, then moved.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
@@ -110,6 +129,7 @@ pub struct Block {
     pub around: [f32; 2],
     pub by: V3,
     pub moves: Vec<Move>,
+    pub voice: Option<Voice>,
 }
 
 /// How he holds himself, on top of what every look does. Degrees, clockwise.
@@ -176,6 +196,7 @@ pub struct Eye {
     /// It stands on a stalk from here, so thick at its foot and its end.
     pub stalk: Option<[f32; 4]>,
     pub moves: Vec<Move>,
+    pub voice: Option<Voice>,
 }
 
 impl Default for Eye {
@@ -199,6 +220,7 @@ impl Default for Eye {
             awake: false,
             stalk: None,
             moves: Vec::new(),
+            voice: None,
         }
     }
 }
@@ -216,11 +238,12 @@ pub struct Brow {
     pub lean: f32,
     pub lift: f32,
     pub moves: Vec<Move>,
+    pub voice: Option<Voice>,
 }
 
 impl Default for Brow {
     fn default() -> Brow {
-        Brow { on: "red".into(), at: [210.0, -40.0, 66.0], wide: 96.0, bent: 19.0, thick: [11.0, 11.0], colour: "hair".into(), lean: 0.0, lift: 0.0, moves: Vec::new() }
+        Brow { on: "red".into(), at: [210.0, -40.0, 66.0], wide: 96.0, bent: 19.0, thick: [11.0, 11.0], colour: "hair".into(), lean: 0.0, lift: 0.0, moves: Vec::new(), voice: None }
     }
 }
 
@@ -272,6 +295,7 @@ pub struct Hand {
     pub bend: f32,
     pub elbow: V3,
     pub moves: Vec<Move>,
+    pub voice: Option<Voice>,
 }
 
 impl Default for Hand {
@@ -291,6 +315,7 @@ impl Default for Hand {
             bend: 0.0,
             elbow: [0.0, 0.0, 20.0],
             moves: Vec::new(),
+            voice: None,
         }
     }
 }
@@ -334,6 +359,7 @@ pub struct Solid {
     /// How far it goes with where he looks.
     pub drift: [f32; 2],
     pub moves: Vec<Move>,
+    pub voice: Option<Voice>,
 }
 
 impl Default for Solid {
@@ -356,12 +382,13 @@ impl Default for Solid {
             shine: 1.0,
             drift: [0.0; 2],
             moves: Vec::new(),
+            voice: None,
         }
     }
 }
 
 /// The names `when` knows, in the order they are laid over each other: what he feels, then what he does.
-pub const FEELS: [&str; 8] = ["happy", "love", "sad", "angry", "surprised", "sleepy", "think", "sleep"];
+pub const FEELS: [&str; 11] = ["happy", "love", "sad", "angry", "surprised", "sleepy", "think", "sleep", "listens", "hears", "speaks"];
 pub const DOES: [&str; 8] = ["walk", "sit", "held", "fall", "cling", "dizzy", "wave", "habit"];
 
 /// Lays `change` over `base`: what it names is changed, `null` takes away (RFC 7396, but a `null` stays, so it still takes
@@ -542,6 +569,17 @@ fn check(look: &Look) -> Result<(), String> {
         }
         Ok(())
     };
+    let voice = |path: String, voice: &Option<Voice>| {
+        let Some(v) = voice else { return Ok(()) };
+        within(format!("{path}.turn"), v.turn, -90.0, 90.0)?;
+        all(&format!("{path}.shift"), &v.shift, -200.0, 200.0)?;
+        all(&format!("{path}.grow"), &v.grow, -0.9, 5.0)?;
+        let [at, of] = v.turns;
+        if at < 1 || at > of || of > 6 {
+            return Err(format!("{path}.turns is [{at}, {of}]: which one it is of how many, as [1, 3], at most of 6"));
+        }
+        Ok(())
+    };
     let place = |path: String, name: &str| {
         let hand = name.strip_suffix(" hand").is_some_and(|id| look.hands.contains_key(id));
         let eye = name.strip_suffix(" eye").is_some_and(|id| look.eyes.contains_key(id));
@@ -577,6 +615,7 @@ fn check(look: &Look) -> Result<(), String> {
         within(format!("blocks.{id}.turn"), block.turn, -180.0, 180.0)?;
         all(&format!("blocks.{id}.by"), &block.by, -LARGE, LARGE)?;
         moves(format!("blocks.{id}.moves"), &block.moves)?;
+        voice(format!("blocks.{id}.voice"), &block.voice)?;
     }
     let hold = &look.hold;
     for (name, value) in [("yaw", hold.yaw), ("pitch", hold.pitch), ("roll", hold.roll)] {
@@ -610,6 +649,7 @@ fn check(look: &Look) -> Result<(), String> {
         all(&path("size"), &eye.size, 3.0, 200.0)?;
         within(path("pupil"), eye.pupil, 0.05, 0.95)?;
         moves(path("moves"), &eye.moves)?;
+        voice(path("voice"), &eye.voice)?;
         within(path("upper"), eye.upper, 0.0, 1.0)?;
         within(path("lower"), eye.lower, 0.0, 1.0)?;
         for (field, colour) in [("white", &eye.white), ("ink", &eye.ink), ("lid", &eye.lid)] {
@@ -623,6 +663,7 @@ fn check(look: &Look) -> Result<(), String> {
         place(path("on"), &brow.on)?;
         all(&path("at"), &brow.at, -FAR, FAR)?;
         moves(path("moves"), &brow.moves)?;
+        voice(path("voice"), &brow.voice)?;
         within(path("wide"), brow.wide, 5.0, LARGE)?;
         all(&path("thick"), &brow.thick, 1.0, 60.0)?;
         known(path("colour"), &brow.colour)?;
@@ -639,6 +680,7 @@ fn check(look: &Look) -> Result<(), String> {
             return Err(format!("{} is {:?}: an arm begins on body, red, blue or yellow", path("on"), hand.on));
         }
         moves(path("moves"), &hand.moves)?;
+        voice(path("voice"), &hand.voice)?;
         known(path("colour"), &hand.colour)?;
         known(path("arm"), &hand.arm)?;
     }
@@ -659,6 +701,7 @@ fn check(look: &Look) -> Result<(), String> {
         all(&path("size"), &solid.size, 1.0, LARGE)?;
         all(&path("thick"), &solid.thick, 1.0, 120.0)?;
         moves(path("moves"), &solid.moves)?;
+        voice(path("voice"), &solid.voice)?;
         within(path("flat"), solid.flat, 0.1, 3.0)?;
         within(path("shine"), solid.shine, 0.0, 3.0)?;
         known(path("colour"), &solid.colour)?;

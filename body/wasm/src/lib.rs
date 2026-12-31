@@ -6,7 +6,7 @@ use std::cell::RefCell;
 
 use desktop_creature::app::App;
 use desktop_creature::clay::Clay;
-use desktop_creature::figure::{Doing, Figure};
+use desktop_creature::figure::{Doing, Face, Figure, loud, sentence, stirs};
 use desktop_creature::form::{BASE, CANVAS, Worn, afford, poses};
 use desktop_creature::life::HANGS;
 use desktop_creature::paint::Painter;
@@ -90,6 +90,11 @@ pub extern "C" fn draw(pose: usize, t: f32, x: f32, y: f32, blink: f32, side: us
     here(|here| {
         let (Some(worn), Some((_, figure))) = (&mut here.worn, poses().into_iter().nth(pose)) else { return std::ptr::null() };
         let figure = Figure { t, look: [x, y], blink: figure.blink.max(blink), playing: true, ..figure };
+        let figure = match figure.face {
+            Face::Listens => Figure { stirs: stirs(t), ..figure },
+            Face::Speaks => Figure { loud: loud(t), sentence: sentence(t), ..figure },
+            _ => figure,
+        };
         if glide { worn.pose(&figure) } else { worn.pose_now(&figure) };
         // Held, he hangs from a place over the middle.
         let hand = (figure.doing == Doing::Held).then_some([CANVAS / 2.0, BASE - HANGS]);
