@@ -5,7 +5,7 @@
 use std::f32::consts::{PI, TAU};
 
 use crate::life::{Act, HEIGHT, Life, Place};
-use crate::mesh::{Mesh, ball, block};
+use crate::mesh::{Mesh, ball, bar, joined, kneaded, solid};
 use crate::wire::Mood;
 
 /// The square he is drawn in, in his own points: room for his hands up, a stretch and a full turn.
@@ -24,13 +24,28 @@ pub enum Shape {
 }
 
 pub fn meshes() -> [Mesh; 4] {
-    const DEEP: f32 = 1.25;
-    const ROUND: f32 = 0.16;
+    /// Half his depth, how round his edges are, and how smooth an inner corner.
+    const DEEP: f32 = 0.6;
+    const ROUND: f32 = 0.17;
+    const SOFT: f32 = 0.16;
+    // Bars over whole cells, from column and row to column and row; rows go down below 0.
+    let cells = |from: (f32, f32), to: (f32, f32)| {
+        let (x, y) = ((from.0 + to.0) / 2.0, -(from.1 + to.1) / 2.0);
+        let half = [(to.0 - from.0) / 2.0 - 0.02, (to.1 - from.1) / 2.0 - 0.02, DEEP];
+        move |at| bar(at, [x, y, 0.0], half, ROUND)
+    };
+    let shape = |field: &dyn Fn([f32; 3]) -> f32, from: (f32, f32), to: (f32, f32), seed: u32| {
+        let clay = |at| kneaded(field(at), at, 0.035, seed);
+        solid(clay, [from.0 - 0.2, -to.1 - 0.2, -DEEP - 0.2], [to.0 + 0.2, -from.1 + 0.2, DEEP + 0.2], 0.115)
+    };
+    let (bar_top, bar_side) = (cells((0.0, 0.0), (3.0, 1.0)), cells((2.0, 0.0), (3.0, 2.0)));
+    let (post, arm) = (cells((0.0, 1.0), (1.0, 4.0)), cells((0.0, 2.0), (2.0, 3.0)));
+    let last = cells((3.0, 2.0), (4.0, 4.0));
     [
-        block(&[(0, 0), (1, 0), (2, 0), (2, 1)], DEEP, ROUND),
-        block(&[(0, 1), (0, 2), (0, 3), (1, 2)], DEEP, ROUND),
-        block(&[(3, 2), (3, 3)], DEEP, ROUND),
-        ball(20, 14),
+        shape(&|at| joined(bar_top(at), bar_side(at), SOFT), (0.0, 0.0), (3.0, 2.0), 3),
+        shape(&|at| joined(post(at), arm(at), SOFT), (0.0, 1.0), (2.0, 4.0), 5),
+        shape(&last, (3.0, 2.0), (4.0, 4.0), 9),
+        solid(ball, [-1.3; 3], [1.3; 3], 0.17),
     ]
 }
 
@@ -44,11 +59,13 @@ pub struct Part {
     pub colour: [f32; 3],
     /// How much of the light it throws back as a spot, 0 to 1.
     pub shine: f32,
+    /// How deep its grain is, 0 for something smooth.
+    pub grain: f32,
 }
 
-const RED: [f32; 3] = [0.894, 0.541, 0.478];
-const BLUE: [f32; 3] = [0.310, 0.557, 0.702];
-const YELLOW: [f32; 3] = [0.918, 0.714, 0.365];
+const RED: [f32; 3] = [0.94, 0.56, 0.52];
+const BLUE: [f32; 3] = [0.29, 0.59, 0.78];
+const YELLOW: [f32; 3] = [0.94, 0.75, 0.36];
 const WHITE: [f32; 3] = [0.98, 0.98, 0.97];
 const INK: [f32; 3] = [0.10, 0.10, 0.13];
 const PINK: [f32; 3] = [0.92, 0.30, 0.45];
@@ -106,7 +123,10 @@ impl Turn {
 /// Him now.
 pub fn parts(life: &Life) -> Vec<Part> {
     let mut out = Vec::with_capacity(18);
-    let mut put = |shape: Shape, turn: Turn, colour: [f32; 3], shine: f32| out.push(Part { shape, turn, colour, shine });
+    let mut put = |shape: Shape, turn: Turn, colour: [f32; 3], shine: f32| {
+        let grain = if shape == Shape::Ball { 0.0 } else { 1.0 };
+        out.push(Part { shape, turn, colour, shine, grain });
+    };
 
     let walks = matches!(life.act, Act::Walk { .. });
     let hangs = matches!(life.place, Place::Cling { .. } | Place::Held { .. });
@@ -129,9 +149,9 @@ pub fn parts(life: &Life) -> Vec<Part> {
     let sway = if walks { phase.sin() * 0.07 } else if let Act::Dizzy { .. } = life.act { (life.time * 9.0).sin() * 0.16 } else { 0.0 };
     let body = whole.sized(flat, tall, flat).at(0.0, legs + bob, 0.0).yaw(turned).roll(sway).at(0.0, CELL * 2.0, 0.0).pitch(nod).at(0.0, -CELL * 2.0, 0.0);
     let logo = body.at(-CELL * 2.0, CELL * 4.0, 0.0).sized(CELL, CELL, CELL);
-    put(Shape::Red, logo, RED, 0.35);
-    put(Shape::Blue, logo, BLUE, 0.35);
-    put(Shape::Yellow, logo, YELLOW, 0.35);
+    put(Shape::Red, logo, RED, 0.22);
+    put(Shape::Blue, logo, BLUE, 0.22);
+    put(Shape::Yellow, logo, YELLOW, 0.22);
 
     // ---- eyes on the top bar, brows over them
     let front = CELL * 0.62;
