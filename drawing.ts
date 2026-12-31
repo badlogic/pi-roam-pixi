@@ -39,7 +39,7 @@ export type Moment = {
 type Exports = {
 	readonly memory: WebAssembly.Memory;
 	room(size: number): number;
-	wear(): number;
+	wear(known: number): number;
 	said(): number;
 	draw(pose: number, t: number, x: number, y: number, blink: number, side: number, glide: number): number;
 };
@@ -58,12 +58,12 @@ export class Drawing {
 		return new Drawing(instance.exports as unknown as Exports);
 	}
 
-	/** Puts on a finished look; what is wrong with it, `undefined` when he has it on. */
-	wear(look: LookData): string | undefined {
+	/** Puts on a finished look; what is wrong with it, `undefined` when he has it on. `known`: it was checked before. */
+	wear(look: LookData, known = false): string | undefined {
 		const text = new TextEncoder().encode(JSON.stringify(look));
 		const at = this.#module.room(text.length);
 		new Uint8Array(this.#module.memory.buffer, at, text.length).set(text);
-		const said = this.#module.wear();
+		const said = this.#module.wear(known ? 1 : 0);
 		if (said === 0) return undefined;
 		return new TextDecoder().decode(new Uint8Array(this.#module.memory.buffer, this.#module.said(), said));
 	}

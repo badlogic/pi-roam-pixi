@@ -7,6 +7,7 @@ use std::time::Instant;
 use desktop_creature::clay::Clay;
 use desktop_creature::figure::{Doing, Figure};
 use desktop_creature::form::{BASE, CANVAS, Worn, afford, poses};
+use desktop_creature::life::HANGS;
 use desktop_creature::look::finish;
 use desktop_creature::paint::Painter;
 use serde_json::{Map, Value};
@@ -47,7 +48,7 @@ fn main() {
         for (column, (_, figure)) in poses.iter().enumerate() {
             let figure = Figure { t: 0.45, ..*figure };
             worn.pose_now(&figure);
-            let hand = (figure.doing == Doing::Held).then_some([CANVAS / 2.0, BASE - 100.0]);
+            let hand = (figure.doing == Doing::Held).then_some([CANVAS / 2.0, BASE - HANGS]);
             worn.form(&figure, &mut clay, hand);
             painter.paint(&clay);
             for y in 0..size {

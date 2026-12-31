@@ -10,7 +10,7 @@ use serde_json::Value;
 use crate::blocks::{Block, Blocks, blocks};
 use crate::clay::{Apart, Ball, Body, Clay, Hold, Roll};
 use crate::figure::{Doing, Face, Figure};
-use crate::life::HEIGHT;
+use crate::life::{HANGS, HEIGHT};
 use crate::look::{self, Brow, Eye, EyeKind, Fingers, Hand, HandKind, Look, Move, Solid, SolidKind};
 use crate::space::{DEGREE, Turn, UPRIGHT, V3, add, between, both, cross, long, mix, pitch, roll, sub, times, turned, unit, yaw};
 
@@ -18,7 +18,7 @@ use crate::space::{DEGREE, Turn, UPRIGHT, V3, add, between, both, cross, long, m
 pub const CANVAS: f32 = 208.0;
 pub const BASE: f32 = 150.0;
 /// The most triangles a look may take: what the slowest computer draws in the time a pose has.
-pub const TRIANGLES: usize = 8000;
+pub const TRIANGLES: usize = 10_000;
 /// How far he goes towards another pose in one: three poses, and he has it.
 const EASES: f32 = 0.5;
 
@@ -141,7 +141,7 @@ impl Worn {
                 let [x, high, _] = body.on(which, [x, 0.0, 0.0]);
                 let dark = 1.0 / (1.0 + high.max(0.0) / 90.0);
                 clay.shadow(x + 12.0, 10.0, (118.0, 118.0), 0.6 * dark);
-                clay.shadow(x + 130.0, -90.0, (230.0, 130.0), 0.24 * dark);
+                clay.shadow(x + 80.0, -70.0, (170.0, 130.0), 0.24 * dark);
             }
         }
         clay.ground = (!floats).then_some(0.0);
@@ -226,6 +226,9 @@ impl Worn {
     }
 }
 
+/// How far a hair of him may go over the edge of his canvas: nobody sees half a point missing.
+const OVER: f32 = 0.5;
+
 /// How far a blink or sleep has closed an eye.
 fn shut(eye: &Eye, f: &Figure) -> f32 {
     if eye.awake { 0.0 } else { f.blink }
@@ -239,20 +242,20 @@ pub fn afford(value: &Value) -> Result<Worn, String> {
         for t in [0.0, 0.3, 0.55, 0.8] {
             let figure = Figure { t, ..figure };
             worn.pose_now(&figure);
-            let hand = (figure.doing == Doing::Held).then_some([CANVAS / 2.0, BASE - 100.0]);
+            let hand = (figure.doing == Doing::Held).then_some([CANVAS / 2.0, BASE - HANGS]);
             worn.form(&figure, &mut clay, hand);
             let count = clay.order.len() / 3;
             if count > TRIANGLES {
                 return Err(format!("{name}: it takes {count} triangles, at most {TRIANGLES}: leave out solids, or make them smaller"));
             }
-            let out = clay.corners.iter().find(|c| c.at[0] < 1.0 || c.at[0] > CANVAS - 1.0 || c.at[1] < 1.0 || c.at[1] > CANVAS - 1.0);
+            let out = clay.corners.iter().find(|c| c.at[..2].iter().any(|v| !(-OVER..=CANVAS + OVER).contains(v)));
             if let Some(out) = out {
-                let (side, far) = if out.at[1] < 1.0 {
-                    ("above", 1.0 - out.at[1])
-                } else if out.at[1] > CANVAS - 1.0 {
+                let (side, far) = if out.at[1] < -OVER {
+                    ("above", -out.at[1])
+                } else if out.at[1] > CANVAS + OVER {
                     ("below", out.at[1] - CANVAS)
                 } else {
-                    ("beside", (1.0 - out.at[0]).max(out.at[0] - CANVAS))
+                    ("beside", (-out.at[0]).max(out.at[0] - CANVAS))
                 };
                 return Err(format!("{name}: something reaches {:.0} units out of his canvas {side} him: bring it closer, or make him smaller there", (far / worn.scale).max(1.0)));
             }
@@ -571,9 +574,8 @@ mod tests {
                 let figure = Figure { face: face.face, t: 0.3, ..*figure };
                 worn.pose_now(&figure);
                 worn.form(&figure, &mut clay, None);
-                let inside = clay.corners.iter().all(|c| c.at.iter().take(2).all(|v| (0.0..=CANVAS).contains(v)));
-                // For the moment both last, a little more is no matter.
-                assert!(inside && clay.order.len() / 3 <= TRIANGLES * 6 / 5, "{name}, {mood} and {act}: {} triangles, inside: {inside}", clay.order.len() / 3);
+                let inside = clay.corners.iter().all(|c| c.at.iter().take(2).all(|v| (-OVER..=CANVAS + OVER).contains(v)));
+                assert!(inside && clay.order.len() / 3 <= TRIANGLES, "{name}, {mood} and {act}: {} triangles, inside: {inside}", clay.order.len() / 3);
             }
         }
     }

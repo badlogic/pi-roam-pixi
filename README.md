@@ -9,8 +9,12 @@ the agent makes any other: ask for a dog or a pirate.
 
 ## Use
 
-In a session that works on a Mac or a Windows PC, add **Pixi** with **+ New**, or ask the agent to let him out. He belongs to
-that session and follows it to another machine. His page says where he is, or what is in the way, and takes him in.
+**New Pixi session**, in the command menu (⌘K) and in the menu of a project in the sidebar, makes a session with him in it. He comes
+to the desktop of the Mac or Windows PC it works on by himself and follows it to another. Archived, he goes; restored, he
+comes back. Any other session gets one with **+**, New…, or when the agent is asked to let him out.
+
+Beside the chat you see him alive: try his moods, choose a look, another one's eyes, hands or extras, colours, keep one under
+a name. For everything else ask the agent: a hat, a dog, your grandma.
 
 - **Click** him: a field opens. Return sends, Shift+Return makes a line, Escape closes.
 - **Drag** him; let go gently over a window and the agent hears which one it is.
@@ -40,6 +44,8 @@ does he.
 | `tools.ts`, `picture.ts` | the agents' tools: him on the desktop, how he looks, and a session with one of his own |
 | `drawing.wasm`, `drawing.ts` | the program's own drawing for Pi's server and pages, built from `body/wasm` with `npm run drawing` |
 | `saved.ts` | the looks a person saved |
+| `pixi-view.tsx`, `stage.tsx` | his view: him alive, and what there is to choose |
+| `new-session.tsx` | New Pixi session |
 | `looks/`, `looks.ts` | the ready looks, one JSON file each, and how a changed one is put together ([docs/looks.md](docs/looks.md)) |
 | `body/src/life.rs` | how he moves |
 | `body/src/look.rs`, `form.rs` | a look read and checked, and made of clay at one moment |

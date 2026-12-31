@@ -1,20 +1,16 @@
-// The plugin on the page: the creature's view (where he is, let out, take in), his tools' switches, and the texts.
+// The plugin on the page: his view, New Pixi session, his tools' switches, and the
+// texts.
 
-import { Button, Stack, Text } from "@earendil-works/elanor-react";
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import {
-	CheckRow,
-	ErrorLine,
-	SmartToyIcon,
-	type ThingViewProps,
-	thingPage,
-	useAction,
-	useMessages,
-} from "@earendil-works/pi-roam/v1/web";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { CheckRow, command, pageHold, SmartToyIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { CodingRailActions } from "@earendil-works/pi-roam/v1/web/coding";
 import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
 import { CreatureKind, CreatureView, PIXI_SWITCHES, PixiToolsKind } from "./contract.ts";
-import { READY } from "./looks.ts";
 import { messages } from "./messages.ts";
+import { NewSession, NewSessionHold, SessionAsks } from "./new-session.tsx";
+import { PixiView, READS } from "./pixi-view.tsx";
+import { pixiPlugin } from "./plugin.ts";
 
 export default defineFacet((_host, self) => {
 	thingPage(self, CreatureKind, {
@@ -25,11 +21,27 @@ export default defineFacet((_host, self) => {
 				id: CreatureView,
 				title: messages.message("view"),
 				area: "main",
-				component: Creature,
-				read: ["out", "where", "wears"],
+				component: PixiView,
+				read: READS,
 			},
 		],
 	});
+	const asks = new SessionAsks();
+	command(self, NewSession);
+	pageHold(self, function NewPixiSession() {
+		return <NewSessionHold asks={asks} />;
+	});
+	self.contribute(CodingRailActions, [
+		{
+			id: pixiPlugin.id("new-session"),
+			title: messages.message("newSession"),
+			order: 21,
+			icon: SmartToyIcon,
+			appliesTo: (row) =>
+				row.kind === "workspace" && row.workspaceKind !== SessionWorkspace.name && row.presence.kind === "present",
+			run: (row) => asks.ask(row.workspace),
+		},
+	]);
 	switchesPage(self, PixiToolsKind, {
 		makeRow: CheckRow,
 		title: messages.message("toolsTitle"),
@@ -55,48 +67,3 @@ export default defineFacet((_host, self) => {
 	});
 	self.contribute(Translations, messages.translations);
 });
-
-/** Where he is, and the way out or in for those who may. */
-function Creature({ held }: ThingViewProps<typeof CreatureKind, ["out", "where", "wears"]>) {
-	const { out, where, wears } = held.data;
-	const { t } = useMessages(messages);
-	const action = useAction(held);
-	const edit = held.can.edit;
-	const line = !out
-		? t("away")
-		: where.kind === "here"
-			? t("here", where.machine)
-			: where.kind === "stuck"
-				? t("stuck", where.why)
-				: t("coming", where.machine);
-	return (
-		<Stack gap="small">
-			<Text data-pixi-where={out ? where.kind : "away"}>{line}</Text>
-			{edit !== undefined && (
-				<Button
-					data-pixi-out={!out}
-					pending={action.pending}
-					onClick={() => action.run((ctx) => edit.setOut({ out: !out }, ctx))}
-				>
-					{out ? t("takeIn") : t("letOut")}
-				</Button>
-			)}
-			{edit !== undefined && (
-				<Stack direction="row" gap="small">
-					{[...READY].map(([look, { name }]) => (
-						<Button
-							key={look}
-							aria-pressed={look === wears.look}
-							data-pixi-look={look}
-							hierarchy={look === wears.look ? "primary" : "secondary"}
-							onClick={() => action.run((ctx) => edit.change({ look }, ctx))}
-						>
-							{String(name)}
-						</Button>
-					))}
-				</Stack>
-			)}
-			<ErrorLine text={action.error} />
-		</Stack>
-	);
-}

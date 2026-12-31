@@ -105,14 +105,14 @@ impl World {
         free
     }
 
-    /// Finds a window by its number, else by its app's name, else by a part of either name; the front one of several.
+    /// Finds a window by its number, else by its app's name or its title, else by a part of either; the front one of several.
     pub fn find(&self, said: &str) -> Option<&Window> {
         let want = said.trim().to_lowercase();
         if want.is_empty() {
             return None;
         }
         let by = |fits: &dyn Fn(&Window) -> bool| self.windows.iter().find(|w| fits(w));
-        want.parse().ok().and_then(|id| self.window(id)).or_else(|| by(&|w| w.app.to_lowercase() == want)).or_else(|| by(&|w| w.app.to_lowercase().contains(&want))).or_else(|| by(&|w| w.title.to_lowercase().contains(&want)))
+        want.parse().ok().and_then(|id| self.window(id)).or_else(|| by(&|w| w.app.to_lowercase() == want)).or_else(|| by(&|w| w.title.to_lowercase() == want)).or_else(|| by(&|w| w.app.to_lowercase().contains(&want))).or_else(|| by(&|w| w.title.to_lowercase().contains(&want)))
     }
 }
 

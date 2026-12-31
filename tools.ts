@@ -37,7 +37,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { CreatureKind, LookName, type PIXI_SWITCHES, PixiToolsKind } from "./contract.ts";
 import { POSES, type Pose } from "./drawing.ts";
-import { changed, FIRST, finished, Json, LOOK_CHANGE, READY, type Wears } from "./looks.ts";
+import { changed, FIRST, finished, Json, LOOK_CHANGE, READY, Wears } from "./looks.ts";
 import { NAME } from "./name.ts";
 import { AgentsCreature } from "./own.ts";
 import { lookGuide, ownDrawing } from "./own-files.ts";
@@ -181,12 +181,11 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 		defineTool({
 			name: toolName("look-read"),
 			description:
-				"How he looks: the ready look he wears, what was changed on it, the whole of it as it comes out, and the names there " +
+				"How he looks: the ready look he wears, what he has from others and what was changed on it, the whole of it as it comes out, and the names there " +
 				"are to start from. With `guide` how a look is written: read it once before your first look_change.",
 			parameters: obj({ guide: opt(bool()) }),
 			structuredOutputSchema: obj({
-				look: str(),
-				changes: Json,
+				wears: Wears,
 				whole: Json,
 				ready: arr(str()),
 				saved: arr(str()),
@@ -198,7 +197,7 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 					const thing = await creature("read", ctx);
 					return { wears: thing.wears.value, saved: thing.saved.value.map(({ name }) => name) };
 				}, context);
-				const read = { ...wears, whole: finished(wears) as never, ready: [...READY.keys()], saved };
+				const read = { wears, whole: finished(wears) as never, ready: [...READY.keys()], saved };
 				return answered(guide ? { ...read, guide: await lookGuide() } : read);
 			},
 		}),
@@ -206,7 +205,7 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 			name: toolName("look-change"),
 			description:
 				"Changes how he looks, at once. `look`: start from this ready or saved one; left out, from what he has on. " +
-				"`change`: laid over it, only what differs, as the guide of look_read says. Refused with the place and what is allowed " +
+				"`eyes`, `hands`, `extras` (mouth, ears, hat): those of another ready look, in every mood. `change`: laid over it, only what differs, as the guide of look_read says. Refused with the place and what is allowed " +
 				"there when he can't wear it. Answers `{ image }`, him in `poses` (calm when left out): image(answer.image) shows it to you.",
 			parameters: obj({ ...LOOK_CHANGE, poses: opt(Poses) }),
 			structuredOutputSchema: Pictured,
@@ -255,7 +254,7 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 			description:
 				`Makes a session with a ${NAME} of its own in a workspace (${WORKSPACE_FROM}): he comes to the desktop of the machine ` +
 				"it works on, and people talk to its agent through him. Its model, machine, folder and sharing are the nearest " +
-				"session defaults'. `look` and `change` as in look_change; left out, he is Buddy. Answers `{ session }`. " +
+				"session defaults'. `look`, `eyes`, `hands`, `extras` and `change` as in look_change; left out, he is Buddy. Answers `{ session }`. " +
 				MAKER_NOTE,
 			parameters: obj({ workspace: WorkspaceId, name: opt(str({ min: 1, max: 200 })), ...LOOK_CHANGE }),
 			structuredOutputSchema: obj({ session: SessionId }),

@@ -1,0 +1,102 @@
+.view {
+	box-sizing: border-box;
+	width: 100%;
+	max-width: 40rem;
+	margin-inline: auto;
+	padding: var(--semantic-dimension-space-padding-medium);
+}
+/* He stays where he is while what there is to choose scrolls away below him. */
+.top {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	padding-bottom: var(--semantic-dimension-space-gap-small);
+	background: var(--semantic-color-background-canvas);
+}
+.stage {
+	display: block;
+	width: min(100%, 20rem, 34vh);
+	aspect-ratio: 1;
+	/* Above him and below him there is room for his hops. */
+	margin: -8% auto -10%;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+.choices {
+	width: 100%;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+	gap: var(--semantic-dimension-space-gap-small);
+}
+.choice {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	min-width: 0;
+	padding: 0 4px 8px;
+	overflow: hidden;
+	font: inherit;
+	color: var(--semantic-color-text-primary);
+	cursor: pointer;
+	background: none;
+	border: 1px solid var(--semantic-color-border-primary);
+	border-radius: 12px;
+}
+.choice:hover {
+	background: rgb(128 128 128 / 10%);
+}
+.choice[aria-pressed="true"] {
+	border-color: currentcolor;
+	box-shadow: inset 0 0 0 1px currentcolor;
+}
+.choice:disabled {
+	cursor: default;
+	opacity: 0.6;
+}
+.name {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.portrait {
+	/* The picture's edges are his room to move: cut off here. */
+	width: 150%;
+	max-width: 10.5rem;
+	aspect-ratio: 1;
+	margin: -22% 0 -26%;
+	pointer-events: none;
+}
+.colour {
+	width: 44px;
+	height: 44px;
+	padding: 4px;
+	cursor: pointer;
+	background: none;
+	border: 1px solid var(--semantic-color-border-primary);
+	border-radius: 12px;
+}
+.dots {
+	display: flex;
+	gap: 6px;
+	justify-content: center;
+	padding: 12px 0 8px;
+}
+.dot {
+	width: 20px;
+	height: 20px;
+	border-radius: 6px;
+}
+.save {
+	flex: 1;
+	min-width: 8rem;
+}
+.middle {
+	justify-content: center;
+}
+.tabs {
+	flex-shrink: 0;
+	align-self: center;
+	max-width: 100%;
+	overflow-x: auto;
+}

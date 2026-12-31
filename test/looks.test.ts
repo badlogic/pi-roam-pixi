@@ -1,8 +1,10 @@
 // How a look is put together from a ready one and what was changed on it.
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { it } from "node:test";
-import { finished, lay } from "../looks.ts";
+import { Drawing } from "../drawing.ts";
+import { finished, lay, READY, SWAPS } from "../looks.ts";
 
 it("lays a change over a look: groups part by part, null takes away, a list replaces", () => {
 	const look = { eyes: { left: { at: [1, 2], pupil: 0.5 }, right: { pupil: 0.5 } }, name: "A" };
@@ -19,3 +21,22 @@ it("finishes a ready look with its changes, and knows no other names", () => {
 	assert.ok(look?.when !== undefined, "what every look has");
 	assert.equal(finished({ look: "tuesday", changes: {} }), undefined);
 });
+
+it("puts another look's eyes, hands and extras on him, in every mood, and any of them can be worn", async () => {
+	const look = finished({ look: "monday", eyes: "drama", hands: "buff", changes: {} }) as Shape;
+	assert.ok("lasha" in look.solids && "biceps" in look.solids && "moustache" in look.solids);
+	assert.ok(!("cup" in look.solids) && !("bag" in look.solids), "what goes with his own eyes and hands went");
+	assert.ok(look.when.sad?.hands?.left !== undefined);
+	const drawing = await Drawing.load(await readFile(new URL("../drawing.wasm", import.meta.url)));
+	const refused: string[] = [];
+	for (const look of READY.keys())
+		for (const swap of SWAPS)
+			for (const other of READY.keys()) {
+				if (other === look) continue;
+				const wrong = drawing.wear(finished({ look, [swap]: other, changes: {} })!);
+				if (wrong !== undefined) refused.push(`${look} with ${other}'s ${swap}: ${wrong}`);
+			}
+	assert.deepEqual(refused, []);
+});
+
+type Shape = { readonly solids: object; readonly when: Record<string, { readonly hands?: Record<string, unknown> }> };

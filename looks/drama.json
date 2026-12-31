@@ -167,6 +167,7 @@
 			"colour": "ink"
 		},
 		"arm": {
+			"part": "hands",
 			"kind": "roll",
 			"on": "body",
 			"at": [8, 215, 0],
@@ -176,12 +177,14 @@
 			"colour": "blue"
 		},
 		"elbow": {
+			"part": "hands",
 			"on": "body",
 			"at": [-75, 231.25, 20],
 			"size": [20, 20, 20],
 			"colour": "white"
 		},
 		"arm2": {
+			"part": "hands",
 			"kind": "roll",
 			"on": "body",
 			"at": [412, 205, 0],
@@ -191,6 +194,7 @@
 			"colour": "red"
 		},
 		"elbow2": {
+			"part": "hands",
 			"on": "body",
 			"at": [543, 185.25, 45.5],
 			"size": [20, 20, 20],

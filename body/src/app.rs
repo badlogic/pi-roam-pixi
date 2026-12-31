@@ -176,13 +176,12 @@ impl App {
     }
 
     /// Where a bubble of this size goes: over him, else below, else beside, always on his screen. The size is without its
-    /// tail, which reaches `TAIL` of his own points out of it towards him.
+    /// tail, which reaches `TAIL` points out of it towards him. It stays as large as text is on that screen, whatever his size.
     pub fn bubble_at(&self, width: f32, height: f32, world: &World) -> Spot {
-        let (body, unit) = (self.life.body(), self.life.unit);
-        let (gap, edge) = ((TAIL + 3.0) * unit, 8.0 * unit);
-        let middle = self.life.middle();
+        let (body, middle) = (self.life.body(), self.life.middle());
         let Some(screen) = world.screen(middle) else { return Spot { at: point(body.x, body.y), tail: Tail::Bottom(width / 2.0) } };
-        let s = screen.work;
+        let (s, unit) = (screen.work, screen.unit);
+        let (gap, edge) = ((TAIL + 3.0) * unit, 8.0 * unit);
         // Along a side the tail stays off the round corners.
         let along = |to: f32, long: f32| to.clamp((CORNER + TAIL) * unit, (long - (CORNER + TAIL) * unit).max((CORNER + TAIL) * unit));
         let x = (middle.x - width / 2.0).min(s.right() - edge - width).max(s.x + edge);
@@ -287,7 +286,7 @@ impl App {
             Request::Look => {
                 let on = self.window().and_then(|id| world.window(id)).map(about);
                 let windows: Vec<Value> = world.windows.iter().map(about).collect();
-                return Some(json!({ "on": on, "windows": windows, "hidden": world.hidden || world.screens.is_empty() }));
+                return Some(json!({ "on": on, "windows": windows, "hidden": world.hidden || world.screens.is_empty() || self.worn.is_none() }));
             }
             Request::Say { text, hint } => {
                 self.hint = hint.clone();

@@ -280,6 +280,8 @@ pub enum SolidKind {
 #[serde(default, deny_unknown_fields)]
 pub struct Solid {
     pub kind: SolidKind,
+    /// What it goes with when somebody else's eyes or hands are put on him: `eyes`, `hands`, else neither. Drawn all the same.
+    pub part: String,
     /// What it moves with, and for the end of a roll, `onto`.
     pub on: String,
     pub onto: Option<String>,
@@ -305,6 +307,7 @@ impl Default for Solid {
     fn default() -> Solid {
         Solid {
             kind: SolidKind::Ball,
+            part: String::new(),
             on: "red".into(),
             onto: None,
             at: [210.0, 0.0, 0.0],
@@ -577,6 +580,9 @@ fn check(look: &Look) -> Result<(), String> {
         let Some(solid) = solid else { continue };
         let path = |field: &str| format!("solids.{id}.{field}");
         place(path("on"), &solid.on)?;
+        if !["", "eyes", "hands"].contains(&solid.part.as_str()) {
+            return Err(format!("{} is {:?}: a solid goes with eyes or hands, else leave it out", path("part"), solid.part));
+        }
         if let Some(onto) = &solid.onto {
             place(path("onto"), onto)?;
         }

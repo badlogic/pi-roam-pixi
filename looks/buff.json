@@ -67,12 +67,14 @@
 	},
 	"solids": {
 		"shoulder": {
+			"part": "hands",
 			"on": "body",
 			"at": [-14, 176, 0],
 			"size": [62, 60, 58],
 			"colour": "blue"
 		},
 		"shoulder2": {
+			"part": "hands",
 			"on": "body",
 			"at": [432, 176, 0],
 			"size": [62, 60, 58],
@@ -86,6 +88,7 @@
 			"drift": [12, 7]
 		},
 		"arm": {
+			"part": "hands",
 			"kind": "roll",
 			"on": "body",
 			"at": [-14, 176, 0],
@@ -96,6 +99,7 @@
 			"onto": "body"
 		},
 		"biceps": {
+			"part": "hands",
 			"on": "body",
 			"at": [-88.88, 237.32, 24.4],
 			"size": [46, 42, 44],
@@ -103,6 +107,7 @@
 			"moves": []
 		},
 		"arm2": {
+			"part": "hands",
 			"kind": "roll",
 			"on": "body",
 			"at": [432, 176, 0],
@@ -113,6 +118,7 @@
 			"onto": "body"
 		},
 		"biceps2": {
+			"part": "hands",
 			"on": "body",
 			"at": [524.76, 166.53, 24.4],
 			"size": [46, 42, 44],

@@ -117,8 +117,8 @@ pub fn run(mut app: App) -> ! {
         let frame = app.frame(steps * STEP, &world);
         let next = frame.next;
         him.show(frame.at, frame.unit, frame.clay);
-        let most = world.screen(him.middle()).map_or(400.0, |s| s.work.height * 0.45);
-        let talks = frame.bubble.map(|bubble| speech.say(bubble, frame.unit, most));
+        let (most, scale) = world.screen(him.middle()).map_or((400.0, 1.0), |s| (s.work.height * 0.45, s.unit));
+        let talks = frame.bubble.map(|bubble| speech.say(bubble, scale, most));
         match talks {
             Some(new) => {
                 let (width, height) = speech.size();
@@ -276,6 +276,7 @@ impl Canvas {
         // The same circle as `App::touches`.
         let (middle, radius) = ((CANVAS / 2.0 * unit, (BASE - HEIGHT * 0.45) * unit), HEIGHT * 0.5 * unit);
         let takes = (0..size).map(|row| {
+            let radius = if row as f32 + 0.5 < BASE * unit { radius } else { 0.0 };
             let half = (radius * radius - (row as f32 + 0.5 - middle.1).powi(2)).max(0.0).sqrt();
             ((middle.0 - half) as usize, (middle.0 + half) as usize)
         });

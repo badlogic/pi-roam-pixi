@@ -20,8 +20,8 @@
 		"right": { "at": [308, 8, 102], "wide": 124, "bent": 8, "thick": [15, 19], "lean": 3, "lift": -6 }
 	},
 	"solids": {
-		"bag": { "kind": "roll", "at": [62, 126, 82], "by": [112, 154, 82], "to": [162, 126, 82], "thick": [8, 8, 8], "colour": "lid", "drift": [0, 0] },
-		"bag2": { "kind": "roll", "at": [258, 126, 82], "by": [308, 154, 82], "to": [358, 126, 82], "thick": [8, 8, 8], "colour": "lid", "drift": [0, 0] },
+		"bag": { "part": "eyes", "kind": "roll", "at": [62, 126, 82], "by": [112, 154, 82], "to": [162, 126, 82], "thick": [8, 8, 8], "colour": "lid", "drift": [0, 0] },
+		"bag2": { "part": "eyes", "kind": "roll", "at": [258, 126, 82], "by": [308, 154, 82], "to": [358, 126, 82], "thick": [8, 8, 8], "colour": "lid", "drift": [0, 0] },
 		"moustache": { "kind": "roll", "at": [206, 158, 100], "by": [118, 136, 114], "to": [76, 226, 88], "thick": [22, 27, 11], "flat": 0.75, "colour": "hair" },
 		"moustache2": { "kind": "roll", "at": [214, 158, 100], "by": [302, 136, 114], "to": [344, 226, 88], "thick": [22, 27, 11], "flat": 0.75, "colour": "hair" },
 		"cup": {

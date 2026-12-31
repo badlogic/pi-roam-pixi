@@ -161,8 +161,8 @@ it("has his look changed by the agent, who sees a picture, keeps one under a nam
 				`const wrong = await ${TOOLS}look_change({ change: { solids: { hat: { colour: "hatred" } } } }).catch((e) => e.message); ` +
 				`const seen = await ${TOOLS}look_change({ look: "peep", change: { solids: { hat: { at: [210, -40, 0], size: [60, 40, 60], colour: "ink" } } }, poses: ["calm", "happy"] }); ` +
 				`await ${TOOLS}look_save({ name: "Hat" }); await ${TOOLS}look_back({}); const before = await ${TOOLS}look_read({}); ` +
-				`await ${TOOLS}look_change({ look: "hat" }); const { look, changes, saved } = await ${TOOLS}look_read({}); image(seen.image); ` +
-				"return { guide: guide.slice(0, 7), ready: ready.length, wrong, picture: seen.image.data.slice(0, 11), before: before.look, look, name: changes.name, saved };",
+				`await ${TOOLS}look_change({ look: "hat" }); const { wears, saved } = await ${TOOLS}look_read({}); image(seen.image); ` +
+				"return { guide: guide.slice(0, 7), ready: ready.length, wrong, picture: seen.image.data.slice(0, 11), before: before.wears.look, look: wears.look, name: wears.changes.name, saved };",
 		),
 		"He has a hat.",
 	]);
@@ -210,4 +210,24 @@ it("makes a session with a Pixi of its own, and none where the look is wrong", a
 	assert.match(wrong, /there is no look "nobody"/);
 	await world.where(made.session, ({ kind }) => kind === "here", "he is out by himself");
 	await shown(({ wears }) => wears === "Trio", "as Trio");
+});
+
+it("goes with his session into the archive and comes back with it", async () => {
+	const session = await world.session([COME, "Out."]);
+	await world.say(session, "Let Pixi out");
+	await world.where(session, ({ kind }) => kind === "here", "he is here");
+	await shown(({ at }) => at !== null, "he is seen");
+	await world.archive(session, true);
+	for (let left = 100; ; left--) {
+		const isGone = await shown(() => true, "nobody").then(
+			() => false,
+			() => true,
+		);
+		if (isGone) break;
+		assert.ok(left > 0, "he left");
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
+	await world.archive(session, false);
+	await world.where(session, ({ kind }) => kind === "here", "he is here again");
+	await shown(({ at }) => at !== null, "he is seen again");
 });

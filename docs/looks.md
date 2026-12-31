@@ -42,6 +42,11 @@ On a hand or an eye the place counts from its middle. "Left" is where the viewer
 
 A colour is a name from `colours` or `"#d9a93a"`. Changing `colours.red` recolours all that is red.
 
+## From another look
+
+`eyes`, `hands` and `extras` (everything else on him: mouth, ears, hat) can be another ready look's, whole and in every mood. That is not in the
+JSON but beside it: `look_change({ look: "monday", eyes: "drama" })`, and the changes are laid over what comes out.
+
 ## What there is
 
 | Group | A part is | Its fields |
@@ -52,7 +57,7 @@ A colour is a name from `colours` or `"#d9a93a"`. Changing `colours.red` recolou
 | `eyes` | up to 6, any names | `kind` `ball`, `dot` · `on`, `at`, `size` · `pupil` 0.05 to 0.95 · `slit` `[wide, high]` · `reach` · `thick` · `white`, `ink`, `lid` · `upper`, `lower` 0 to 1: how far the lids are closed · `tilt` · `awake`: sleep and blinks don't shut it · `stalk` `[x, y, thick at the foot, at the eye]` · `moves` |
 | `brows` | up to 6 | `on`, `at`, `wide`, `bent`, `thick` `[ends, middle]`, `colour`, `lean` (the outer end falls), `lift`, `moves` |
 | `hands` | up to 6 | `kind` `glove`, `paddle`, `dough`, `mitt`, `bare` (an arm alone) · `on`, `shoulder`: where the arm begins · `at`: where the hand is · `turn`: 0 with the fingers up · `fingers` `open`, `fist`, `rest`, `point` · `flip` · `size` · `colour`, `arm`: its colours · `thick` `[shoulder, hand]`, 0: no arm · `bend`, `elbow` · `moves` |
-| `solids` | up to 60: anything else, from a hat to a cup | `kind` `ball`, `bar`, `roll`, `wheel` · `on`, `at`, `colour`, `shine` 0 to 3 · `size`: a ball's from its middle, a bar's whole · `round`, `turn` `[nod, turn, lean]` · a roll goes from `at` over `by` to `to` (which moves with `onto`), `thick` `[start, middle, end]`, `flat` · a wheel is turned: `shape`, 2 to 12 of `[how far out, how high]` · `drift`: how far it goes with where he looks · `moves` |
+| `solids` | up to 60: anything else, from a hat to a cup | `kind` `ball`, `bar`, `roll`, `wheel` · `on`, `at`, `colour`, `shine` 0 to 3 · `size`: a ball's from its middle, a bar's whole · `round`, `turn` `[nod, turn, lean]` · a roll goes from `at` over `by` to `to` (which moves with `onto`), `thick` `[start, middle, end]`, `flat` · a wheel is turned: `shape`, 2 to 12 of `[how far out, how high]` · `drift`: how far it goes with where he looks · `part` `eyes`, `hands`: what it goes with when somebody else's are put on him; what is on a hand or an eye goes with it anyway · `moves` |
 
 `name`, `about` and `speaks` are texts for people and agents: `speaks` is how he talks.
 
@@ -83,7 +88,7 @@ What a move turns takes nothing with it but what is `on` it, and only a hand or 
 He is checked in every mood before he puts a look on, and one that fails is refused with the place and what is allowed there:
 `eyes.left.pupil is 7, it goes from 0.05 to 0.95`. Besides the bounds above:
 
-- at most 8,000 triangles in every mood (the ready ones take 3,300 to 7,200),
+- at most 10,000 triangles in every mood (the ready ones take 3,300 to 8,200),
 - nothing reaches out of his canvas in any mood: 1.3 times his height to each side of his middle, 0.8 above his head, 0.7
   below the ground (he is drawn 80 points high whatever his look, a tall hat makes the rest smaller),
 - the changes on a look are at most 32 KB, and no number is beyond 1,000.

@@ -27,7 +27,7 @@ const SLEEPS: f32 = 0.5;
 /// How long one of his poses is held, as clay is animated.
 pub const POSE: f32 = 1.0 / 12.0;
 /// Held, he hangs this far below the hand, in his own points.
-const HANGS: f32 = 100.0;
+pub const HANGS: f32 = 93.4;
 
 /// What holds him up.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -210,7 +210,8 @@ impl Life {
     pub fn touches(&self, at: Point) -> bool {
         let m = self.middle();
         let r = HEIGHT * 0.5 * self.unit;
-        (at.x - m.x).hypot(at.y - m.y) < r
+        // What he stands on takes its own clicks.
+        (at.x - m.x).hypot(at.y - m.y) < r && at.y < self.feet.y
     }
 
     /// How long until he has to live on: a step while he goes somewhere, a pose while only he changes, else until he looks up.

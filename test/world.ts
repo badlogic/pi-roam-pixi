@@ -36,7 +36,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView, EntryRecord } from "@earendil-works/pi-roam/v1/web";
-import { CreatureKind, type Whereabouts } from "../contract.ts";
+import { type CreatureId, CreatureKind, type Whereabouts } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -54,7 +54,7 @@ async function prepared() {
 	for (const name of await readdir(ROOT))
 		if (
 			["looks", "docs", "drawing.wasm"].includes(name) ||
-			(/\.(ts|tsx|json)$/.test(name) && name !== "package-lock.json")
+			(/\.(ts|tsx|json|css)$/.test(name) && name !== "package-lock.json")
 		)
 			await cp(join(ROOT, name), join(plugin, name), { recursive: true });
 	process.env.PIXI_REAL_BODY = join(ROOT, "body/target/release/desktop-creature");
@@ -148,6 +148,19 @@ export class World {
 		});
 	}
 
+	/** Archives `session`, or restores it. */
+	archive(session: SessionId, archived: boolean): Promise<void> {
+		return this.as(async (ctx) => {
+			const move = withTicks(await ctx.get(Workspace, { workspace: this.pi }), "move")!;
+			await move.archiveWorkspace({ workspace: session as unknown as WorkspaceId, archived }, ctx);
+		});
+	}
+
+	/** The id of the creature of `session`. */
+	creature(session: SessionId): Promise<CreatureId> {
+		return this.as((ctx) => creatureIdOf(session, ctx));
+	}
+
 	/** Lets the creature of `session` out, or takes him in, as the owner. */
 	setOut(session: SessionId, out: boolean): Promise<void> {
 		return this.edit(session, (edit, ctx) => edit.setOut({ out }, ctx));
@@ -187,9 +200,14 @@ export class World {
 /** The creature of `session`, once it is there. */
 async function creatureOf(session: SessionId, ctx: Ctx<PiRoamPrincipal>) {
 	const workspace = session as unknown as WorkspaceId;
+	return ctx.get(CreatureKind.contract, { workspace, thing: await creatureIdOf(session, ctx) });
+}
+
+async function creatureIdOf(session: SessionId, ctx: Ctx<PiRoamPrincipal>): Promise<CreatureId> {
+	const workspace = session as unknown as WorkspaceId;
 	const held = await ctx.get(ThingsList, { workspace, kind: CreatureKind.name, from: "here" });
 	const { rows } = await until(held.list, (list) => list.rows.length > 0, within("the creature", ctx));
-	return ctx.get(CreatureKind.contract, { workspace, thing: idOf(CreatureKind, rows[0]!)! });
+	return idOf(CreatureKind, rows[0]!)!;
 }
 
 /** What somebody who may change the creature does with it. */

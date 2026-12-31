@@ -108,8 +108,11 @@ export default defineFacet((host) => {
 							"args",
 							`${SAVED_MAX} looks are saved, which is all there is room for: forget one first`,
 						);
-					const { look, changes } = state.value.value.wears;
-					return store.save({ owner: owner(), name, wears: { look, changes: { ...changes, name } } }, ctx);
+					const { wears } = state.value.value;
+					return store.save(
+						{ owner: owner(), name, wears: { ...wears, changes: { ...wears.changes, name } } },
+						ctx,
+					);
 				},
 				forget: ({ name }, ctx) => store.forget({ owner: owner(), name }, ctx),
 			};
@@ -184,7 +187,8 @@ function checked(drawing: Drawing, make: () => Wears): Wears {
 	const size = JSON.stringify(wears.changes).length;
 	if (size > CHANGES_MAX)
 		throw invalid("args", `the changes are ${size} characters, at most ${CHANGES_MAX}: leave something out`);
-	const wrong = drawing.wear(finished(wears)!);
+	const whole = finished(wears);
+	const wrong = whole === undefined ? "a look he has parts of is no longer there" : drawing.wear(whole);
 	if (wrong !== undefined) throw invalid("args", wrong);
 	return wears;
 }
