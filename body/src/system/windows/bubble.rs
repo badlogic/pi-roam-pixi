@@ -74,8 +74,9 @@ struct Inside {
     layout: Layout,
     text: Vec<u16>,
     hint: Vec<u16>,
-    /// The height of all the text, and how far it is scrolled.
+    /// The height of all the text, of one line, and how far it is scrolled.
     long: i32,
+    line: i32,
     scrolled: i32,
 }
 
@@ -134,6 +135,7 @@ impl Speech {
             text: bubble.text.replace('\r', "").encode_utf16().collect(),
             hint: bubble.hint.iter().flat_map(|hint| hint.encode_utf16()).collect(),
             long: 0,
+            line: 1,
             scrolled: 0,
         };
         let font = inside.look.font;
@@ -324,8 +326,9 @@ impl Speech {
             let text = if inside.text.is_empty() { SIZE::default() } else { measure(font, &inside.text, (WIDE * unit) as i32) };
             let line = measure(font, &[b'X'.into()], 1000).cy;
             let buttons: Vec<i32> = self.buttons.iter().map(|button| measure(font, &label(*button), 10_000).cx).collect();
-            inside.long = text.cy;
-            let text = SIZE { cx: text.cx, cy: text.cy.min(self.most) };
+            (inside.long, inside.line) = (text.cy, line.max(1));
+            // Whole lines, also while it scrolls.
+            let text = SIZE { cx: text.cx, cy: text.cy.min(self.most / inside.line * inside.line) };
             inside.layout = layout(unit, text, self.field.map(|_| line * self.lines.clamp(1, LINES)), &buttons);
             Some((unit, inside.layout.clone()))
         }) else {
@@ -633,9 +636,9 @@ unsafe extern "system" fn inside(window: HWND, message: u32, first: WPARAM, seco
         WM_MOUSEWHEEL => {
             let turned = i32::from((first.0 >> 16) as i16);
             INSIDE.with_borrow_mut(|inside| {
-                if let Some(Inside { layout, long, scrolled, unit, .. }) = inside {
+                if let Some(Inside { layout, long, scrolled, line, .. }) = inside {
                     let most = (*long - (layout.text.bottom - layout.text.top)).max(0);
-                    *scrolled = (*scrolled - (turned as f32 / 120.0 * 54.0 * *unit) as i32).clamp(0, most);
+                    *scrolled = (*scrolled - turned * 3 / 120 * *line).clamp(0, most);
                 }
             });
             let _ = unsafe { InvalidateRect(Some(window), None, false) };
