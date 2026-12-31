@@ -2,7 +2,14 @@
 // his view's and the chat's.
 
 import { SegmentedControl, Stack, Text } from "@earendil-works/elanor-react";
-import { CheckRow, ErrorLine, type ThingSettingsProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import {
+	CheckRow,
+	ErrorLine,
+	RowList,
+	type ThingSettingsProps,
+	useAction,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
 import type { CreatureKind, Talk } from "./contract.ts";
 import { messages } from "./messages.ts";
 
@@ -20,12 +27,14 @@ export function PixiSettings({ held, readOnly }: ThingSettingsProps<typeof Creat
 	const edit = readOnly ? undefined : held.can.edit;
 	return (
 		<Stack gap="medium">
-			<CheckRow
-				checked={out}
-				disabled={edit === undefined}
-				label={t("isOut")}
-				onChange={(next) => action.run((ctx) => edit!.setOut({ out: next }, ctx))}
-			/>
+			<RowList>
+				<CheckRow
+					checked={out}
+					disabled={edit === undefined}
+					label={t("isOut")}
+					onChange={(next) => action.run((ctx) => edit!.setOut({ out: next }, ctx))}
+				/>
+			</RowList>
 			<Choice
 				label={t("size")}
 				names={SIZE_NAMES}
