@@ -1,0 +1,54 @@
+# Pixi
+
+Pixi is a small clay creature on the desktop of the Mac or Windows PC a session works on. Click him and write, and the
+session's agent answers in his speech bubble. Set him down on a window and the agent has a look at it. The agent speaks,
+asks and goes to windows through him.
+
+An experiment, not released: there is no program to download yet, and his look is a placeholder.
+
+## Use
+
+In a session that works on a Mac or a Windows PC, add **Pixi** with **+ New**, or ask the agent to let him out. He belongs to
+that session and follows it to another machine. His page says where he is, or what is in the way, and takes him in.
+
+- **Click** him: a field opens. Return sends, Shift+Return makes a line, Escape closes.
+- **Drag** him; let go gently over a window and the agent hears which one it is.
+- **Throw** him.
+- Left alone he strolls, sits on your windows and falls asleep. He hides while an app fills the screen.
+
+He needs no permission on either system. Work inside apps is the
+[computer use plugin](https://github.com/badlogic/pi-roam-computer-use)'s; without it the agent can't look into a window he
+was set down on, only knows its name.
+
+## What it means for a computer
+
+He goes where the session's agents may work already, and leaves when they may no longer. Whoever sits at that computer can
+write to the agent through him, as if they sat in the session: their messages are marked as Pixi's, not as a person's.
+The agent can list the names and titles of the windows there.
+
+## How it works
+
+The plugin starts one small program on the machine, over the machine's own connection, and talks to it over its standard
+input and output ([docs/protocol.md](docs/protocol.md)). It opens no port and keeps no secret. When the connection ends, so
+does he.
+
+| | |
+| --- | --- |
+| `keeper.ts` | keeps every creature that is out on its session's machine; what happens to him becomes a message, the answer goes into his bubble |
+| `body-process.ts`, `systems.ts`, `body-file.ts` | the program: started, put on the machine, checked |
+| `tools.ts` | the agents' tools: `come`, `leave`, `look`, `say`, `ask`, `go`, `mood` |
+| `body/src/life.rs` | how he moves; `pose.rs` how he looks; both the same on every system |
+| `body/src/system/` | what each system has of its own: windows, drawing, the bubble |
+
+## Work on it
+
+```sh
+npm install --ignore-scripts
+(cd body && cargo test && cargo build --release)   # on Linux: his body without a desktop, which the tests use
+npm run check && npm test
+```
+
+`PIXI_BODY_MACOS` and `PIXI_BODY_WINDOWS` name a program built by hand. `cargo run --release --example sheet -- sheet.ppm`
+in `body/` draws his poses without a desktop, `scripts/body.py` starts a body and talks to it.
+
+MIT. The way a program is put on a machine comes from the computer use plugin.

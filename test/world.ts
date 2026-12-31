@@ -25,6 +25,8 @@ import {
 	callAnswer,
 	ids,
 	owner as machineOwner,
+	type OpenedPage,
+	openPage,
 	type PagePerson,
 	TEST_MODEL_PROVIDER,
 	type TestServer,
@@ -43,6 +45,19 @@ export const TOOLS = "tools.badlogic__pixi__tools__";
 /** A code mode answer running `code`. */
 export const script = (code: string): string => callAnswer("codemode", { code });
 
+/** A folder with a copy of the plugin, and his body without a desktop for whoever starts one now. */
+async function prepared() {
+	const folder = await mkdtemp(join(tmpdir(), "pixi-test-"));
+	// The repository can't be a test server's plugin: Pi Roam's own plugins lie in its `node_modules`.
+	const plugin = join(folder, "plugin");
+	for (const name of await readdir(ROOT))
+		if (/\.(ts|tsx|json)$/.test(name) && name !== "package-lock.json") await cp(join(ROOT, name), join(plugin, name));
+	process.env.PIXI_REAL_BODY = join(ROOT, "body/target/release/desktop-creature");
+	process.env.PIXI_BODY_LINUX = join(ROOT, "test/body.mjs");
+	process.env.PIXI_HANDS = join(folder, "hands.sock");
+	return { folder, plugins: [plugin, TEST_MODEL_PROVIDER] };
+}
+
 /** A server with the plugin, whose machine has the body without a desktop. */
 export class World {
 	readonly server: TestServer;
@@ -57,19 +72,23 @@ export class World {
 		this.#folder = folder;
 	}
 
+	/** A world whose owner has Pi's page open in a browser, `width` wide. */
+	static async withPage(width: number, height: number): Promise<{ readonly world: World; readonly page: OpenedPage }> {
+		const { folder, plugins } = await prepared();
+		const viewport = { width, height, phone: false };
+		const page = await openPage({ plugins, as: machineOwner, viewport }, context);
+		return { world: await World.#on(page.server, page.as, folder), page };
+	}
+
 	static async open(): Promise<World> {
-		const folder = await mkdtemp(join(tmpdir(), "pixi-test-"));
-		// The repository can't be a test server's plugin: Pi Roam's own plugins lie in its `node_modules`.
-		const plugin = join(folder, "plugin");
-		for (const name of await readdir(ROOT))
-			if (/\.(ts|tsx|json)$/.test(name) && name !== "package-lock.json")
-				await cp(join(ROOT, name), join(plugin, name));
-		process.env.PIXI_REAL_BODY = join(ROOT, "body/target/release/desktop-creature");
-		process.env.PIXI_BODY_LINUX = join(ROOT, "test/body.mjs");
-		process.env.PIXI_HANDS = join(folder, "hands.sock");
-		const server = await testServer({ plugins: [plugin, TEST_MODEL_PROVIDER] }, context);
+		const { folder, plugins } = await prepared();
+		const server = await testServer({ plugins }, context);
+		return World.#on(server, await machineOwner(server, context), folder);
+	}
+
+	static async #on(server: TestServer, owner: PagePerson, folder: string): Promise<World> {
 		const pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
-		return new World(server, await machineOwner(server, context), pi, folder);
+		return new World(server, owner, pi, folder);
 	}
 
 	/** Ends it; what the server reported. */

@@ -2,7 +2,7 @@
 	"name": "badlogic-pixi",
 	"version": "0.1.0",
 	"private": true,
-	"description": "Pixi, a small clay creature on the desktop of the computer a session works on, through whom people talk to its agent.",
+	"description": "Pixi, a small clay creature on the desktop of the Mac or Windows PC a session works on: click him to talk to its agent, drop him on a window, throw him. The agent speaks, asks and goes to windows through him.",
 	"keywords": [
 		"pi-roam-plugin"
 	],
