@@ -6,6 +6,10 @@ description = "The body of the desktop creature: one small program that draws hi
 license = "MIT"
 publish = false
 
+[features]
+# For working on him while the Mac's screen is locked: he is drawn as if somebody saw him.
+always-seen = []
+
 [dependencies]
 serde = { version = "=1.0.228", features = ["derive"] }
 serde_json = "=1.0.151"
@@ -40,12 +44,16 @@ features = [
     "Win32_UI_WindowsAndMessaging",
 ]
 
+# His own code draws him where no card does, and is twice as fast for 40 KB; the rest only has to be small.
 [profile.release]
-opt-level = "s"
+opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[profile.release.package."*"]
+opt-level = "s"
 
 [lints.clippy]
 all = "warn"

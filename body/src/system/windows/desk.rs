@@ -66,7 +66,12 @@ impl Desk {
         }
         screens.sort_by_key(|s| (s.frame.x, s.frame.y) != (0.0, 0.0));
         self.reached = self.reached || has_input();
-        let mut world = World { screens, windows: Vec::new(), pointer: point(pointer.x as f32, pointer.y as f32), hidden: LOCKED.get() || DARK.get() || !self.reached };
+        let mut world = World {
+            screens,
+            windows: Vec::new(),
+            pointer: point(pointer.x as f32, pointer.y as f32),
+            hidden: !cfg!(feature = "always-seen") && (LOCKED.get() || DARK.get() || !self.reached),
+        };
         let mut names = HashMap::with_capacity(self.names.len());
         // The front window at the middle of his screen fills it: a film, a game, a presentation.
         let mut filled = None;
