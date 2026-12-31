@@ -15,6 +15,26 @@ pub trait Sound {
     fn is_recorded(&self) -> bool {
         false
     }
+    /// Opens or closes the microphone; what it hears goes to `wire::heard`. While it is open the system takes his own voice out of that.
+    fn listen(&mut self, _on: bool) {}
+    /// How it is with the microphone.
+    fn mic(&self) -> Mic {
+        Mic::Closed
+    }
+}
+
+/// What became of the microphone.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Mic {
+    #[default]
+    Closed,
+    /// Somebody is asked for it just now.
+    Asks,
+    Open,
+    /// The system doesn't give it to him.
+    Denied,
+    /// There is none, or it can't be opened.
+    Missing,
 }
 
 /// So much has to be there before it starts, in seconds; and so long it is waited for.

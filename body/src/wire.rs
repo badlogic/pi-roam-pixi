@@ -17,6 +17,8 @@ pub const FAILURE: u8 = 4;
 pub const EVENT: u8 = 5;
 /// His voice, from the plugin: the id is its rate, the body its samples.
 pub const VOICE: u8 = 6;
+/// What the microphone hears, from him: 16 kHz, 16 bit samples of one channel; the id is 0.
+pub const HEARD: u8 = 7;
 /// What a person would do, for the stand-in without a desktop alone (`system/still.rs`).
 pub const HAND: u8 = 9;
 
@@ -72,6 +74,11 @@ pub enum Request {
     Wear { look: Value, size: f32 },
     /// Stops what he says aloud, at once.
     Hush,
+    /// A conversation by voice: whether there can be one (`can`) and is one (`on`), whether the microphone is open and his answers are
+    /// heard, and the letter that mutes the microphone while it is on (`KEYS`).
+    Talk { can: bool, on: bool, mic: bool, voice: bool, key: char },
+    /// Somebody speaks to him now, or no longer.
+    Hears { on: bool },
     /// Whether the session works on something, and what it does now; `answered`: it is done, and the answer is there.
     Busy {
         on: bool,
@@ -142,6 +149,14 @@ pub fn write(output: &mut impl Write, kind: u8, id: u32, body: &[u8]) -> io::Res
     frame.extend(body);
     output.write_all(&frame)?;
     output.flush()
+}
+
+/// Gives the plugin what the microphone hears, from whatever thread has it.
+pub fn heard(samples: &[u8]) {
+    // Nobody wants him any more.
+    if write(&mut io::stdout().lock(), HEARD, 0, samples).is_err() {
+        std::process::exit(0);
+    }
 }
 
 pub fn hello(output: &mut impl Write) -> io::Result<()> {

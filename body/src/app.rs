@@ -4,12 +4,13 @@
 use serde_json::{Value, json};
 
 use crate::NAME;
+use crate::bar::{Bar, Switch};
 use crate::life::{Life, News, POSE, Place};
 use crate::clay::Clay;
 use crate::figure::Figure;
 use crate::mind::{Mind, Turn};
 use crate::form::{BASE, CANVAS, Worn, afford};
-use crate::sound::Sound;
+use crate::sound::{Mic, Sound};
 use crate::wire::{Request, Said, Work};
 use crate::world::{Point, Rect, Window, World, point};
 
@@ -61,6 +62,8 @@ pub struct Frame<'a> {
     /// To draw; none: the picture there is still right.
     pub clay: Option<&'a Clay>,
     pub bubble: Option<&'a Bubble>,
+    /// The switches of the conversation, `App::bar_at` where.
+    pub bar: Option<Bar>,
     /// Ask for the next one after so many seconds, or as soon as anything happens.
     pub next: f32,
 }
@@ -69,6 +72,11 @@ pub struct App {
     life: Life,
     /// What he says aloud goes there.
     sound: Box<dyn Sound>,
+    talk: Talk,
+    /// What was last told of the microphone.
+    mic: Mic,
+    /// Until when the switches stay though nobody points at him, on his clock.
+    pointed: f32,
     /// Something he said, which goes by itself.
     word: Option<Bubble>,
     /// Questions that stand, the oldest first. They wait while he says something.
@@ -93,6 +101,17 @@ pub struct App {
     last: u32,
 }
 
+/// The conversation by voice, as the plugin and the person set it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Talk {
+    can: bool,
+    on: bool,
+    mic: bool,
+    voice: bool,
+    hears: bool,
+    key: Option<char>,
+}
+
 /// How small and how large people may have him.
 const SIZES: (f32, f32) = (0.6, 2.0);
 
@@ -110,6 +129,9 @@ impl App {
         App {
             life: Life::new(seed),
             sound,
+            talk: Talk::default(),
+            mic: Mic::Closed,
+            pointed: -1.0,
             word: None,
             asks: Vec::new(),
             going: Vec::new(),
@@ -140,10 +162,12 @@ impl App {
         if self.covered > DOUBTS || world.screens.is_empty() || self.worn.is_none() {
             // Nobody there to hear him: the screen is locked, or something fills it.
             self.falls_silent();
+            // Nor does he hear anybody who can't see that he does.
+            self.end_talk();
             self.drawn = 0.0;
             self.life.stay();
             self.said.extend(self.going.drain(..).map(|(id, _)| hidden(id)));
-            return Frame { at: None, unit: self.life.unit, clay: None, bubble: None, next: HIDDEN };
+            return Frame { at: None, unit: self.life.unit, clay: None, bubble: None, bar: None, next: HIDDEN };
         }
         if !self.here {
             self.here = true;
@@ -154,6 +178,7 @@ impl App {
         self.life.step(seconds, world);
         self.hear(world);
         self.think();
+        self.tell_mic();
         let speaks = self.sound.plays();
         if let (true, Some(Bubble { until: Some(until), .. })) = (speaks, &mut self.word) {
             // It stays as long as he says it, and a moment more.
@@ -161,6 +186,11 @@ impl App {
         }
         if !self.kept && self.word.as_ref().and_then(|b| b.until).is_some_and(|until| self.life.time > until) {
             self.word = None;
+        }
+        // Where one points at him, or came from there to the switch.
+        let bar = self.bar_at(world);
+        if self.talk.can && (self.touches(world.pointer) || self.life.time < self.pointed && bar.holds(world.pointer)) {
+            self.pointed = self.life.time + 1.5;
         }
         let changed = self.pose();
         let (feet, unit) = (self.life.feet, self.life.unit);
@@ -170,7 +200,8 @@ impl App {
             unit,
             clay: changed.then_some(&self.clay),
             bubble: self.word.as_ref().or(self.asks.first()),
-            next: self.life.pace().min(if settled { f32::MAX } else { POSE }).min(if speaks { SPEAKS } else { f32::MAX }),
+            bar: self.bar(),
+            next: self.life.pace().min(if settled { f32::MAX } else { POSE }).min(if speaks || self.talk.on { SPEAKS } else { f32::MAX }),
         }
     }
 
@@ -239,6 +270,7 @@ impl App {
             Some(("typed", text)) => self.typed(text.as_str().unwrap()),
             Some(("chosen", at)) => self.chosen(at.as_u64().unwrap() as usize),
             Some(("closed", _)) => self.closed(),
+            Some(("switch", at)) => self.switched([Switch::Talk, Switch::Mic, Switch::Voice, Switch::End][at.as_u64().unwrap() as usize]),
             other => panic!("no hand does {other:?}"),
         }
     }
@@ -246,6 +278,11 @@ impl App {
     /// Whether he is saying something aloud.
     pub fn is_heard(&self) -> bool {
         self.sound.plays()
+    }
+
+    /// Whether the microphone is open.
+    pub fn hears(&self) -> bool {
+        self.sound.mic() == Mic::Open
     }
 
     /// What he shows of the session's work.
@@ -366,7 +403,11 @@ impl App {
         if self.covered > DOUBTS || !(8_000..=48_000).contains(&rate) {
             return;
         }
-        if !self.sound.plays() && self.sound.is_recorded() {
+        if self.talk.on && !self.talk.voice {
+            return;
+        }
+        // In a conversation it is he who has the microphone.
+        if !self.talk.on && !self.sound.plays() && self.sound.is_recorded() {
             self.said.push(Said::Event(json!({ "event": "hushed" })));
             return;
         }
@@ -381,6 +422,77 @@ impl App {
             self.said.push(Said::Event(json!({ "event": "hushed" })));
         }
         spoke
+    }
+
+    // ---- the conversation
+
+    fn bar(&self) -> Option<Bar> {
+        let Talk { can, on, mic, voice, hears, .. } = self.talk;
+        let deaf = mic && matches!(self.mic, Mic::Denied | Mic::Missing | Mic::Asks);
+        (on || can && self.life.time < self.pointed).then_some(Bar { on, mic, deaf, voice, hears })
+    }
+
+    /// Where the switches go, and how large they are there: beside him, on his screen.
+    pub fn bar_at(&self, world: &World) -> Rect {
+        let (body, middle) = (self.life.body(), self.life.middle());
+        let (screen, unit) = world.screen(middle).map_or((body, 1.0), |s| (s.work, s.unit));
+        let bar = Bar { on: self.talk.on, mic: true, deaf: false, voice: true, hears: false };
+        let (width, height) = (bar.size().0 * unit, bar.size().1 * unit);
+        let (gap, edge) = (6.0 * unit, 8.0 * unit);
+        let right = body.right() + gap;
+        let x = if right + width <= screen.right() - edge { right } else { body.x - gap - width };
+        let y = (middle.y - height / 2.0).min(screen.bottom() - edge - height).max(screen.y + edge);
+        Rect { x, y, width, height }
+    }
+
+    /// Somebody clicked a switch: it is done at once, and the plugin hears of it.
+    pub fn switched(&mut self, switch: Switch) {
+        let Talk { can, on, mic, voice, .. } = self.talk;
+        match switch {
+            Switch::Talk if can && !on => self.talk = Talk { on: true, mic: true, voice: true, hears: false, ..self.talk },
+            Switch::Mic if on => self.talk.mic = !mic,
+            Switch::Voice if on => self.talk.voice = !voice,
+            Switch::End if on => return self.end_talk(),
+            _ => return,
+        }
+        self.talks();
+        self.tell_talk();
+    }
+
+    /// The key that mutes the microphone, while a conversation is on; the system listens for it only then.
+    pub fn key(&self) -> Option<char> {
+        self.talk.key.filter(|_| self.talk.on)
+    }
+
+    fn end_talk(&mut self) {
+        if self.talk.on {
+            self.talk = Talk { can: self.talk.can, key: self.talk.key, ..Talk::default() };
+            self.pointed = -1.0;
+            self.talks();
+            self.sound.hush();
+            self.tell_talk();
+        }
+    }
+
+    /// Has the sound follow what was set.
+    fn talks(&mut self) {
+        self.sound.listen(self.talk.on && self.talk.mic);
+        if self.talk.on && !self.talk.voice {
+            self.sound.hush();
+        }
+    }
+
+    fn tell_talk(&mut self) {
+        let Talk { on, mic, voice, .. } = self.talk;
+        self.said.push(Said::Event(json!({ "event": "talk", "on": on, "mic": mic, "voice": voice })));
+    }
+
+    /// Says when it is another way with the microphone.
+    fn tell_mic(&mut self) {
+        let mic = self.sound.mic();
+        if std::mem::replace(&mut self.mic, mic) != mic {
+            self.said.push(Said::Event(json!({ "event": "mic", "is": format!("{mic:?}").to_lowercase() })));
+        }
     }
 
     // ---- the plugin
@@ -455,6 +567,16 @@ impl App {
                 }
             },
             Request::Hush => self.sound.hush(),
+            Request::Talk { on, .. } if on && self.is_hidden(world) => {
+                self.said.push(hidden(id));
+                return None;
+            }
+            Request::Talk { can, on, mic, voice, key } => {
+                let key = Some(key.to_ascii_uppercase()).filter(char::is_ascii_uppercase);
+                self.talk = Talk { can, on, mic: on && mic, voice: on && voice, hears: on && mic && self.talk.hears, key };
+                self.talks();
+            }
+            Request::Hears { on } => self.talk.hears = on && self.talk.on && self.talk.mic,
             Request::Busy { on, work, answered } => {
                 self.life.busy = on;
                 self.life.notice();
@@ -909,6 +1031,49 @@ mod tests {
         heard.borrow_mut().recorded = true;
         app.speaks(24_000, &[0; 480]);
         assert_eq!((app.said(), heard.borrow().pieces), (vec![hushed], 2), "somebody is in a call");
+    }
+
+    fn events(app: &mut App) -> Vec<Value> {
+        app.said().into_iter().filter_map(|said| if let Said::Event(event) = said { Some(event) } else { None }).collect()
+    }
+
+    #[test]
+    fn the_switches_come_when_one_points_at_him_and_stay_while_somebody_talks_with_him() {
+        let mut world = desk();
+        let mut app = settled(&world);
+        world.pointer = app.life.middle();
+        run(&mut app, 1.0, &world);
+        assert_eq!(app.bar(), None, "there is no speech here");
+        let off = json!({ "do": "talk", "can": true, "on": false, "mic": false, "voice": false, "key": "m" });
+        ask(&mut app, 5, off, &world);
+        run(&mut app, 0.5, &world);
+        assert_eq!(app.bar().map(|bar| bar.switches()), Some(&[Switch::Talk][..]));
+        let at = app.bar_at(&world);
+        assert!(world.screens[0].work.holds(point(at.x, at.y)) && at.x >= app.life.body().right());
+        world.pointer = point(-900.0, 0.0);
+        run(&mut app, 3.0, &world);
+        assert_eq!((app.bar(), app.key()), (None, None), "nobody points at him any more");
+
+        app.said();
+        app.switched(Switch::Talk);
+        assert_eq!(events(&mut app), [json!({ "event": "talk", "on": true, "mic": true, "voice": true })]);
+        run(&mut app, 3.0, &world);
+        assert_eq!((app.bar().map(|bar| bar.switches().len()), app.key()), (Some(3), Some('M')));
+        app.said();
+        app.switched(Switch::Mic);
+        app.switched(Switch::Voice);
+        assert_eq!(events(&mut app)[1], json!({ "event": "talk", "on": true, "mic": false, "voice": false }));
+        app.switched(Switch::End);
+        assert_eq!(events(&mut app), [json!({ "event": "talk", "on": false, "mic": false, "voice": false })]);
+
+        app.switched(Switch::Talk);
+        app.said();
+        world.hidden = true;
+        let (_, said) = run(&mut app, 2.0, &world);
+        assert!(said.contains(&Said::Event(json!({ "event": "talk", "on": false, "mic": false, "voice": false }))), "locked, it ends");
+        world.hidden = false;
+        run(&mut app, 2.0, &world);
+        assert!(!app.talk.on, "and never begins by itself");
     }
 
     #[test]

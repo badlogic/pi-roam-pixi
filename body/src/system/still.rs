@@ -1,6 +1,7 @@
 //! No desktop at all, for tests: one screen with two windows, nothing is drawn. What a person would do comes as frames of a
 //! kind only this one knows, `HAND`: `{ "press": [x, y] }`, `{ "drag": [x, y] }`, `{ "release": true }`, `{ "typed": "…" }`,
-//! `{ "chosen": 0 }`, `{ "closed": true }`, `{ "hidden": true }`, `{ "state": true }`; the last is answered.
+//! `{ "chosen": 0 }`, `{ "closed": true }`, `{ "switch": 0 }`, `{ "hidden": true }`, `{ "state": true }`; the last is answered. A frame
+//! `HEARD` is what somebody says into the microphone: it goes back as it came while that is open.
 
 use std::io::{Write, stdout};
 use std::process::exit;
@@ -10,13 +11,13 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::app::App;
-use crate::sound::Sound;
-use crate::wire::{self, HAND, Heard, REQUEST, Said, VOICE};
+use crate::sound::{Mic, Sound};
+use crate::wire::{self, HAND, HEARD, Heard, REQUEST, Said, VOICE};
 use crate::world::{Screen, Window, World, point, rect};
 
 /// Lasts as long as it would, and writes it to the file `PIXI_SPEAKS` names.
 #[derive(Default)]
-struct Written(Option<Instant>);
+struct Written(Option<Instant>, bool);
 
 impl Sound for Written {
     fn play(&mut self, rate: u32, samples: &[u8]) {
@@ -38,6 +39,18 @@ impl Sound for Written {
     }
 
     fn tick(&mut self) {}
+
+    fn listen(&mut self, on: bool) {
+        self.1 = on;
+    }
+
+    fn mic(&self) -> Mic {
+        match (self.1, std::env::var_os("PIXI_DEAF")) {
+            (false, _) => Mic::Closed,
+            (true, None) => Mic::Open,
+            (true, Some(_)) => Mic::Denied,
+        }
+    }
 }
 
 /// His voice here.
@@ -65,13 +78,16 @@ pub fn run(mut app: App) -> ! {
         before = now;
         let mut state = json!({ "at": frame.at.map(|p| [p.x, p.y]), "bubble": frame.bubble.map(|b| json!({ "text": b.text, "hint": b.hint, "buttons": b.buttons })) });
         let wait = Duration::from_secs_f32(frame.next);
+        let frame_bar = frame.bar.map(|b| [b.on, b.mic, b.deaf, b.voice, b.hears]);
         state["wears"] = json!(app.worn());
         state["work"] = json!(app.work());
         state["speaks"] = json!(app.is_heard());
+        state["bar"] = json!(frame_bar);
         flush(&mut app);
         match heard.recv_timeout(wait) {
             Ok(Heard::Message(REQUEST, id, body)) => app.asked(id, &body, &world),
             Ok(Heard::Message(VOICE, rate, samples)) => app.speaks(rate, &samples),
+            Ok(Heard::Message(HEARD, _, samples)) if app.hears() => wire::heard(&samples),
             Ok(Heard::Message(HAND, id, body)) => {
                 let hand: Value = serde_json::from_slice(&body).expect("a test writes JSON");
                 if let Some(on) = hand.get("hidden") {

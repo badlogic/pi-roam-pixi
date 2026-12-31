@@ -4,6 +4,7 @@
 pub const NAME: &str = "Pixi";
 
 pub mod app;
+pub mod bar;
 pub mod blocks;
 pub mod clay;
 pub mod figure;

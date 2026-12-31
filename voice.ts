@@ -116,15 +116,27 @@ export class Voice {
 			else if (event.type === "tts_error" || event.type === "error") console.warn(`pixi: speech: ${event.message}`);
 			return;
 		}
-		const frame = new Uint8Array(data);
-		const [kind, length] = frame;
-		if (kind !== AGENT_AUDIO || length === undefined || this.#saying === undefined || this.#rate === 0) return;
-		const id = String.fromCharCode(...frame.subarray(2, 2 + length));
+		const sound = soundOf(data);
 		// The last of what was cut off may still come.
-		if (!id.startsWith(`${this.#saying}-`)) return;
+		if (
+			sound === undefined ||
+			this.#rate === 0 ||
+			this.#saying === undefined ||
+			!sound.id.startsWith(`${this.#saying}-`)
+		)
+			return;
 		this.#linger();
-		this.#ears.play(this.#rate, frame.subarray(2 + length + (length & 1)));
+		this.#ears.play(this.#rate, sound.samples);
 	}
+}
+
+/** What a binary frame of the room carries of the agent's speech: which sentence's, and its samples. */
+export function soundOf(data: ArrayBuffer): { readonly id: string; readonly samples: Uint8Array } | undefined {
+	const frame = new Uint8Array(data);
+	const [kind, length] = frame;
+	if (kind !== AGENT_AUDIO || length === undefined) return undefined;
+	const id = String.fromCharCode(...frame.subarray(2, 2 + length));
+	return { id, samples: frame.subarray(2 + length + (length & 1)) };
 }
 
 /** Says why he said nothing, where that is a fault; that he can't speak here is none. */
