@@ -226,6 +226,11 @@ impl Worn {
     }
 }
 
+/// How far a blink or sleep has closed an eye.
+fn shut(eye: &Eye, f: &Figure) -> f32 {
+    if eye.awake { 0.0 } else { f.blink }
+}
+
 /// Puts on a look he can live with: refused when it is wrong, too dear to draw, or reaches out of the canvas in one of its poses.
 pub fn afford(value: &Value) -> Result<Worn, String> {
     let mut worn = Worn::new(value)?;
@@ -482,7 +487,7 @@ impl Places<'_> {
             return self.dot(eye, clay, ink);
         }
         let (size, lid) = (eye.size, self.look.colour(&eye.lid));
-        let upper = eye.upper.max(f.blink);
+        let upper = eye.upper.max(shut(eye, f));
         let seed = eye.at[0];
         let closed = upper > 0.93;
         let white = if closed { lid } else { self.look.colour(&eye.white) };
@@ -531,7 +536,7 @@ impl Places<'_> {
         let [w, h, thick] = eye.size;
         let (x, y) = (eye.at[0] + self.gaze[0] * w * eye.reach, eye.at[1] + self.gaze[1] * h * eye.reach);
         let glad = eye.lower > 0.5;
-        if glad || f.blink > 0.5 || eye.upper > 0.5 {
+        if glad || shut(eye, f) > 0.5 || eye.upper > 0.5 {
             let k = if glad { -1.0 } else { 1.0 };
             let z = eye.at[2] + 2.0;
             let line = [[x - w * 1.14, y - k * 4.0, z], [x, y + k * h * 1.25, z], [x + w * 1.14, y - k * 4.0, z]];
@@ -541,5 +546,35 @@ impl Places<'_> {
         clay.ball(at, eye.size, &turn, ink, Ball { seed: x, lump: Some(0.03), gloss: 1.4, fine: (12, 6), shades: 0.0 });
         let spot = add(at, turned(&turn, [-w * 0.33, h * 0.38, thick * 0.85]));
         clay.ball(spot, [w * 0.31, w * 0.31, 4.0], &turn, self.look.colour("white"), Ball { lump: Some(0.0), gloss: 0.3, fine: (6, 4), ..Ball::default() });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::look::finish;
+    use serde_json::Map;
+
+    #[test]
+    fn he_can_wear_every_ready_look_also_with_a_mood_and_an_act_at_once() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../looks");
+        let read = |file: std::fs::DirEntry| {
+            let text = std::fs::read_to_string(file.path()).unwrap();
+            (file.path().file_stem().unwrap().to_str().unwrap().to_string(), serde_json::from_str(&text).unwrap())
+        };
+        let looks: Map<String, Value> = std::fs::read_dir(folder).unwrap().map(|file| read(file.unwrap())).collect();
+        let (faces, acts): (Vec<_>, Vec<_>) = poses().into_iter().partition(|(_, figure)| figure.face != Face::Calm);
+        let mut clay = Clay::default();
+        for name in looks.keys().filter(|name| *name != "base") {
+            let mut worn = afford(&finish(&looks[name], &looks).unwrap()).unwrap_or_else(|why| panic!("{name}: {why}"));
+            for ((mood, face), (act, figure)) in faces.iter().flat_map(|face| acts.iter().map(move |act| (face, act))) {
+                let figure = Figure { face: face.face, t: 0.3, ..*figure };
+                worn.pose_now(&figure);
+                worn.form(&figure, &mut clay, None);
+                let inside = clay.corners.iter().all(|c| c.at.iter().take(2).all(|v| (0.0..=CANVAS).contains(v)));
+                // For the moment both last, a little more is no matter.
+                assert!(inside && clay.order.len() / 3 <= TRIANGLES * 6 / 5, "{name}, {mood} and {act}: {} triangles, inside: {inside}", clay.order.len() / 3);
+            }
+        }
     }
 }

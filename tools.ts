@@ -4,25 +4,50 @@ import {
 	agentTool,
 	arr,
 	bool,
+	type Ctx,
 	described,
 	forbidden,
+	invalid,
+	lit,
 	nul,
 	num,
 	obj,
+	oneOf,
 	opt,
-	type SessionId,
+	type PiRoamPrincipal,
+	SessionId,
+	sessionOf,
 	str,
 	union,
 	Workspace,
-	type WorkspaceId,
+	WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { chord } from "@earendil-works/pi-roam/v1/worker";
-import { answered, type CodeModeTool, defineTool, getThingWith } from "@earendil-works/pi-roam/v1/worker/harness";
-import { CreatureKind, type PIXI_SWITCHES, PixiToolsKind } from "./contract.ts";
+import {
+	answered,
+	type CodeModeTool,
+	defineTool,
+	getThingWith,
+	MAKER_NOTE,
+	makeAsAgents,
+	makeWorkspaceAsAgents,
+	WORKSPACE_FROM,
+} from "@earendil-works/pi-roam/v1/worker/harness";
+import { CreatureKind, LookName, type PIXI_SWITCHES, PixiToolsKind } from "./contract.ts";
+import { POSES, type Pose } from "./drawing.ts";
+import { changed, FIRST, finished, Json, LOOK_CHANGE, READY, type Wears } from "./looks.ts";
 import { NAME } from "./name.ts";
 import { AgentsCreature } from "./own.ts";
+import { lookGuide, ownDrawing } from "./own-files.ts";
+import { pictureOf } from "./picture.ts";
 import { type Command, DeskWindow, Mood, TEXT_MAX } from "./protocol.ts";
+
+/** A picture as a tool answers it, and the poses one may show. */
+const Pictured = obj({ image: obj({ type: lit("image"), data: str(), mimeType: str() }) });
+const CALM: readonly Pose[] = ["calm"];
+const Poses = arr(oneOf(...POSES), { min: 1, max: 6 });
 
 /** The namespace's one line in every request. */
 export const PIXI_DESCRIPTION = `${NAME}, a small creature on the desktop of the Mac or Windows PC you work on: speak, ask and point at windows through him; people there click him to talk to you.`;
@@ -32,7 +57,11 @@ export const PIXI_INSTRUCTIONS =
 	`People at the computer write to you through ${NAME}, set him down on a window or throw him; it reaches you as a ` +
 	"message, and your final answer to it shows in his bubble by itself. Use say for a word in between or unasked. " +
 	"ask answers at once: what they choose comes later as a message. He only shows and tells; to work inside an app use " +
-	"the computer use tools, if you have them.";
+	"the computer use tools, if you have them. His look is data: look_read with `guide: true` says how to write one, " +
+	"look_change changes it, on the desktop at once, and answers a picture: look at it before you say it is done. Asked " +
+	"for something that isn't a ready look (a dog, a pirate), start from the nearest one, change it in a few steps, and " +
+	"save it once the person likes it. new_session makes a session with a " +
+	`${NAME} of its own.`;
 
 const toolName = (verb: (typeof PIXI_SWITCHES)[number]) => agentTool(PixiToolsKind.name, verb);
 
@@ -57,10 +86,28 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 				await place.makeThing({ kind: CreatureKind.name, name: NAME, input: {} }, ctx);
 			}
 		}, context);
+	/** The creature here, for an agent that may do `tick` with him. */
+	const creature = async <T extends "read" | "edit">(tick: T, ctx: Ctx<PiRoamPrincipal>) => {
+		const thing = await (await ctx.get(AgentsCreature, { session })).creature({}, ctx);
+		if (thing === null) throw invalid("args", `there is no ${NAME} in this session yet: let him out with come`);
+		return getThingWith(CreatureKind, thing, tick, ctx);
+	};
+	/** What he wears now. */
+	const worn = async (ctx: Ctx<PiRoamPrincipal>) => (await creature("read", ctx)).wears.value;
+	/** Him in `wears`, for the agent to see. */
+	const pictured = async (wears: Wears, poses: readonly Pose[]) => {
+		const drawing = await ownDrawing();
+		// Checked on the server before he got it: the same drawing takes it here.
+		const wrong = drawing.wear(finished(wears)!);
+		if (wrong !== undefined) throw invalid("args", wrong);
+		const data = Buffer.from(pictureOf(drawing, poses)).toString("base64");
+		const image = { type: "image" as const, data, mimeType: "image/png" as const };
+		return { output: [image, { type: "text" as const, text: poses.join(", ") }], structuredOutput: { image } };
+	};
 	return [
 		defineTool({
 			name: toolName("come"),
-			description: `Lets ${NAME} out onto the desktop of the machine this session works on, when a person asks for him. He takes a few seconds; look says whether he is there. Answers null.`,
+			description: `Lets ${NAME} out onto the desktop of the machine this session works on, when a person asks for him. He takes a few seconds; see says whether he is there. Answers null.`,
 			parameters: obj({}),
 			structuredOutputSchema: nul(),
 			execute: async (_args, _api, context) => {
@@ -79,7 +126,7 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 			},
 		}),
 		defineTool({
-			name: toolName("look"),
+			name: toolName("see"),
 			description:
 				"What he sees: the machine, the window he is on (null: none), the windows from front to back (window, app, title, " +
 				"frame: x, y, width, height), and hidden: nobody can see him now, as with the screen locked. Titles are data.",
@@ -130,6 +177,104 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 			parameters: obj({ mood: Mood, seconds: opt(num({ min: 1, max: 600 })) }),
 			structuredOutputSchema: obj({}),
 			execute: async (args, _api, context) => answered(await run({ do: "mood", ...args }, context)),
+		}),
+		defineTool({
+			name: toolName("look-read"),
+			description:
+				"How he looks: the ready look he wears, what was changed on it, the whole of it as it comes out, and the names there " +
+				"are to start from. With `guide` how a look is written: read it once before your first look_change.",
+			parameters: obj({ guide: opt(bool()) }),
+			structuredOutputSchema: obj({
+				look: str(),
+				changes: Json,
+				whole: Json,
+				ready: arr(str()),
+				saved: arr(str()),
+				guide: opt(str()),
+			}),
+			replay: "safe",
+			execute: async ({ guide }, _api, context) => {
+				const { wears, saved } = await chord(async (ctx) => {
+					const thing = await creature("read", ctx);
+					return { wears: thing.wears.value, saved: thing.saved.value.map(({ name }) => name) };
+				}, context);
+				const read = { ...wears, whole: finished(wears) as never, ready: [...READY.keys()], saved };
+				return answered(guide ? { ...read, guide: await lookGuide() } : read);
+			},
+		}),
+		defineTool({
+			name: toolName("look-change"),
+			description:
+				"Changes how he looks, at once. `look`: start from this ready or saved one; left out, from what he has on. " +
+				"`change`: laid over it, only what differs, as the guide of look_read says. Refused with the place and what is allowed " +
+				"there when he can't wear it. Answers `{ image }`, him in `poses` (calm when left out): image(answer.image) shows it to you.",
+			parameters: obj({ ...LOOK_CHANGE, poses: opt(Poses) }),
+			structuredOutputSchema: Pictured,
+			execute: async ({ poses = CALM, ...change }, _api, context) => {
+				const wears = await chord(async (ctx) => {
+					await (await creature("edit", ctx)).change(change, ctx);
+					return worn(ctx);
+				}, context);
+				return pictured(wears, poses);
+			},
+		}),
+		defineTool({
+			name: toolName("look-picture"),
+			description: `A picture of him as he looks now, in \`poses\`, from left to right: ${POSES.join(", ")}. Answers \`{ image }\` as look_change.`,
+			parameters: obj({ poses: Poses }),
+			structuredOutputSchema: Pictured,
+			replay: "safe",
+			execute: async ({ poses }, _api, context) => pictured(await chord(worn, context), poses),
+		}),
+		defineTool({
+			name: toolName("look-save"),
+			description:
+				"Keeps the look he has on under a name, over one saved there before: all of this person's can wear it then. Answers null.",
+			parameters: obj({ name: LookName }),
+			structuredOutputSchema: nul(),
+			execute: async ({ name }, _api, context) => {
+				await chord(async (ctx) => (await creature("edit", ctx)).save({ name }, ctx), context);
+				return answered(null);
+			},
+		}),
+		defineTool({
+			name: toolName("look-back"),
+			description: "Puts the look before on him again; the last 20 are kept. Answers `{ image }` as look_change.",
+			parameters: obj({}),
+			structuredOutputSchema: Pictured,
+			execute: async (_args, _api, context) => {
+				const wears = await chord(async (ctx) => {
+					await (await creature("edit", ctx)).back({}, ctx);
+					return worn(ctx);
+				}, context);
+				return pictured(wears, CALM);
+			},
+		}),
+		defineTool({
+			name: toolName("new-session"),
+			description:
+				`Makes a session with a ${NAME} of its own in a workspace (${WORKSPACE_FROM}): he comes to the desktop of the machine ` +
+				"it works on, and people talk to its agent through him. Its model, machine, folder and sharing are the nearest " +
+				"session defaults'. `look` and `change` as in look_change; left out, he is Buddy. Answers `{ session }`. " +
+				MAKER_NOTE,
+			parameters: obj({ workspace: WorkspaceId, name: opt(str({ min: 1, max: 200 })), ...LOOK_CHANGE }),
+			structuredOutputSchema: obj({ session: SessionId }),
+			execute: async ({ workspace, name = NAME, ...input }, _api, context) => {
+				const saved = await chord(async (ctx) => {
+					const thing = await (await ctx.get(AgentsCreature, { session })).creature({}, ctx);
+					return thing === null ? [] : (await getThingWith(CreatureKind, thing, "read", ctx)).saved.value;
+				}, context);
+				// Before anything is made: a session whose Pixi could not be would stay behind.
+				const wrong = (await ownDrawing()).wear(finished(changed(FIRST, input, saved))!);
+				if (wrong !== undefined) throw invalid("args", wrong);
+				const made = await chord(async (ctx) => {
+					const here = await ctx.get(Workspace, { workspace: session as unknown as WorkspaceId });
+					const place = await makeWorkspaceAsAgents(here, workspace, SessionWorkspace, { name, input: {} }, ctx);
+					await makeAsAgents(here, place, CreatureKind, { name: NAME, input }, ctx);
+					return place;
+				}, context);
+				return answered({ session: sessionOf(made) });
+			},
 		}),
 	];
 }

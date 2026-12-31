@@ -28,6 +28,7 @@
 	},
 	"scripts": {
 		"format": "biome check --write .",
+		"drawing": "cd body/wasm && cargo build --release --locked --target wasm32-unknown-unknown && cp target/wasm32-unknown-unknown/release/pixi_drawing.wasm ../../drawing.wasm",
 		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
 		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"test/*.test.ts\""
 	}

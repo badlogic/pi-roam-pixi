@@ -2,6 +2,7 @@
 
 import { method, nul, obj, Server, SessionId, str, union } from "@earendil-works/pi-roam/v1";
 import { CreatureId, Whereabouts } from "./contract.ts";
+import { Wears } from "./looks.ts";
 import { pixiPlugin } from "./plugin.ts";
 import { Command } from "./protocol.ts";
 
@@ -26,6 +27,10 @@ export const CreatureState = pixiPlugin.local("keeping", {
 	version: 1,
 	params: { creature: CreatureId },
 	members: {
+		/** What a new one begins with. */
+		start: method(obj({ owner: str(), wears: Wears }), nul()),
+		/** Whose he is. */
+		owner: method(obj({}), str()),
 		setWhere: method(obj({ where: Whereabouts }), nul()),
 	},
 });

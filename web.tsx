@@ -40,11 +40,17 @@ export default defineFacet((_host, self) => {
 		labels: {
 			come: { label: messages.message("toolCome") },
 			leave: { label: messages.message("toolLeave") },
-			look: { label: messages.message("toolLook") },
+			see: { label: messages.message("toolSee") },
 			say: { label: messages.message("toolSay") },
 			ask: { label: messages.message("toolAsk") },
 			go: { label: messages.message("toolGo") },
 			mood: { label: messages.message("toolMood") },
+			"look-read": { label: messages.message("toolLookRead") },
+			"look-change": { label: messages.message("toolLookChange") },
+			"look-picture": { label: messages.message("toolLookPicture") },
+			"look-save": { label: messages.message("toolLookSave") },
+			"look-back": { label: messages.message("toolLookBack") },
+			"new-session": { label: messages.message("toolMake") },
 		},
 	});
 	self.contribute(Translations, messages.translations);
@@ -83,7 +89,7 @@ function Creature({ held }: ThingViewProps<typeof CreatureKind, ["out", "where",
 							aria-pressed={look === wears.look}
 							data-pixi-look={look}
 							hierarchy={look === wears.look ? "primary" : "secondary"}
-							onClick={() => action.run((ctx) => edit.wear({ look, changes: {} }, ctx))}
+							onClick={() => action.run((ctx) => edit.change({ look }, ctx))}
 						>
 							{String(name)}
 						</Button>

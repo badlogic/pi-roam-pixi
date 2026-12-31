@@ -14,6 +14,7 @@ import {
 	type SessionId,
 	ThingsList,
 	until,
+	Workspace,
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -51,7 +52,10 @@ async function prepared() {
 	// The repository can't be a test server's plugin: Pi Roam's own plugins lie in its `node_modules`.
 	const plugin = join(folder, "plugin");
 	for (const name of await readdir(ROOT))
-		if (name === "looks" || (/\.(ts|tsx|json)$/.test(name) && name !== "package-lock.json"))
+		if (
+			["looks", "docs", "drawing.wasm"].includes(name) ||
+			(/\.(ts|tsx|json)$/.test(name) && name !== "package-lock.json")
+		)
 			await cp(join(ROOT, name), join(plugin, name), { recursive: true });
 	process.env.PIXI_REAL_BODY = join(ROOT, "body/target/release/desktop-creature");
 	process.env.PIXI_BODY_LINUX = join(ROOT, "test/body.mjs");
@@ -129,6 +133,14 @@ export class World {
 		}, context);
 	}
 
+	/** Lets the agents of `session` make things and sessions in Pi. */
+	letMake(session: SessionId): Promise<void> {
+		return this.as(async (ctx) => {
+			const share = withTicks(await ctx.get(Workspace, { workspace: this.pi }), "share")!;
+			await share.setRole({ party: { kind: "agent", session }, role: "admin" }, ctx);
+		});
+	}
+
 	/** The creature of `session` once `test` holds of where he is. */
 	where(session: SessionId, test: (where: Whereabouts) => boolean, what: string): Promise<Whereabouts> {
 		return this.as(async (ctx) => {
@@ -200,6 +212,15 @@ async function feedOf(session: SessionId, ctx: Ctx<PiRoamPrincipal>) {
 export function isPixis(entry: EntryRecord): boolean {
 	const author = inputAuthor(entry);
 	return author?.kind === "plugin" && author.plugin === "badlogic.pixi";
+}
+
+/** What the last script in `entries` answered: its JSON, or the text it failed with. */
+export function answerOf(entries: readonly EntryRecord[]): unknown {
+	const [result] = (entries.findLast(({ kind }) => kind === "pi.tool-result")?.model ?? []) as readonly {
+		readonly content: readonly { readonly type: string; readonly text?: string }[];
+	}[];
+	const text = result?.content.findLast(({ type }) => type === "text")?.text ?? "";
+	return text.startsWith("{") ? JSON.parse(text) : text;
 }
 
 /** What he shows: his place, his look, his bubble. */

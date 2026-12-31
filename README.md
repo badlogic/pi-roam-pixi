@@ -4,8 +4,8 @@ Pixi is a small clay creature on the desktop of the Mac or Windows PC a session 
 session's agent answers in his speech bubble. Set him down on a window and the agent has a look at it. The agent speaks,
 asks and goes to windows through him.
 
-An experiment, not released: there is no program to download yet. He comes in five looks: Buddy, Peep, Mochi, Monday and
-Noodle.
+An experiment, not released: there is no program to download yet. He comes in eleven looks, from Buddy to Drama, and
+the agent makes any other: ask for a dog or a pirate.
 
 ## Use
 
@@ -37,7 +37,9 @@ does he.
 | --- | --- |
 | `keeper.ts` | keeps every creature that is out on its session's machine; what happens to him becomes a message, the answer goes into his bubble |
 | `body-process.ts`, `systems.ts`, `body-file.ts` | the program: started, put on the machine, checked |
-| `tools.ts` | the agents' tools: `come`, `leave`, `look`, `say`, `ask`, `go`, `mood` |
+| `tools.ts`, `picture.ts` | the agents' tools: him on the desktop, how he looks, and a session with one of his own |
+| `drawing.wasm`, `drawing.ts` | the program's own drawing for Pi's server and pages, built from `body/wasm` with `npm run drawing` |
+| `saved.ts` | the looks a person saved |
 | `looks/`, `looks.ts` | the ready looks, one JSON file each, and how a changed one is put together ([docs/looks.md](docs/looks.md)) |
 | `body/src/life.rs` | how he moves |
 | `body/src/look.rs`, `form.rs` | a look read and checked, and made of clay at one moment |

@@ -3,6 +3,7 @@
 
 import {
 	allow,
+	arr,
 	bool,
 	type Ctx,
 	callerKeyOf,
@@ -14,6 +15,7 @@ import {
 	obj,
 	type PiRoamPrincipal,
 	type SessionId,
+	str,
 	ThingsList,
 	until,
 	type WorkspaceId,
@@ -29,60 +31,113 @@ import {
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { CreatureKind, Creatures, PIXI_SWITCHES, PixiToolsKind, Whereabouts } from "./contract.ts";
+import type { Drawing } from "./drawing.ts";
 import { serveKeeper } from "./keeper.ts";
-import { FIRST, READY, Wears } from "./looks.ts";
+import { changed, FIRST, finished, Wears } from "./looks.ts";
 import { messages } from "./messages.ts";
 import { NAME } from "./name.ts";
 import { AgentsCreature, CreatureState } from "./own.ts";
+import { ownDrawing } from "./own-files.ts";
 import { pixiPlugin } from "./plugin.ts";
+import { SAVED_MAX, SavedLooks, serveSaved } from "./saved.ts";
 
 /** The tools' switches, a value per thing. */
 const Switches = pixiPlugin.thingValue(PixiToolsKind, "switches", switchesValue(PIXI_SWITCHES));
 
-/** Whether a creature is out, where he is and how he looks; made, he comes out at once. */
+/**
+ * Whether a creature is out, where he is, how he looks, how he looked before (the last one last) and whose he is
+ * (the person who made him; made by nobody's hand, he himself). Made, he comes out at once.
+ */
 const State = pixiPlugin.thingValue(CreatureKind, "state", {
 	version: 1,
-	schema: obj({ out: bool(), where: Whereabouts, wears: Wears }),
-	empty: { out: true, where: { kind: "coming", machine: "", why: "" }, wears: FIRST },
+	schema: obj({ out: bool(), where: Whereabouts, wears: Wears, before: arr(Wears), owner: str() }),
+	empty: { out: true, where: { kind: "coming", machine: "", why: "" }, wears: FIRST, before: [], owner: "" },
 });
+
+/** How many looks from before are kept. */
+const BEFORE_MAX = 20;
+
+/** How long what is changed on a look may be, as JSON. */
+const CHANGES_MAX = 32 * 1024;
 
 export default defineFacet((host) => {
 	serveToolSwitches(host, PixiToolsKind, PIXI_SWITCHES, Switches);
 	serveSelections(host, [Creatures]);
+	serveSaved(host);
 	const keeper = serveKeeper(host);
 
 	thingServer(host, CreatureKind, {
 		values: [State],
 		implement: ({ thing, self }) => {
 			const state = State.at(self, thing);
+			const store = self.get(SavedLooks, {});
+			const ownerOf = (now: { readonly owner: string }) => now.owner || thing;
+			const saved = () =>
+				self.liveQuery(
+					store.looks.of,
+					self.derive([state.value], ([now]) => ({ owner: ownerOf(now) })),
+					{ first: SAVED_MAX },
+				);
+			const owner = () => ownerOf(state.value.value);
+			const savedNow = async (ctx: Ctx<PiRoamPrincipal>) => store.all({ owner: owner() }, ctx);
 			return {
 				out: () => self.derive([state.value], ([now]) => now.out),
 				where: () => self.derive([state.value], ([now]) => now.where),
 				wears: () => self.derive([state.value], ([now]) => now.wears),
+				saved: () => self.derive([saved()], ([{ rows }]) => rows),
+				before: () => self.derive([state.value], ([now]) => now.before.length),
 				setOut: ({ out }, ctx) => state.update((now) => ({ ...now, out }), ctx),
-				wear: async (wears, ctx) => {
-					if (!READY.has(wears.look))
-						throw invalid("args", `there is no look "${wears.look}"; there are ${[...READY.keys()].join(", ")}`);
-					const size = JSON.stringify(wears.changes).length;
-					if (size > CHANGES_MAX)
+				change: async (change, ctx) => {
+					const known = await savedNow(ctx);
+					const drawing = await ownDrawing();
+					return state.update((now) => {
+						const wears = checked(drawing, () => changed(now.wears, change, known));
+						return { ...now, wears, before: [...now.before, now.wears].slice(-BEFORE_MAX) };
+					}, ctx);
+				},
+				back: (_args, ctx) =>
+					state.update((now) => {
+						const wears = now.before.at(-1);
+						if (wears === undefined) throw invalid("args", "this is his first look: there is none before it");
+						return { ...now, wears, before: now.before.slice(0, -1) };
+					}, ctx),
+				save: async ({ name }, ctx) => {
+					const known = await savedNow(ctx);
+					if (known.length >= SAVED_MAX && !known.some((look) => look.name === name))
 						throw invalid(
 							"args",
-							`the changes are ${size} characters, at most ${CHANGES_MAX}: leave something out`,
+							`${SAVED_MAX} looks are saved, which is all there is room for: forget one first`,
 						);
-					return state.update((now) => ({ ...now, wears }), ctx);
+					const { look, changes } = state.value.value.wears;
+					return store.save({ owner: owner(), name, wears: { look, changes: { ...changes, name } } }, ctx);
 				},
+				forget: ({ name }, ctx) => store.forget({ owner: owner(), name }, ctx),
 			};
 		},
-		making: async ({ workspace }, ctx) => {
+		making: async ({ thing, workspace, input, by }, ctx) => {
 			const { kind } = await ctx.get(WorkspaceKindOf, { workspace });
 			if ((await until(kind, (now) => now !== undefined, ctx)) !== SessionWorkspace.name)
 				throw invalid("args", `${NAME} belongs in a session`, { message: messages.message("notASession") });
+			// An agent's own Pixi belongs to whom the one in its session does.
+			const maker = by.kind === "agent" ? await creatureOf(by.session, ctx) : undefined;
+			const owner =
+				by.kind === "person"
+					? by.person
+					: maker === undefined
+						? thing
+						: await (await ctx.get(CreatureState, { creature: maker })).owner({}, ctx);
+			const rows = await (await ctx.get(SavedLooks, {})).all({ owner }, ctx);
+			const drawing = await ownDrawing();
+			const wears = checked(drawing, () => changed(FIRST, input, rows));
+			await (await ctx.get(CreatureState, { creature: thing })).start({ owner, wears }, ctx);
 		},
 	});
 
 	host.serve(CreatureState, ({ creature }, self) => {
 		const state = State.at(self, creature);
 		return {
+			start: (first, ctx) => state.update((now) => ({ ...now, ...first }), ctx),
+			owner: async () => state.value.value.owner || creature,
 			setWhere: ({ where }, ctx) => state.update((now) => ({ ...now, where }), ctx),
 		};
 	});
@@ -118,8 +173,21 @@ export default defineFacet((host) => {
 	);
 });
 
-/** How long what is changed on a look may be, as JSON. */
-const CHANGES_MAX = 32 * 1024;
+/** The look `make` answers, once `drawing` could put it on; else refused with what is wrong with it. */
+function checked(drawing: Drawing, make: () => Wears): Wears {
+	let wears: Wears;
+	try {
+		wears = make();
+	} catch (error) {
+		throw invalid("args", error instanceof Error ? error.message : String(error));
+	}
+	const size = JSON.stringify(wears.changes).length;
+	if (size > CHANGES_MAX)
+		throw invalid("args", `the changes are ${size} characters, at most ${CHANGES_MAX}: leave something out`);
+	const wrong = drawing.wear(finished(wears)!);
+	if (wrong !== undefined) throw invalid("args", wrong);
+	return wears;
+}
 
 const NOT_AGENTS = deny("pixi: a session's own agents only");
 const NO_TOOLS = deny(`pixi: ${NAME}'s tools are not given here`, messages.message("toolsHidden"));

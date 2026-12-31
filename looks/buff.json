@@ -1,0 +1,1011 @@
+{
+	"name": "Buff",
+	"about": "Two enormous arms and a very small face. Flexes. Lifts his own yellow block.",
+	"speaks": "Hearty, simple, encouraging. Talks about work as if it were training.",
+	"clay": {
+		"round": 33,
+		"depth": 185,
+		"lump": 9,
+		"uneven": 0.07,
+		"seed": 10,
+		"dents": [[0, -60, 440, 92, 60, 9], [1, -150, 210, 92, 46, 11], [2, 215, 140, 92, 46, 10], [0, 120, 440, 92, 50, 8]]
+	},
+	"blocks": {
+		"yellow": {
+			"around": [490, 560]
+		}
+	},
+	"eyes": {
+		"left": {
+			"kind": "dot",
+			"at": [184, 58, 94],
+			"size": [13, 15, 9],
+			"reach": 0.9
+		},
+		"right": {
+			"kind": "dot",
+			"at": [236, 58, 94],
+			"size": [13, 15, 9],
+			"reach": 0.9
+		}
+	},
+	"brows": {
+		"brow": {
+			"at": [210, 30, 98],
+			"wide": 120,
+			"bent": 2,
+			"thick": [13, 16]
+		}
+	},
+	"hands": {
+		"left": {
+			"colour": "blue",
+			"size": 1.42,
+			"thick": [38, 31],
+			"at": [-40.3, 392.47, 60],
+			"shoulder": [-128, 318, 20],
+			"turn": 130.33,
+			"fingers": "fist",
+			"bend": 0,
+			"elbow": [-8, 0, 10],
+			"on": "body",
+			"moves": []
+		},
+		"right": {
+			"colour": "red",
+			"size": 1.42,
+			"thick": [38, 31],
+			"at": [521.86, 234.1, 46],
+			"shoulder": [606, 196, 20],
+			"turn": -114.36,
+			"fingers": "fist",
+			"bend": 0,
+			"elbow": [8, 0, 10],
+			"on": "body",
+			"moves": []
+		}
+	},
+	"solids": {
+		"shoulder": {
+			"on": "body",
+			"at": [-14, 176, 0],
+			"size": [62, 60, 58],
+			"colour": "blue"
+		},
+		"shoulder2": {
+			"on": "body",
+			"at": [432, 176, 0],
+			"size": [62, 60, 58],
+			"colour": "red"
+		},
+		"chin": {
+			"on": "red",
+			"at": [213, 126, 87],
+			"size": [17, 9, 8],
+			"colour": "red",
+			"drift": [12, 7]
+		},
+		"arm": {
+			"kind": "roll",
+			"on": "body",
+			"at": [-14, 176, 0],
+			"by": [-71, 237, 24],
+			"to": [-128, 318, 20],
+			"thick": [46, 52, 36],
+			"colour": "blue",
+			"onto": "body"
+		},
+		"biceps": {
+			"on": "body",
+			"at": [-88.88, 237.32, 24.4],
+			"size": [46, 42, 44],
+			"colour": "blue",
+			"moves": []
+		},
+		"arm2": {
+			"kind": "roll",
+			"on": "body",
+			"at": [432, 176, 0],
+			"by": [519, 176, 24],
+			"to": [606, 196, 20],
+			"thick": [46, 52, 36],
+			"colour": "red",
+			"onto": "body"
+		},
+		"biceps2": {
+			"on": "body",
+			"at": [524.76, 166.53, 24.4],
+			"size": [46, 42, 44],
+			"colour": "red",
+			"moves": []
+		},
+		"mouth": {
+			"kind": "roll",
+			"on": "red",
+			"at": [184, 98.4, 94],
+			"by": [214, 108, 94],
+			"to": [242, 90.4, 94],
+			"thick": [6.5, 6.5, 6.5],
+			"colour": "ink",
+			"drift": [12, 7]
+		}
+	},
+	"when": {
+		"happy": {
+			"hold": {
+				"hop": [0, 1]
+			},
+			"blocks": {
+				"yellow": {
+					"moves": [
+						{
+							"shift": [0, 120],
+							"every": 1.7,
+							"one_way": true
+						}
+					]
+				}
+			},
+			"eyes": {
+				"*": {
+					"lower": 0
+				}
+			},
+			"brows": {
+				"brow": {
+					"lift": 8,
+					"lean": 0,
+					"bent": 2
+				}
+			},
+			"hands": {
+				"left": {
+					"at": [-101.5, 3.36, 60],
+					"shoulder": [-136, 150, 20],
+					"turn": 13.24,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [-8, 0, 10],
+					"on": "body",
+					"moves": []
+				},
+				"right": {
+					"at": [521.3, 252.26, 46],
+					"shoulder": [628, 226, 20],
+					"turn": -103.83,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [8, 0, 10],
+					"on": "yellow",
+					"moves": []
+				}
+			},
+			"solids": {
+				"arm": {
+					"by": [-75, 153, 24],
+					"to": [-136, 150, 20]
+				},
+				"biceps": {
+					"at": [-72.77, 140.57, 24.4],
+					"size": [51.52, 47.04, 49.28],
+					"moves": [
+						{
+							"shift": [0, 14],
+							"every": 0.8,
+							"one_way": true
+						}
+					]
+				},
+				"arm2": {
+					"by": [530, 191, 24],
+					"to": [628, 226, 20],
+					"onto": "yellow"
+				},
+				"biceps2": {
+					"at": [539.26, 181.07, 24.4],
+					"size": [49.68, 45.36, 47.52],
+					"moves": [
+						{
+							"shift": [0, 14],
+							"every": 0.8,
+							"one_way": true
+						}
+					]
+				},
+				"mouth": {
+					"at": [184, 97.2, 94],
+					"by": [214, 114, 94],
+					"to": [242, 86.2, 94]
+				}
+			}
+		},
+		"love": {
+			"hold": {
+				"hop": [26, 1.1]
+			},
+			"eyes": {
+				"*": {
+					"lower": 1
+				}
+			},
+			"brows": {
+				"brow": {
+					"lift": 8,
+					"lean": 0,
+					"bent": 2
+				}
+			},
+			"hands": {
+				"left": {
+					"at": [-101.5, 3.36, 60],
+					"shoulder": [-136, 150, 20],
+					"turn": 13.24,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [-8, 0, 10],
+					"on": "body",
+					"moves": []
+				},
+				"right": {
+					"at": [533.42, -0.62, 60],
+					"shoulder": [566, 140, 20],
+					"turn": -13.05,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [8, 0, 10],
+					"on": "body",
+					"moves": []
+				}
+			},
+			"solids": {
+				"arm": {
+					"by": [-75, 153, 24],
+					"to": [-136, 150, 20]
+				},
+				"biceps": {
+					"at": [-72.85, 140.96, 24.4],
+					"size": [50.6, 46.2, 48.4],
+					"moves": [
+						{
+							"shift": [0, 14],
+							"every": 0.8,
+							"one_way": true
+						}
+					]
+				},
+				"arm2": {
+					"by": [499, 148, 24],
+					"to": [566, 140, 20]
+				},
+				"biceps2": {
+					"at": [495.97, 136.03, 24.4],
+					"size": [50.6, 46.2, 48.4],
+					"moves": [
+						{
+							"shift": [0, 14],
+							"every": 0.8,
+							"one_way": true
+						}
+					]
+				},
+				"mouth": {
+					"at": [184, 97.2, 94],
+					"by": [214, 114, 94],
+					"to": [242, 86.2, 94]
+				}
+			}
+		},
+		"sad": {
+			"brows": {
+				"brow": {
+					"lift": 2,
+					"lean": 0,
+					"bent": 8
+				}
+			},
+			"hands": {
+				"left": {
+					"at": [-78.59, 477.59, 60],
+					"shoulder": [-116, 380, 20],
+					"turn": 159.03,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [-8, 0, 10],
+					"on": "body",
+					"moves": []
+				},
+				"right": {
+					"at": [545.45, 476.63, 60],
+					"shoulder": [568, 380, 20],
+					"turn": -166.87,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [8, 0, 10],
+					"on": "body",
+					"moves": []
+				}
+			},
+			"solids": {
+				"arm": {
+					"by": [-65, 268, 24],
+					"to": [-116, 380, 20]
+				},
+				"biceps": {
+					"at": [-82.42, 274.39, 24.4],
+					"size": [39.56, 36.12, 37.84]
+				},
+				"arm2": {
+					"by": [500, 268, 24],
+					"to": [568, 380, 20]
+				},
+				"biceps2": {
+					"at": [517.03, 272.54, 24.4],
+					"size": [39.56, 36.12, 37.84]
+				},
+				"mouth": {
+					"at": [184, 101.8, 94],
+					"by": [214, 91, 94],
+					"to": [242, 102.3, 94]
+				}
+			}
+		},
+		"angry": {
+			"brows": {
+				"brow": {
+					"lift": -9,
+					"lean": 0,
+					"bent": -5
+				}
+			},
+			"hands": {
+				"left": {
+					"at": [-86.97, 313.03, 60],
+					"shoulder": [-150, 250, 20],
+					"turn": 135,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [-8, 0, 10],
+					"on": "body",
+					"moves": []
+				},
+				"right": {
+					"at": [517.16, 309.23, 96],
+					"shoulder": [588, 240, 20],
+					"turn": -134.34,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [8, 0, 10],
+					"on": "body",
+					"moves": []
+				}
+			},
+			"solids": {
+				"arm": {
+					"by": [-82, 203, 24],
+					"to": [-150, 250, 20]
+				},
+				"biceps": {
+					"at": [-95.71, 194.28, 24.4],
+					"size": [52.9, 48.3, 50.6]
+				},
+				"arm2": {
+					"by": [510, 198, 24],
+					"to": [588, 240, 20]
+				},
+				"biceps2": {
+					"at": [521.85, 188, 24.4],
+					"size": [52.9, 48.3, 50.6]
+				},
+				"mouth": {
+					"at": [184, 101.6, 94],
+					"by": [214, 92, 94],
+					"to": [242, 101.6, 94]
+				}
+			}
+		},
+		"surprised": {
+			"eyes": {
+				"*": {
+					"size": [16, 19, 9]
+				}
+			},
+			"brows": {
+				"brow": {
+					"lift": 14,
+					"lean": 0,
+					"bent": 8
+				}
+			},
+			"hands": {
+				"left": {
+					"at": [-122.98, 93.81, 60],
+					"shoulder": [-140, 230, 20],
+					"turn": 7.13,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [-8, 0, 10],
+					"on": "body",
+					"moves": []
+				},
+				"right": {
+					"at": [558.09, 93.91, 50],
+					"shoulder": [570, 230, 20],
+					"turn": -5,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [8, 0, 10],
+					"on": "body",
+					"moves": []
+				}
+			},
+			"solids": {
+				"arm": {
+					"by": [-77, 193, 24],
+					"to": [-140, 230, 20]
+				},
+				"biceps": {
+					"at": [-87.4, 185.7, 24.4]
+				},
+				"arm2": {
+					"by": [501, 193, 24],
+					"to": [570, 230, 20]
+				},
+				"biceps2": {
+					"at": [511.05, 185.46, 24.4]
+				},
+				"mouth": null,
+				"open": {
+					"on": "red",
+					"at": [212, 104, 92],
+					"size": [12, 11, 7],
+					"colour": "ink",
+					"drift": [12, 7]
+				}
+			}
+		},
+		"sleepy": {
+			"eyes": {
+				"*": {
+					"upper": 0.6
+				}
+			},
+			"brows": {
+				"brow": {
+					"lift": -5,
+					"lean": 0,
+					"bent": 2
+				}
+			},
+			"hands": {
+				"left": {
+					"at": [-40.3, 392.47, 60],
+					"shoulder": [-128, 318, 20],
+					"turn": 130.33,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [-8, 0, 10],
+					"on": "body",
+					"moves": []
+				},
+				"right": {
+					"at": [521.86, 234.1, 46],
+					"shoulder": [606, 196, 20],
+					"turn": -114.36,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [8, 0, 10],
+					"on": "body",
+					"moves": []
+				}
+			},
+			"solids": {
+				"mouth": {
+					"at": [184, 99.6, 94],
+					"by": [214, 102, 94],
+					"to": [242, 94.6, 94]
+				}
+			}
+		},
+		"think": {
+			"brows": {
+				"brow": {
+					"lift": 10,
+					"lean": 0,
+					"bent": 8
+				}
+			},
+			"hands": {
+				"left": {
+					"at": [-40.3, 392.47, 60],
+					"shoulder": [-128, 318, 20],
+					"turn": 130.33,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [-8, 0, 10],
+					"on": "body",
+					"moves": []
+				},
+				"right": {
+					"at": [406.12, -24.7, 90],
+					"shoulder": [560, 40, 20],
+					"turn": -67.2,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [8, 0, 10],
+					"on": "body",
+					"moves": []
+				}
+			},
+			"solids": {
+				"arm2": {
+					"by": [496, 98, 24],
+					"to": [560, 40, 20]
+				},
+				"biceps2": {
+					"at": [484.72, 92.26, 24.4],
+					"size": [43.7, 39.9, 41.8]
+				},
+				"mouth": {
+					"at": [184, 101.4, 94],
+					"by": [214, 93, 94],
+					"to": [242, 100.9, 94]
+				}
+			}
+		},
+		"sleep": {
+			"hold": {
+				"squash": 0.94
+			},
+			"brows": {
+				"brow": {
+					"lift": -7,
+					"lean": 0,
+					"bent": 2
+				}
+			},
+			"hands": {
+				"left": {
+					"at": [-101, 428.53, 60],
+					"shoulder": [-122, 330, 20],
+					"turn": 167.97,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [-8, 0, 10],
+					"on": "body",
+					"moves": []
+				},
+				"right": {
+					"at": [531.75, 258.52, 46],
+					"shoulder": [590, 250, 20],
+					"turn": -98.33,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [8, 0, 10],
+					"on": "body",
+					"moves": []
+				}
+			},
+			"solids": {
+				"arm": {
+					"by": [-68, 243, 24],
+					"to": [-122, 330, 20]
+				},
+				"biceps": {
+					"at": [-84.9, 245.74, 24.4],
+					"size": [41.4, 37.8, 39.6]
+				},
+				"arm2": {
+					"by": [511, 203, 24],
+					"to": [590, 250, 20]
+				},
+				"biceps2": {
+					"at": [521.79, 198.18, 24.4],
+					"size": [41.4, 37.8, 39.6]
+				},
+				"mouth": {
+					"at": [184, 99.2, 94],
+					"by": [214, 104, 94],
+					"to": [242, 93.2, 94]
+				}
+			}
+		},
+		"walk": {
+			"hands": {
+				"left": {
+					"at": [-99.69, 397.27, 60],
+					"shoulder": [-136, 290, 20],
+					"turn": 161.3,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [-8, 0, 10],
+					"on": "body",
+					"moves": []
+				},
+				"right": {
+					"at": [550.71, 396.47, 70],
+					"shoulder": [572, 290, 20],
+					"turn": -168.69,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [8, 0, 10],
+					"on": "body",
+					"moves": []
+				}
+			},
+			"solids": {
+				"arm": {
+					"by": [-75, 223, 24],
+					"to": [-136, 290, 20]
+				},
+				"biceps": {
+					"at": [-91.09, 220.67, 24.4],
+					"size": [46, 42, 44],
+					"moves": []
+				},
+				"arm2": {
+					"by": [502, 223, 24],
+					"to": [572, 290, 20],
+					"onto": "body"
+				},
+				"biceps2": {
+					"at": [517.43, 219.77, 24.4],
+					"size": [46, 42, 44],
+					"moves": []
+				}
+			}
+		},
+		"sit": {
+			"hands": {
+				"left": {
+					"at": [-40.3, 392.47, 60],
+					"shoulder": [-128, 318, 20],
+					"turn": 130.33,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [-8, 0, 10],
+					"on": "body",
+					"moves": []
+				},
+				"right": {
+					"at": [521.86, 234.1, 46],
+					"shoulder": [606, 196, 20],
+					"turn": -114.36,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [8, 0, 10],
+					"on": "body",
+					"moves": []
+				}
+			},
+			"solids": {
+				"arm": {
+					"by": [-71, 237, 24],
+					"to": [-128, 318, 20]
+				},
+				"biceps": {
+					"at": [-88.88, 237.32, 24.4],
+					"size": [46, 42, 44],
+					"moves": []
+				},
+				"arm2": {
+					"by": [519, 176, 24],
+					"to": [606, 196, 20],
+					"onto": "body"
+				},
+				"biceps2": {
+					"at": [524.76, 166.53, 24.4],
+					"size": [46, 42, 44],
+					"moves": []
+				}
+			}
+		},
+		"held": {
+			"hold": {
+				"roll": -9,
+				"squash": 1.02,
+				"grip": [500, -150, 20]
+			},
+			"brows": {
+				"brow": {
+					"lift": 9,
+					"lean": 0,
+					"bent": 6
+				}
+			},
+			"eyes": {
+				"*": {
+					"size": [14, 16, 9]
+				}
+			},
+			"hands": {
+				"left": {
+					"at": [-132.71, 406.23, 60],
+					"shoulder": [-118, 300, 20],
+					"turn": -172.12,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [-8, 0, 10],
+					"on": "body",
+					"moves": []
+				},
+				"right": {
+					"at": [507.25, -105.12, 20],
+					"shoulder": [552, 36, 20],
+					"turn": -17.59,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [8, 0, 10],
+					"on": "body",
+					"moves": []
+				}
+			},
+			"solids": {
+				"arm": {
+					"by": [-66, 228, 24],
+					"to": [-118, 300, 20]
+				},
+				"biceps": {
+					"at": [-82.64, 228.27, 24.4],
+					"size": [43.7, 39.9, 41.8],
+					"moves": []
+				},
+				"arm2": {
+					"by": [492, 96, 24],
+					"to": [552, 36, 20],
+					"onto": "body"
+				},
+				"biceps2": {
+					"at": [476.18, 87.58, 24.4],
+					"size": [55.2, 50.4, 52.8],
+					"moves": []
+				},
+				"mouth": {
+					"kind": "roll",
+					"on": "red",
+					"at": [184, 101.8, 94],
+					"by": [214, 91, 94],
+					"to": [242, 102.3, 94],
+					"thick": [6.5, 6.5, 6.5],
+					"colour": "ink",
+					"drift": [12, 7]
+				},
+				"open": null
+			}
+		},
+		"fall": {
+			"hands": {
+				"left": {
+					"at": [-150, -6, 60],
+					"shoulder": [-150, 150, 20],
+					"turn": 0,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [-8, 0, 10],
+					"on": "body",
+					"moves": []
+				},
+				"right": {
+					"at": [585.2, -6.01, 50],
+					"shoulder": [580, 150, 20],
+					"turn": 1.91,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [8, 0, 10],
+					"on": "body",
+					"moves": []
+				}
+			},
+			"solids": {
+				"arm": {
+					"by": [-82, 153, 24],
+					"to": [-150, 150, 20]
+				},
+				"biceps": {
+					"at": [-80.96, 142.84, 24.4],
+					"size": [46, 42, 44],
+					"moves": []
+				},
+				"arm2": {
+					"by": [506, 153, 24],
+					"to": [580, 150, 20],
+					"onto": "body"
+				},
+				"biceps2": {
+					"at": [505.5, 142.78, 24.4],
+					"size": [46, 42, 44],
+					"moves": []
+				}
+			}
+		},
+		"cling": {
+			"hands": {
+				"left": {
+					"at": [-61.38, -18.87, 80],
+					"shoulder": [-120, 90, 20],
+					"turn": 28.3,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [-8, 0, 10],
+					"on": "body",
+					"moves": []
+				},
+				"right": {
+					"at": [484.11, -19.28, 80],
+					"shoulder": [548, 90, 20],
+					"turn": -30.31,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [8, 0, 10],
+					"on": "body",
+					"moves": []
+				}
+			},
+			"solids": {
+				"arm": {
+					"by": [-67, 123, 24],
+					"to": [-120, 90, 20]
+				},
+				"biceps": {
+					"at": [-54.63, 113.42, 24.4],
+					"size": [52.9, 48.3, 50.6],
+					"moves": []
+				},
+				"arm2": {
+					"by": [490, 123, 24],
+					"to": [548, 90, 20],
+					"onto": "body"
+				},
+				"biceps2": {
+					"at": [478.62, 112.8, 24.4],
+					"size": [52.9, 48.3, 50.6],
+					"moves": []
+				}
+			}
+		},
+		"dizzy": {
+			"brows": {
+				"brow": {
+					"lift": 6,
+					"lean": 0,
+					"bent": 8
+				}
+			}
+		},
+		"wave": {
+			"brows": {
+				"brow": {
+					"lift": 6,
+					"lean": 0,
+					"bent": 2
+				}
+			},
+			"hands": {
+				"left": {
+					"at": [-40.3, 392.47, 60],
+					"shoulder": [-128, 318, 20],
+					"turn": 130.33,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [-8, 0, 10],
+					"on": "body",
+					"moves": []
+				},
+				"right": {
+					"at": [598.4, -16.05, 40],
+					"shoulder": [590, 110, 20],
+					"turn": 3.81,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [8, 0, 10],
+					"on": "body",
+					"moves": []
+				}
+			},
+			"solids": {
+				"arm": {
+					"by": [-71, 237, 24],
+					"to": [-128, 318, 20]
+				},
+				"biceps": {
+					"at": [-88.88, 237.32, 24.4],
+					"size": [46, 42, 44],
+					"moves": []
+				},
+				"arm2": {
+					"by": [511, 133, 24],
+					"to": [590, 110, 20],
+					"onto": "body"
+				},
+				"biceps2": {
+					"at": [506.45, 123.23, 24.4],
+					"size": [46, 42, 44],
+					"moves": []
+				},
+				"mouth": {
+					"kind": "roll",
+					"on": "red",
+					"at": [184, 97.6, 94],
+					"by": [214, 112, 94],
+					"to": [242, 87.6, 94],
+					"thick": [6.5, 6.5, 6.5],
+					"colour": "ink",
+					"drift": [12, 7]
+				}
+			}
+		},
+		"habit": {
+			"brows": {
+				"brow": {
+					"lift": 6,
+					"lean": 0,
+					"bent": 2
+				}
+			},
+			"hands": {
+				"left": {
+					"at": [-101.5, 3.36, 60],
+					"shoulder": [-136, 150, 20],
+					"turn": 13.24,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [-8, 0, 10],
+					"on": "body",
+					"moves": []
+				},
+				"right": {
+					"at": [521.86, 234.1, 46],
+					"shoulder": [606, 196, 20],
+					"turn": -114.36,
+					"fingers": "fist",
+					"bend": 0,
+					"elbow": [8, 0, 10],
+					"on": "body",
+					"moves": []
+				}
+			},
+			"solids": {
+				"arm": {
+					"by": [-75, 153, 24],
+					"to": [-136, 150, 20]
+				},
+				"biceps": {
+					"at": [-72.44, 139.01, 24.4],
+					"size": [55.2, 50.4, 52.8],
+					"moves": [
+						{
+							"shift": [0, 14],
+							"every": 0.8,
+							"one_way": true
+						}
+					]
+				},
+				"arm2": {
+					"by": [519, 176, 24],
+					"to": [606, 196, 20],
+					"onto": "body"
+				},
+				"biceps2": {
+					"at": [524.76, 166.53, 24.4],
+					"size": [46, 42, 44],
+					"moves": [
+						{
+							"shift": [0, 14],
+							"every": 0.8,
+							"one_way": true
+						}
+					]
+				},
+				"mouth": {
+					"kind": "roll",
+					"on": "red",
+					"at": [184, 97.4, 94],
+					"by": [214, 113, 94],
+					"to": [242, 86.9, 94],
+					"thick": [6.5, 6.5, 6.5],
+					"colour": "ink",
+					"drift": [12, 7]
+				}
+			}
+		}
+	}
+}

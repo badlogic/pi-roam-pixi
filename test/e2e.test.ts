@@ -3,7 +3,8 @@
 
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
-import { hand, isPixis, script, shown, TOOLS, World } from "./world.ts";
+import type { SessionId } from "@earendil-works/pi-roam/v1";
+import { answerOf, hand, isPixis, script, shown, TOOLS, World } from "./world.ts";
 
 let world: World;
 beforeEach(async () => {
@@ -36,7 +37,7 @@ it("looks, goes to a window, asks, and the answer reaches the agent", async () =
 		COME,
 		"Out.",
 		script(
-			`const { windows } = await ${TOOLS}look({}); const { on } = await ${TOOLS}go({ window: "notes" }); ` +
+			`const { windows } = await ${TOOLS}see({}); const { on } = await ${TOOLS}go({ window: "notes" }); ` +
 				`await ${TOOLS}mood({ mood: "happy" }); await ${TOOLS}ask({ text: "Tea?", buttons: ["Yes", "No"] }); ` +
 				"return { windows: windows.length, on: on.app };",
 		),
@@ -130,21 +131,83 @@ it("changes his look at once, keeps what he has on where another is wrong, and w
 	await world.say(session, "Let Pixi out");
 	await world.where(session, ({ kind }) => kind === "here", "he is here");
 	await shown(({ wears }) => wears === "Buddy", "he comes as Buddy");
-	await world.edit(session, (edit, ctx) => edit.wear({ look: "monday", changes: {} }, ctx));
+	await world.edit(session, (edit, ctx) => edit.change({ look: "Monday" }, ctx));
 	await shown(({ wears }) => wears === "Monday", "Monday");
 	await assert.rejects(
-		world.edit(session, (edit, ctx) => edit.wear({ look: "tuesday", changes: {} }, ctx)),
-		/no look "tuesday"; there are buddy, peep, mochi, monday, noodle/,
+		world.edit(session, (edit, ctx) => edit.change({ look: "tuesday" }, ctx)),
+		/no look "tuesday"; there are buddy, peep, mochi, monday, noodle,/,
 	);
-	const eyes = (pupil: number) => ({ look: "noodle", changes: { name: "Mine", eyes: { left: { pupil } } } });
-	await world.edit(session, (edit, ctx) => edit.wear(eyes(7), ctx));
-	await new Promise((resolve) => setTimeout(resolve, 500));
+	const eyes = (pupil: number) => ({ look: "noodle", change: { name: "Mine", eyes: { left: { pupil } } } });
+	await assert.rejects(
+		world.edit(session, (edit, ctx) => edit.change(eyes(7), ctx)),
+		/eyes\.left\.pupil is 7, it goes from 0\.05 to 0\.95/,
+	);
 	await shown(({ at, wears }) => at !== null && wears === "Monday", "he keeps Monday on");
-	await world.edit(session, (edit, ctx) => edit.wear(eyes(0.3), ctx));
+	await world.edit(session, (edit, ctx) => edit.change(eyes(0.3), ctx));
 	await shown(({ wears }) => wears === "Mine", "his own");
 	await world.setOut(session, false);
 	await world.where(session, ({ kind }) => kind === "away", "he is in");
 	await world.setOut(session, true);
 	await world.where(session, ({ kind }) => kind === "here", "he is out again");
 	await shown(({ wears }) => wears === "Mine", "still his own");
+});
+
+it("has his look changed by the agent, who sees a picture, keeps one under a name and goes back", async () => {
+	const session = await world.session([
+		COME,
+		"Out.",
+		script(
+			`const { guide, ready } = await ${TOOLS}look_read({ guide: true }); ` +
+				`const wrong = await ${TOOLS}look_change({ change: { solids: { hat: { colour: "hatred" } } } }).catch((e) => e.message); ` +
+				`const seen = await ${TOOLS}look_change({ look: "peep", change: { solids: { hat: { at: [210, -40, 0], size: [60, 40, 60], colour: "ink" } } }, poses: ["calm", "happy"] }); ` +
+				`await ${TOOLS}look_save({ name: "Hat" }); await ${TOOLS}look_back({}); const before = await ${TOOLS}look_read({}); ` +
+				`await ${TOOLS}look_change({ look: "hat" }); const { look, changes, saved } = await ${TOOLS}look_read({}); image(seen.image); ` +
+				"return { guide: guide.slice(0, 7), ready: ready.length, wrong, picture: seen.image.data.slice(0, 11), before: before.look, look, name: changes.name, saved };",
+		),
+		"He has a hat.",
+	]);
+	await world.say(session, "Let Pixi out");
+	await world.where(session, ({ kind }) => kind === "here", "he is here");
+	await world.say(session, "Give him a hat");
+	await shown(({ wears }) => wears === "Hat", "the hat");
+	const entries = await world.entries(
+		session,
+		(all) => JSON.stringify(all.at(-1)?.model).includes("He has a hat."),
+		"the turn's end",
+	);
+	assert.deepEqual(answerOf(entries), {
+		guide: "# Looks",
+		ready: 11,
+		wrong: 'solids.hat.colour: there is no colour "hatred"; name one of colours (blue, cheek, coffee, hair, ink, lid, red, white, yellow) or write one as "#d9a93a"',
+		picture: "iVBORw0KGgo",
+		before: "buddy",
+		look: "peep",
+		name: "Hat",
+		saved: ["Hat"],
+	});
+});
+
+it("makes a session with a Pixi of its own, and none where the look is wrong", async () => {
+	const session = await world.session([
+		script(
+			`const workspace = ${JSON.stringify(world.pi)}; ` +
+				`const wrong = await ${TOOLS}new_session({ workspace, name: "Nobody", look: "nobody" }).catch((e) => e.message); ` +
+				`const made = await ${TOOLS}new_session({ workspace, name: "His own", look: "trio" }); return { wrong, made };`,
+		),
+		"Made.",
+	]);
+	await world.letMake(session);
+	await world.say(session, "Make a Pixi session");
+	const entries = await world.entries(
+		session,
+		(all) => JSON.stringify(all.at(-1)?.model).includes("Made."),
+		"the turn's end",
+	);
+	const { wrong, made } = answerOf(entries) as {
+		readonly wrong: string;
+		readonly made: { readonly session: SessionId };
+	};
+	assert.match(wrong, /there is no look "nobody"/);
+	await world.where(made.session, ({ kind }) => kind === "here", "he is out by himself");
+	await shown(({ wears }) => wears === "Trio", "as Trio");
 });

@@ -139,6 +139,8 @@ pub struct Eye {
     pub upper: f32,
     pub lower: f32,
     pub tilt: f32,
+    /// Sleep and blinks don't shut it, only `upper` does.
+    pub awake: bool,
     /// It stands on a stalk from here, so thick at its foot and its end.
     pub stalk: Option<[f32; 4]>,
     pub moves: Vec<Move>,
@@ -162,6 +164,7 @@ impl Default for Eye {
             upper: 0.0,
             lower: 0.0,
             tilt: 0.0,
+            awake: false,
             stalk: None,
             moves: Vec::new(),
         }

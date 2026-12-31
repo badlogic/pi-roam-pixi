@@ -2,9 +2,22 @@
 // session works on, through whom people there talk to its agent. And the tools (`badlogic.pixi.tools`): whether agents may
 // speak and act through him, one switch each. Data only: every facet imports it.
 
-import { bool, editor, type IdOf, method, nul, obj, oneOf, type Static, str, viewer } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	editor,
+	type IdOf,
+	int,
+	method,
+	nul,
+	obj,
+	oneOf,
+	type Static,
+	str,
+	viewer,
+} from "@earendil-works/pi-roam/v1";
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
-import { Wears } from "./looks.ts";
+import { LookChange, SavedLook, Wears } from "./looks.ts";
 import { messages } from "./messages.ts";
 import { NAME } from "./name.ts";
 import { pixiPlugin } from "./plugin.ts";
@@ -18,22 +31,46 @@ export const Whereabouts = obj({ kind: oneOf("away", "coming", "here", "stuck"),
 /** Where he is (see `Whereabouts`). */
 export type Whereabouts = Static<typeof Whereabouts>;
 
+/** What a look may be called. */
+export const LookName = str({ min: 1, max: 40 });
+
 /** The creature: whether he is out, where he is, and how he looks. Made in a session only. */
 export const CreatureKind = pixiPlugin.thing("creature", {
 	version: 1,
 	make: { atLeast: editor },
-	state: { out: bool(), where: Whereabouts, wears: Wears },
+	state: {
+		out: bool(),
+		where: Whereabouts,
+		wears: Wears,
+		/** The looks saved by whose Pixi it is, and how many he had on before this one. */
+		saved: arr(SavedLook),
+		before: int(),
+	},
 	methods: {
 		/** Lets him out onto the desktop, or takes him in. */
 		setOut: method(obj({ out: bool() }), nul()),
-		/** Puts a look on him. */
-		wear: method(Wears, nul()),
+		/** Changes his look; refused with what is wrong when he can't wear it. */
+		change: method(LookChange, nul()),
+		/** Puts the look before on him again; refused when there is none. */
+		back: method(obj({}), nul()),
+		/** Keeps the look he has on under a name, over one saved there before; `forget` drops one. */
+		save: method(obj({ name: LookName }), nul()),
+		forget: method(obj({ name: LookName }), nul()),
 	},
 	ticks: {
-		read: { label: messages.message("tickRead"), gives: ["out", "where", "wears"], atLeast: viewer },
-		edit: { label: messages.message("tickEdit"), gives: ["read", "setOut", "wear"], atLeast: editor },
+		read: {
+			label: messages.message("tickRead"),
+			gives: ["out", "where", "wears", "saved", "before"],
+			atLeast: viewer,
+		},
+		edit: {
+			label: messages.message("tickEdit"),
+			gives: ["read", "setOut", "change", "back", "save", "forget"],
+			atLeast: editor,
+		},
 	},
-	input: obj({}),
+	/** The look he comes with. */
+	input: LookChange,
 });
 
 /** A creature's id. */
@@ -51,7 +88,21 @@ export const Creatures = pixiPlugin.selection("creatures", {
 });
 
 /** The tools' switches, in the order Settings shows them. */
-export const PIXI_SWITCHES = ["come", "leave", "look", "say", "ask", "go", "mood"] as const;
+export const PIXI_SWITCHES = [
+	"come",
+	"leave",
+	"see",
+	"say",
+	"ask",
+	"go",
+	"mood",
+	"look-read",
+	"look-change",
+	"look-picture",
+	"look-save",
+	"look-back",
+	"new-session",
+] as const;
 
 /** The tools: one switch per tool; Use gives the agents those switched on. */
 export const PixiToolsKind = pixiPlugin.thing("tools", toolSwitches(PIXI_SWITCHES, `${NAME}'s tools`));

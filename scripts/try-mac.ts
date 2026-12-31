@@ -23,7 +23,7 @@ const session = await world.session([
 	script(`await ${TOOLS}come({}); return "ok"`),
 	"Out.",
 	script(
-		`const seen = await ${TOOLS}look({}); const { on } = await ${TOOLS}go({ window: String(seen.windows[0].window) }); ` +
+		`const seen = await ${TOOLS}see({}); const { on } = await ${TOOLS}go({ window: String(seen.windows[0].window) }); ` +
 			`await ${TOOLS}mood({ mood: "happy", seconds: 20 }); await ${TOOLS}say({ text: "Up here. This one is " + seen.windows[0].app + "." }); ` +
 			"return { machine: seen.machine, hidden: seen.hidden, windows: seen.windows.length, on: on && on.app };",
 	),
@@ -39,7 +39,7 @@ console.log(JSON.stringify(entries.at(-2)?.model).slice(0, 400), entries.filter(
 shoot("said");
 for (const look of READY.keys()) {
 	const since = Date.now();
-	await world.edit(session, (edit, ctx) => edit.wear({ look, changes: {} }, ctx));
+	await world.edit(session, (edit, ctx) => edit.change({ look }, ctx));
 	console.log(look, "asked for in", Date.now() - since, "ms");
 	await pause(2500);
 	shoot(look);
