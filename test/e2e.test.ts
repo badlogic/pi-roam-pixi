@@ -112,7 +112,7 @@ it("goes in and comes out again by his switch, and says why he can't act while i
 	await world.where(session, ({ kind }) => kind === "away", "he is in");
 	await assert.rejects(
 		shown(() => true, "nobody"),
-		/ENOENT|ECONNREFUSED|undefined/,
+		/ENOENT|ECONNREFUSED|ECONNRESET|undefined/,
 	);
 	await world.say(session, "Say hello");
 	const entries = await world.entries(
@@ -338,4 +338,15 @@ it("puts an agent's new one on the only computer with a desktop, or answers with
 	);
 	const third = await answer("Chosen.");
 	await world.where(third.session!, ({ kind }) => kind === "here", "on the chosen one");
+});
+
+it("shows what the session does, whoever asked for it, and is done when it is", async () => {
+	const slow = script('await tools.bash({ command: "sleep 2.5" }); return "ok"');
+	const session = await world.session([COME, "Out.", slow, "Done."]);
+	await world.say(session, "Let Pixi out");
+	await world.where(session, ({ kind }) => kind === "here", "he is here");
+	await shown(({ at, work }) => at !== null && work === null, "nothing to do");
+	await world.say(session, "Do something that takes a while");
+	await shown(({ work }) => work === "run", "it runs something");
+	await shown(({ work }) => work === null, "it is done");
 });

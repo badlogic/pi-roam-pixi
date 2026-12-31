@@ -70,9 +70,42 @@ does now and then). What a mood changes glides there; what can't be half way cha
 
 - `"*"` changes every part of a group: `"eyes": { "*": { "upper": 0.3 } }`. The parts named come after it.
 - A part he doesn't have comes with a mood when it says where it is (`at`). One the look took away stays away.
+- `hold.gaze` `[right, down]`, each -1 to 1, is where he looks, whatever is around him.
 - `clay` stays the same in every mood.
 - Lids shut in sleep and blinks come by themselves, and so does the look of his eyes. A ball can't be a glad arc: give the eye
   `"kind": "dot"` in that mood.
+
+## Thinking
+
+While the session works he does small things, one after the other, never in the same order. Each is a beat in `thinks`, by a name
+of your own; what it changes is laid over the mood `think`:
+
+```json
+"thinks": {
+	"paces": { "lasts": [5, 7], "often": 2.5, "walks": 46, "change": { "hold": { "gaze": [0.5, 0.6] } } },
+	"idea": { "lasts": [1.1, 1.1], "often": 0.6, "then": "drops", "change": { "brows": { "*": { "lift": 34 } } } },
+	"drops": { "lasts": [1.7, 2.2], "only": true, "change": { "hold": { "squash": 0.92, "gaze": [0, 0.9] } } },
+	"impatient": { "lasts": [3, 4], "from": 30, "change": { "blocks": { "yellow": { "moves": [{ "shift": [0, 16], "every": 0.42, "one_way": true }] } } } }
+}
+```
+
+| Field | |
+| --- | --- |
+| `lasts` | seconds, at least and at most, 0.3 to 60 |
+| `often` | how often it comes beside the others, 1 if not said; the one with the most is his first |
+| `from` | only once he has thought so many seconds; then it comes next |
+| `then` | the beat that follows it; without it any may, but not one of the last two |
+| `only` | never by itself, only after another |
+| `walks` | he walks to and fro meanwhile, so many of his own points each way (he is 80 high), and is back before the next |
+| `change` | as in `when` |
+
+- `aha` comes when the answer is there, and what it says is `then`: a clear end, after which he looks at the person.
+- `waits` is how he stands while the session waits for somebody's yes. He asks with it now and then and stands still in between.
+- Over him hang his thoughts, three balls; reading, writing, running a command and waiting each have a sign there, the same for
+  every look. `"hold": { "dots": false }` leaves the balls out; a solid with `"part": "thoughts"` stands in for them and goes when
+  a sign comes.
+- `looks/base.json` has beats for every look that has a `left` and a `right` hand. `null` takes one away, as everywhere.
+- Where the system is set to less motion there are no beats: only the mood `think` and the thoughts or the sign.
 
 ## Moves
 

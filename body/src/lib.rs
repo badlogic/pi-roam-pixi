@@ -11,6 +11,7 @@ pub mod form;
 pub mod grain;
 pub mod life;
 pub mod look;
+pub mod mind;
 pub mod paint;
 pub mod space;
 pub mod system;

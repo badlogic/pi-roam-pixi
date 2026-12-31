@@ -330,6 +330,7 @@ export function answerOf(entries: readonly EntryRecord[]): unknown {
 export type Shown = {
 	readonly at: readonly [number, number] | null;
 	readonly wears: string | null;
+	readonly work: string | null;
 	readonly bubble: { readonly text: string; readonly hint: string | null; readonly buttons: readonly string[] } | null;
 };
 

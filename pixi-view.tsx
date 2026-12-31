@@ -44,6 +44,15 @@ export function PixiView({ held }: ThingViewProps<typeof CreatureKind, typeof RE
 	const { edit } = held.can;
 	const look = useMemo(() => finished(wears), [wears]);
 	const change = (what: LookChange) => action.run((ctx) => edit!.change(what, ctx));
+	// Lost from sight, he goes in and comes out anew: he falls in at the top of the main screen.
+	const [isBringing, setBringing] = useState(false);
+	const letOut = useEffectEvent(() => void action.overlap((ctx) => edit?.setOut({ out: true }, ctx) ?? null));
+	const isIn = !out && where.kind === "away";
+	useEffect(() => {
+		if (!isBringing || !isIn) return;
+		setBringing(false);
+		letOut();
+	}, [isBringing, isIn]);
 	const line = !out
 		? t("away")
 		: where.kind === "here"
@@ -110,14 +119,29 @@ export function PixiView({ held }: ThingViewProps<typeof CreatureKind, typeof RE
 			<Stack align="center" direction="row" gap="auto" wrap="wrap">
 				<Text data-pixi-where={out ? where.kind : "away"}>{line}</Text>
 				{edit !== undefined && (
-					<Button
-						data-pixi-out={!out}
-						hierarchy={out ? "tertiary" : "primary"}
-						onClick={() => action.run((ctx) => edit.setOut({ out: !out }, ctx))}
-						pending={action.pending}
-					>
-						{out ? t("takeIn") : t("letOut")}
-					</Button>
+					<Stack align="center" direction="row" gap="small" wrap="wrap">
+						{out && (
+							<Button
+								data-pixi-bring=""
+								hierarchy="tertiary"
+								onClick={() => {
+									setBringing(true);
+									void action.run((ctx) => edit.setOut({ out: false }, ctx));
+								}}
+								pending={isBringing}
+							>
+								{t("bringBack")}
+							</Button>
+						)}
+						<Button
+							data-pixi-out={!out}
+							hierarchy={out ? "tertiary" : "primary"}
+							onClick={() => action.run((ctx) => edit.setOut({ out: !out }, ctx))}
+							pending={action.pending}
+						>
+							{out ? t("takeIn") : t("letOut")}
+						</Button>
+					</Stack>
 				)}
 			</Stack>
 		</Stack>

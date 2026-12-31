@@ -148,7 +148,20 @@ function swapped(look: LookData, swap: Swap, from: LookData): LookData {
 		return both({ ...mine, ...hangs }, theirs!);
 	};
 	const when = Object.fromEntries([...moods].map((mood) => [mood, moment(mood)]));
-	return { ...both(look, from), when };
+	/** A beat of his thinking: what he took from another does there what it does in the other's beat of that name, else what `*` says. */
+	const beat = (name: string, mine: LookData): LookData => {
+		const [change, theirs] = [mine, groupOf(groupOf(from, "thinks"), name)].map((one) => groupOf(one, "change"));
+		const every = Object.fromEntries(
+			Object.entries(GROUPS)
+				.filter(([group, belongs]) => belongs === swap && "*" in groupOf(change!, group))
+				.map(([group]) => [group, { "*": groupOf(change!, group)["*"] }]),
+		);
+		return { ...mine, change: lay(every, both(change!, theirs!)) };
+	};
+	const thinks = Object.fromEntries(
+		Object.entries(groupOf(look, "thinks")).map(([name, mine]) => [name, isGroup(mine) ? beat(name, mine) : mine]),
+	);
+	return { ...both(look, from), when, thinks };
 }
 
 const groupOf = (look: LookData, name: string): LookData => (isGroup(look[name]) ? look[name] : {});

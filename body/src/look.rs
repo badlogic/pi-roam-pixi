@@ -26,6 +26,34 @@ pub struct Look {
     pub hands: Named<Option<Hand>>,
     pub solids: Named<Option<Solid>>,
     pub when: Map<String, Value>,
+    /// What he does while the session works, one after the other (`mind.rs`).
+    pub thinks: Named<Option<Beat>>,
+}
+
+/// A moment of his thinking: what it changes, over the mood `think`.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Beat {
+    /// Seconds, at least and at most.
+    pub lasts: [f32; 2],
+    /// Only once he has thought this long; then it comes next.
+    pub from: f32,
+    /// What comes after it; none: any.
+    pub then: Option<String>,
+    /// Never by itself, only after another.
+    pub only: bool,
+    /// How often it comes beside the others; the one with the most is his first.
+    pub often: f32,
+    /// He walks to and fro meanwhile, so far each way, in his own points.
+    pub walks: f32,
+    /// As in `when`.
+    pub change: Map<String, Value>,
+}
+
+impl Default for Beat {
+    fn default() -> Beat {
+        Beat { lasts: [2.5, 4.0], from: 0.0, then: None, only: false, often: 1.0, walks: 0.0, change: Map::new() }
+    }
 }
 
 /// How his clay is worked. Not changed by a mood: the blocks are made once.
@@ -101,13 +129,17 @@ pub struct Hold {
     pub sway: [f32; 2],
     /// The clay pulled out around a place: x, y, how far each way, how wide around.
     pub pull: [f32; 5],
+    /// Where he looks, whatever is around him: right and down, each way -1 to 1.
+    pub gaze: Option<[f32; 2]>,
+    /// Whether his thoughts hang over him as he thinks; a look may bring its own.
+    pub dots: bool,
     /// Where somebody holds him; else the right hand.
     pub grip: Option<V3>,
 }
 
 impl Default for Hold {
     fn default() -> Hold {
-        Hold { yaw: 0.0, pitch: 0.0, roll: 0.0, bend: 0.0, squash: 1.0, jitter: 5.0, hop: [0.0, 1.0], sway: [0.0, 1.0], pull: [0.0; 5], grip: None }
+        Hold { yaw: 0.0, pitch: 0.0, roll: 0.0, bend: 0.0, squash: 1.0, jitter: 5.0, hop: [0.0, 1.0], sway: [0.0, 1.0], pull: [0.0; 5], gaze: None, dots: true, grip: None }
     }
 }
 
@@ -280,7 +312,8 @@ pub enum SolidKind {
 #[serde(default, deny_unknown_fields)]
 pub struct Solid {
     pub kind: SolidKind,
-    /// What it goes with when somebody else's eyes or hands are put on him: `eyes`, `hands`, else neither. Drawn all the same.
+    /// What it goes with when somebody else's eyes or hands are put on him: `eyes`, `hands`, else neither. Drawn all the same;
+    /// `thoughts` only where his thoughts are, not in place of a sign for what the session does.
     pub part: String,
     /// What it moves with, and for the end of a roll, `onto`.
     pub on: String,
@@ -419,6 +452,16 @@ pub fn when(value: &Value, names: &[&str]) -> Result<Look, String> {
     read(&whole).map_err(|error| if names.is_empty() { error } else { format!("when.{}: {error}", names.join(" and ")) })
 }
 
+/// The look at beat `name`: what `names` of `when` change, then what the beat does.
+pub fn at_beat(value: &Value, names: &[&str], name: &str) -> Result<Look, String> {
+    let mut whole = value.clone();
+    let changes = names.iter().filter_map(|name| value.get("when")?.get(name));
+    for change in changes.chain(value.get("thinks").and_then(|t| t.get(name)?.get("change"))) {
+        feel(&mut whole, change);
+    }
+    read(&whole).map_err(|error| format!("thinks.{name}.change: {error}"))
+}
+
 /// Refuses numbers nothing here could mean: whatever has no bounds of its own is within these.
 fn sane(value: &Value, path: &str) -> Result<(), String> {
     let at = |key: &str| if path.is_empty() { key.to_string() } else { format!("{path}.{key}") };
@@ -443,6 +486,18 @@ pub fn read_all(value: &Value) -> Result<Look, String> {
         }
         when(value, &[name])?;
     }
+    for (name, beat) in &look.thinks {
+        let Some(beat) = beat else { continue };
+        if let Some(then) = &beat.then
+            && !matches!(look.thinks.get(then), Some(Some(_)))
+        {
+            return Err(format!("thinks.{name}.then: there is no beat {then:?}"));
+        }
+        if beat.change.contains_key("clay") {
+            return Err(format!("thinks.{name}.change.clay: the clay can't change while he thinks, only at the top of the look"));
+        }
+        at_beat(value, &["think"], name)?;
+    }
     Ok(look)
 }
 
@@ -451,6 +506,7 @@ pub const SOLIDS: usize = 60;
 pub const EYES: usize = 6;
 pub const HANDS: usize = 6;
 pub const MOVES: usize = 2;
+pub const BEATS: usize = 24;
 /// Nothing is further from the logo's corner than this, nor larger.
 const FAR: f32 = 1000.0;
 const LARGE: f32 = 400.0;
@@ -534,6 +590,17 @@ fn check(look: &Look) -> Result<(), String> {
     within("hold.sway[0]".into(), hold.sway[0], 0.0, 30.0)?;
     within("hold.sway[1]".into(), hold.sway[1], 0.3, 10.0)?;
 
+    if let Some(gaze) = &hold.gaze {
+        all("hold.gaze", gaze, -1.0, 1.0)?;
+    }
+    few("thinks", look.thinks.len(), BEATS)?;
+    for (id, beat) in &look.thinks {
+        let Some(beat) = beat else { continue };
+        all(&format!("thinks.{id}.lasts"), &beat.lasts, 0.3, 60.0)?;
+        within(format!("thinks.{id}.from"), beat.from, 0.0, 600.0)?;
+        within(format!("thinks.{id}.often"), beat.often, 0.1, 10.0)?;
+        within(format!("thinks.{id}.walks"), beat.walks, 0.0, 200.0)?;
+    }
     few("eyes", look.eyes.values().flatten().count(), EYES)?;
     for (id, eye) in &look.eyes {
         let Some(eye) = eye else { continue };
@@ -580,8 +647,8 @@ fn check(look: &Look) -> Result<(), String> {
         let Some(solid) = solid else { continue };
         let path = |field: &str| format!("solids.{id}.{field}");
         place(path("on"), &solid.on)?;
-        if !["", "eyes", "hands"].contains(&solid.part.as_str()) {
-            return Err(format!("{} is {:?}: a solid goes with eyes or hands, else leave it out", path("part"), solid.part));
+        if !["", "eyes", "hands", "thoughts"].contains(&solid.part.as_str()) {
+            return Err(format!("{} is {:?}: a solid goes with eyes, hands or thoughts, else leave it out", path("part"), solid.part));
         }
         if let Some(onto) = &solid.onto {
             place(path("onto"), onto)?;
@@ -674,7 +741,19 @@ macro_rules! eases {
     };
 }
 eases!(Block: turn, around, by);
-eases!(Hold: yaw, pitch, roll, bend, squash);
+eases!(Hold: yaw, pitch, roll, bend, squash, gaze);
+
+impl Ease for Option<[f32; 2]> {
+    fn ease(&mut self, to: &Self, part: f32) -> bool {
+        match (self, to) {
+            (Some(now), Some(to)) => now.ease(to, part),
+            (now, to) => {
+                *now = *to;
+                true
+            }
+        }
+    }
+}
 eases!(Eye: at, size, pupil, upper, lower, tilt);
 eases!(Brow: at, wide, bent, thick, lean, lift);
 eases!(Hand: at, turn, size, bend, elbow);

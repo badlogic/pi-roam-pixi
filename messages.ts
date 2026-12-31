@@ -65,6 +65,7 @@ export const messages = pixiPlugin.messages({
 		sleep: "Asleep",
 		held: "Held",
 		takeIn: "Take him in",
+		bringBack: "Can't see him? Bring him back",
 		notASession: `${NAME} belongs in a session: make him there.`,
 		// Why he can't come out.
 		noMachine: "this session works on no machine",
@@ -155,6 +156,7 @@ export const messages = pixiPlugin.messages({
 		sleep: "Schläft",
 		held: "Hängt",
 		takeIn: "Hereinholen",
+		bringBack: "Nicht zu sehen? Zurückholen",
 		notASession: `${NAME} gehört in eine Sitzung: Leg ihn dort an.`,
 		noMachine: "diese Sitzung arbeitet auf keinem Rechner",
 		noDesktop: (machine: string) => `${machine} ist weder ein Mac noch ein Windows-PC`,

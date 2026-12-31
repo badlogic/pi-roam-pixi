@@ -71,6 +71,7 @@ impl Desk {
             windows: Vec::new(),
             pointer: point(pointer.x as f32, pointer.y as f32),
             hidden: !cfg!(feature = "always-seen") && (LOCKED.get() || DARK.get() || !self.reached),
+            still: wants_less_motion(),
         };
         let mut names = HashMap::with_capacity(self.names.len());
         // The front window at the middle of his screen fills it: a film, a game, a presentation.
@@ -129,6 +130,13 @@ fn fills(frame: &Rect, screen: &Screen, maximized: bool) -> bool {
 
 fn boxed(r: &RECT) -> Rect {
     rect(r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32)
+}
+
+/// Whether the system's animations are turned off.
+fn wants_less_motion() -> bool {
+    let mut animates = BOOL(1);
+    let _ = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut animates).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    !animates.as_bool()
 }
 
 unsafe extern "system" fn screen(monitor: HMONITOR, _: HDC, _: *mut RECT, screens: LPARAM) -> BOOL {

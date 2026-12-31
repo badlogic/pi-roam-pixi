@@ -14,7 +14,7 @@ use objc2::runtime::{AnyObject, Bool, ProtocolObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSColor, NSControl, NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSPanel, NSScreen, NSStandardKeyBindingResponding, NSTextFieldDelegate,
-    NSTextView, NSView, NSWindowCollectionBehavior, NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask,
+    NSTextView, NSView, NSWindowCollectionBehavior, NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGFloat, CGRect};
 use objc2_core_graphics::{
@@ -182,6 +182,7 @@ impl Here {
         }
         self.world.pointer = self.pointer();
         self.world.hidden = !self.seen();
+        self.world.still = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
         // Those from before stay for the moment he still doubts it: he would fall off his window whenever the screen is locked.
         if !self.world.hidden {
             self.world.windows = windows();

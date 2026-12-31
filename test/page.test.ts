@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { OpenedPage } from "@earendil-works/pi-roam/v1/testing";
-import { script, shown, TOOLS, World } from "./world.ts";
+import { hand, script, shown, TOOLS, World } from "./world.ts";
 
 const SKIP = process.env.CHROMIUM_BIN === undefined ? "no CHROMIUM_BIN" : false;
 
@@ -68,6 +68,15 @@ it(
 			await shoot(page, "forget");
 			await browser.click("[data-pixi-forget-yes]");
 			await browser.wait(`document.querySelector('[data-pixi-look="Night Monday"]') === null`);
+			await hand({ hidden: true });
+			await shown(({ at }) => at === null, "lost from sight");
+			await browser.evaluate(
+				"window.went = []; new MutationObserver(() => window.went.push(document.querySelector('[data-pixi-where]')?.dataset.pixiWhere)).observe(document.body, { subtree: true, attributes: true, childList: true, characterData: true })",
+			);
+			await browser.click("[data-pixi-bring]");
+			await browser.wait('window.went.includes("away") && window.went.at(-1) === "here"');
+			await shown(({ at }) => at !== null, "brought back");
+			await says("He is on This device's desktop");
 			await browser.click("[data-pixi-out]");
 			await says("Pixi is in.");
 			await page.open(`/at/w/${session}/t/${creature}/settings`);

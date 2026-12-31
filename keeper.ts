@@ -42,6 +42,7 @@ import type { BodyEvent, Command } from "./protocol.ts";
 import { SaidError } from "./said-error.ts";
 import { findSystem, install } from "./systems.ts";
 import { bubbleText, messageOf } from "./words.ts";
+import { type Work, workOf } from "./work.ts";
 
 /** How long until he tries again to come out, longer each time. */
 const AGAIN_MS = 5_000;
@@ -50,6 +51,8 @@ const AGAIN_MAX_MS = 5 * 60_000;
 const STOOD_MS = 60_000;
 /** How often the session is asked whether its agent is done, while it works on something he brought. */
 const LOOK_MS = 700;
+/** How long a sign over him stays at least: tools can be quicker than an eye. */
+const SIGN_MS = 1_000;
 /** Thrown again within this long, the agent hears nothing of it: his body shows enough. */
 const THROWN_MS = 2 * 60_000;
 /** What his empty field says. */
@@ -62,8 +65,10 @@ type Out = {
 	readonly questions: Map<string, string>;
 	/** How much he says by himself, now. */
 	readonly talk: () => Talk;
-	/** The agent works on something he brought, and its answer is waited for. */
-	following: boolean;
+	/** The agent works on something he brought: until its answer is in his bubble. */
+	following: Promise<void> | undefined;
+	/** What he shows of the session's work now. */
+	work: Work | undefined;
 	thrownAt: number;
 };
 
@@ -214,6 +219,11 @@ export class Keeper {
 					});
 				}
 			};
+			// What the session does is nice to see: whatever goes wrong with it, he stays.
+			void this.#showWorks(agent, out, context).catch((error) => {
+				if (context.abortSignal?.aborted !== true)
+					reportWarning(`pixi: ${creature} can't show what the session does: ${whyOf(error)}`, root);
+			});
 			const ended = await Promise.race([
 				changes("wears"),
 				changes("size"),
@@ -249,7 +259,7 @@ export class Keeper {
 		const body = await Body.start(host, path, (event) => {
 			if (out !== undefined) void this.#happened(session, out, event);
 		});
-		out = { body, machine: name, questions: new Map(), talk, following: false, thrownAt: 0 };
+		out = { body, machine: name, questions: new Map(), talk, following: undefined, work: undefined, thrownAt: 0 };
 		return out;
 	}
 
@@ -272,7 +282,7 @@ export class Keeper {
 				await this.#follow(control, out, since, root);
 			}, this.#background());
 		} catch (error) {
-			out.body.tell({ do: "busy", on: false });
+			showWork(out, undefined, false);
 			out.body.tell({ do: "say", text: "That didn't reach the session. Have a look in Pi.", hint: HINT });
 			reportWarning(`pixi: a message of ${session}'s did not arrive: ${whyOf(error)}`, this.#background());
 		}
@@ -281,13 +291,15 @@ export class Keeper {
 	/** Waits for the agent's answer to what he brought, and says it. */
 	async #follow(control: ControlOf, out: Out, since: number, root: Ctx<PiRoamPrincipal>): Promise<void> {
 		// Steered into a run that is followed already: its one answer covers both.
-		if (out.following) return;
-		out.following = true;
-		out.body.tell({ do: "busy", on: true });
+		if (out.following !== undefined) return;
+		const done = Promise.withResolvers<void>();
+		out.following = done.promise;
+		showWork(out, out.work ?? "think", false);
 		let left = false;
 		void out.body.ended.then(() => {
 			left = true;
 		});
+		let isAnswered = false;
 		try {
 			for (let quiet = 0; !left && quiet < 15; ) {
 				await sleep(LOOK_MS, root);
@@ -300,13 +312,41 @@ export class Keeper {
 				if (answer !== undefined && Number(answer.at) >= since) {
 					const text = bubbleText(answer.text);
 					if (text !== "") out.body.tell({ do: "say", text, hint: HINT });
+					isAnswered = true;
 					return;
 				}
 				quiet++;
 			}
 		} finally {
-			out.following = false;
-			out.body.tell({ do: "busy", on: false });
+			out.following = undefined;
+			done.resolve();
+			showWork(out, undefined, isAnswered);
+		}
+	}
+
+	/** Shows what the session's main conversation does until `context` ends, each thing long enough to be seen. */
+	async #showWorks(agent: AgentOf, out: Out, context: Context): Promise<void> {
+		// It has a value only while something follows it.
+		const watch = await agent.conversations.watch(context);
+		try {
+			let changed = Promise.withResolvers<void>();
+			watch.start(async () => changed.resolve());
+			context.abortSignal?.addEventListener("abort", () => changed.resolve(), { once: true });
+			while (context.abortSignal?.aborted !== true) {
+				const main = agent.main.value;
+				const run = agent.conversations.value.rows.find((row) => row.conversation === main)?.run;
+				const work = workOf(run);
+				if (work !== out.work) {
+					// An answer he brought about is in his bubble before he is glad of it.
+					if (work === undefined) await out.following;
+					showWork(out, work, run?.kind === "idle");
+					await sleep(SIGN_MS, context).catch(() => {});
+				}
+				await changed.promise;
+				changed = Promise.withResolvers<void>();
+			}
+		} finally {
+			void watch.stop();
 		}
 	}
 
@@ -330,7 +370,17 @@ export class Keeper {
 	}
 }
 
+/** Has him show `work`; none: the session is done, `isAnswered`: with an answer for him to be glad of. */
+function showWork(out: Out, work: Work | undefined, isAnswered: boolean): void {
+	if (work === out.work) return;
+	out.work = work;
+	out.body.tell(work === undefined ? { do: "busy", on: false, answered: isAnswered } : { do: "busy", on: true, work });
+}
+
 type ControlOf = Awaited<ReturnType<typeof controlOf>>;
+type AgentOf = Awaited<ReturnType<typeof agentOf>>;
+const agentOf = (session: SessionId, ctx: Ctx<PiRoamPrincipal>) =>
+	ctx.get(AgentKind.contract, { workspace: session as unknown as WorkspaceId, thing: "" as never });
 const controlOf = (session: SessionId, ctx: Ctx<PiRoamPrincipal>) => ctx.get(SessionControl, { session });
 
 const whyOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).slice(0, 300);
