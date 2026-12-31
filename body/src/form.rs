@@ -574,6 +574,7 @@ mod tests {
                 let figure = Figure { face: face.face, t: 0.3, ..*figure };
                 worn.pose_now(&figure);
                 worn.form(&figure, &mut clay, None);
+                assert!(clay.shadows.iter().all(|s| s.at[1] + s.size[1] <= BASE + 0.01), "{name}, {act}: a shadow below the ground");
                 let inside = clay.corners.iter().all(|c| c.at.iter().take(2).all(|v| (-OVER..=CANVAS + OVER).contains(v)));
                 assert!(inside && clay.order.len() / 3 <= TRIANGLES, "{name}, {mood} and {act}: {} triangles, inside: {inside}", clay.order.len() / 3);
             }

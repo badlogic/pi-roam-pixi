@@ -409,7 +409,8 @@ impl Clay {
         for s in &mut self.shadows {
             let [x, y, _] = onto(stage([s.at[0], 0.0, s.at[1]]));
             let deep = onto([0.0, 0.0, 0.0])[1] - onto([0.0, 0.0, -s.size[1]])[1];
-            (s.at, s.size) = ([x, y], [s.size[0] * scale, deep]);
+            // It ends at the ground: what is below is the front of what he stands on.
+            (s.at, s.size) = ([x, y.min(base - deep)], [s.size[0] * scale, deep]);
         }
     }
 }
