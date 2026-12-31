@@ -1,5 +1,8 @@
 //! The program the plugin starts on a machine. It takes no arguments: everything comes over standard input.
 
+// No console on Windows: one would open a window on the desktop.
+#![windows_subsystem = "windows"]
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use desktop_creature::app::App;

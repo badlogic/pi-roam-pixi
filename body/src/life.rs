@@ -116,6 +116,8 @@ pub struct Life {
     whim: f32,
     blink: f32,
     noticed: f32,
+    /// When what he stands on last moved.
+    carried: f32,
     going: Option<Going>,
     hold: Option<Hold>,
     pet: f32,
@@ -152,6 +154,7 @@ impl Life {
             whim: 3.0,
             blink: 2.0,
             noticed: 0.0,
+            carried: -1.0,
             going: None,
             hold: None,
             pet: 0.0,
@@ -199,6 +202,7 @@ impl Life {
             && (self.squash, self.squash_speed, self.angle) == (0.0, 0.0, 0.0)
             && (self.facing, self.gaze) == (self.side, self.looks)
             && (self.lids == self.open() && self.time <= self.blink)
+            && self.time - self.carried > 0.4
             && self.going.is_none();
         match (still, self.act) {
             (false, _) => STEP,
@@ -343,6 +347,7 @@ impl Life {
     }
 
     fn tick(&mut self, world: &World) {
+        let was = self.feet;
         if let Some(screen) = world.screen(self.middle()) {
             self.unit = screen.unit;
         }
@@ -374,6 +379,9 @@ impl Life {
             },
         }
         if !matches!(self.place, Place::Air | Place::Held { .. }) {
+            if self.feet != was {
+                self.carried = self.time;
+            }
             self.angle = towards(self.angle, 0.0, 0.2);
             self.act(world);
         }
@@ -797,6 +805,7 @@ mod tests {
         let along = life.feet.x - 800.0;
         life.step(STEP, &world);
         assert_eq!(life.feet, point(300.0 + along, 500.0));
+        assert_eq!(life.pace(), STEP, "he follows a window that moves at every step");
     }
 
     #[test]

@@ -27,6 +27,26 @@ pub struct Bubble {
     until: Option<f32>,
 }
 
+/// How far the bubble's tail reaches, and how round its corners are, in his own points.
+pub const TAIL: f32 = 8.0;
+pub const CORNER: f32 = 14.0;
+
+/// Which of the bubble's sides its tail is on, and how far along it the tip is: from the left, or from the top.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tail {
+    Top(f32),
+    Bottom(f32),
+    Left(f32),
+    Right(f32),
+}
+
+/// A bubble's place: its top left without the tail.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    pub at: Point,
+    pub tail: Tail,
+}
+
 /// What a system shows until the next one.
 #[derive(Debug)]
 pub struct Frame<'a> {
@@ -111,21 +131,31 @@ impl App {
         std::mem::take(&mut self.said)
     }
 
-    /// Where a bubble of this size goes, its top left: over him, else below, else beside, always on his screen.
-    pub fn bubble_at(&self, width: f32, height: f32, world: &World) -> Point {
-        let (body, gap) = (self.life.body(), 10.0 * self.life.unit);
-        let Some(screen) = world.screen(self.life.middle()) else { return point(body.x, body.y) };
+    /// Where a bubble of this size goes: over him, else below, else beside, always on his screen. The size is without its
+    /// tail, which reaches `TAIL` of his own points out of it towards him.
+    pub fn bubble_at(&self, width: f32, height: f32, world: &World) -> Spot {
+        let (body, unit) = (self.life.body(), self.life.unit);
+        let (gap, edge) = ((TAIL + 3.0) * unit, 8.0 * unit);
+        let middle = self.life.middle();
+        let Some(screen) = world.screen(middle) else { return Spot { at: point(body.x, body.y), tail: Tail::Bottom(width / 2.0) } };
         let s = screen.work;
-        let mut x = self.life.feet.x - width / 2.0;
-        let mut y = body.y - gap - height;
-        if y < s.y + gap {
-            y = body.bottom() + gap;
+        // Along a side the tail stays off the round corners.
+        let along = |to: f32, long: f32| to.clamp((CORNER + TAIL) * unit, (long - (CORNER + TAIL) * unit).max((CORNER + TAIL) * unit));
+        let x = (middle.x - width / 2.0).min(s.right() - edge - width).max(s.x + edge);
+        let over = body.y - gap - height;
+        if over >= s.y + edge {
+            return Spot { at: point(x, over), tail: Tail::Bottom(along(middle.x - x, width)) };
         }
-        if y + height > s.bottom() - gap {
-            y = (body.y + body.height / 2.0 - height / 2.0).min(s.bottom() - gap - height).max(s.y + gap);
-            x = if body.right() + gap + width < s.right() { body.right() + gap } else { body.x - gap - width };
+        let below = body.bottom() + gap;
+        if below + height <= s.bottom() - edge {
+            return Spot { at: point(x, below), tail: Tail::Top(along(middle.x - x, width)) };
         }
-        point(x.min(s.right() - gap - width).max(s.x + gap), y)
+        let y = (middle.y - height / 2.0).min(s.bottom() - edge - height).max(s.y + edge);
+        let right = body.right() + gap;
+        if right + width <= s.right() - edge {
+            return Spot { at: point(right, y), tail: Tail::Left(along(middle.y - y, height)) };
+        }
+        Spot { at: point((body.x - gap - width).max(s.x + edge), y), tail: Tail::Right(along(middle.y - y, height)) }
     }
 
     // ---- a person
@@ -468,7 +498,9 @@ mod tests {
         let mut app = settled(&world);
         for (x, y) in [(20.0, 860.0), (1420.0, 860.0), (700.0, 110.0), (1420.0, 300.0)] {
             app.life.feet = point(x, y);
-            let at = app.bubble_at(320.0, 180.0, &world);
+            let Spot { at, tail } = app.bubble_at(320.0, 180.0, &world);
+            let (Tail::Top(along) | Tail::Bottom(along) | Tail::Left(along) | Tail::Right(along)) = tail;
+            assert!((CORNER..=320.0 - CORNER).contains(&along), "{tail:?}");
             assert!(at.x >= 0.0 && at.x + 320.0 <= 1440.0 && at.y >= 25.0 && at.y + 180.0 <= 860.0, "{at:?} for {x}, {y}");
         }
     }
