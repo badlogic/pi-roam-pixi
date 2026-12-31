@@ -81,6 +81,7 @@ pub fn run(mut app: App) -> ! {
         let frame_bar = frame.bar.map(|b| [b.on, b.mic, b.deaf, b.voice, b.hears]);
         state["wears"] = json!(app.worn());
         state["work"] = json!(app.work());
+        state["face"] = json!(app.face());
         state["speaks"] = json!(app.is_heard());
         state["bar"] = json!(frame_bar);
         flush(&mut app);

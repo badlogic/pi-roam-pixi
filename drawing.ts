@@ -22,6 +22,9 @@ export const POSES = [
 	"dizzy",
 	"wave",
 	"habit",
+	"listens",
+	"hears",
+	"speaks",
 ] as const;
 
 /** One of his poses. */

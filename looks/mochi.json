@@ -18,11 +18,28 @@
 	"solids": {
 		"cheek": { "at": [74, 106, 88], "size": [27, 16, 8], "colour": "cheek", "drift": [6, 0] },
 		"cheek2": { "at": [346, 106, 88], "size": [27, 16, 8], "colour": "cheek", "drift": [6, 0] },
-		"mouth": { "kind": "roll", "at": [186, 91, 94], "by": [198, 114, 94], "to": [210, 93, 94], "thick": [5.5, 5.5, 5.5], "colour": "ink", "drift": [13, 6] },
-		"mouth2": { "kind": "roll", "at": [210, 93, 94], "by": [222, 114, 94], "to": [234, 91, 94], "thick": [5.5, 5.5, 5.5], "colour": "ink", "drift": [13, 6] }
+		"mouth": { "voice": { "shift": [0, -7] }, "kind": "roll", "at": [186, 91, 94], "by": [198, 114, 94], "to": [210, 93, 94], "thick": [5.5, 5.5, 5.5], "colour": "ink", "drift": [13, 6] },
+		"mouth2": { "voice": { "shift": [0, -7] }, "kind": "roll", "at": [210, 93, 94], "by": [222, 114, 94], "to": [234, 91, 94], "thick": [5.5, 5.5, 5.5], "colour": "ink", "drift": [13, 6] }
 	},
 	"hands": { "left": {"kind": "dough", "colour": "yellow", "at": [-22, 292, 10]}, "right": {"kind": "dough", "colour": "blue", "at": [446, 190, 20]} },
+	"blocks": { "red": { "voice": null } },
 	"when": {
+		"listens": { "hold": { "gaze": [-0.04, 0.06], "yaw": -7, "roll": 3, "bend": 0.04, "sway": [2.2, 2] } },
+		"hears": {
+			"hold": { "gaze": [-0.04, 0.02], "yaw": -10, "roll": 7, "bend": 0.14, "pitch": 8 },
+			"hands": { "left": { "at": [-22, 300, 10], "moves": [] }, "right": { "at": [438, 64, 46], "moves": [] } },
+			"eyes": { "*": { "size": [25, 29, 13] } },
+			"solids": { "mouth": null, "mouth2": null, "open": { "on": "red", "at": [210, 104, 93], "size": [7, 7, 7], "colour": "ink", "drift": [13, 6] } }
+		},
+		"speaks": {
+			"hold": { "gaze": [-0.04, 0.05], "yaw": -7, "roll": 0, "sway": [2, 2.3] },
+			"hands": { "left": { "at": [-22, 286, 20], "voice": { "shift": [-4, 26] } }, "right": { "at": [448, 176, 40], "voice": { "shift": [4, 34] } } },
+			"solids": {
+				"mouth": null,
+				"mouth2": null,
+				"open": { "on": "red", "at": [210, 103, 93], "size": [25, 6, 8], "colour": "ink", "drift": [13, 6], "voice": { "grow": [0.1, 3] } }
+			}
+		},
 		"happy": {
 			"hold": { "hop": [130, 0.9] },
 			"eyes": { "*": {"lower": 1} },
@@ -30,7 +47,7 @@
 			"solids": {
 				"mouth": null,
 				"mouth2": null,
-				"open": { "at": [210, 98, 91], "size": [27, 22, 9], "colour": "ink", "drift": [13, 6] },
+				"open": { "voice": { "grow": [0.05, 0.5] }, "at": [210, 98, 91], "size": [27, 22, 9], "colour": "ink", "drift": [13, 6] },
 				"tongue": { "at": [210, 107, 96], "size": [17, 10, 8], "colour": "cheek", "drift": [13, 6] }
 			}
 		},
@@ -40,7 +57,7 @@
 			"solids": {
 				"mouth": null,
 				"mouth2": null,
-				"open": { "at": [210, 98, 91], "size": [27, 22, 9], "colour": "ink", "drift": [13, 6] },
+				"open": { "voice": { "grow": [0.05, 0.5] }, "at": [210, 98, 91], "size": [27, 22, 9], "colour": "ink", "drift": [13, 6] },
 				"tongue": { "at": [210, 107, 96], "size": [17, 10, 8], "colour": "cheek", "drift": [13, 6] }
 			}
 		},
@@ -53,6 +70,7 @@
 			"hands": { "left": {"at": [-22, 380, 10]}, "right": {"at": [446, 300, 20]} },
 			"solids": {
 				"mouth": {
+					"voice": { "shift": [0, -7] },
 					"kind": "roll",
 					"at": [188, 106, 94],
 					"by": [210, 80, 94],
@@ -73,6 +91,7 @@
 			"hands": { "left": {"at": [-22, 320, 30]}, "right": {"at": [446, 250, 40]} },
 			"solids": {
 				"mouth": {
+					"voice": { "shift": [0, -7] },
 					"kind": "roll",
 					"at": [190, 100, 94],
 					"by": [210, 94, 94],
@@ -87,32 +106,32 @@
 		"surprised": {
 			"eyes": { "*": {"size": [24, 28, 13]} },
 			"hands": { "left": {"at": [-22, 210, 20]}, "right": {"at": [446, 120, 20]} },
-			"solids": { "mouth": null, "mouth2": null, "open": {"at": [210, 104, 93], "size": [10, 11, 7], "colour": "ink", "drift": [13, 6]} }
+			"solids": { "mouth": null, "mouth2": null, "open": { "voice": { "grow": [0.05, 0.5] }, "at": [210, 104, 93], "size": [10, 11, 7], "colour": "ink", "drift": [13, 6]} }
 		},
 		"sleepy": {
 			"eyes": { "*": {"upper": 0.6} },
-			"solids": { "mouth": null, "mouth2": null, "open": {"at": [210, 104, 93], "size": [10, 11, 7], "colour": "ink", "drift": [13, 6]} }
+			"solids": { "mouth": null, "mouth2": null, "open": { "voice": { "grow": [0.05, 0.5] }, "at": [210, 104, 93], "size": [10, 11, 7], "colour": "ink", "drift": [13, 6]} }
 		},
 		"think": {
 			"hold": { "bend": 0.1 },
 			"hands": { "right": {"at": [332, 258, 96]} },
 			"solids": {
-				"mouth": { "kind": "roll", "at": [202, 102, 94], "by": [218, 86, 94], "to": [236, 97, 94], "thick": [5.5, 5.5, 5.5], "colour": "ink", "drift": [13, 6] },
+				"mouth": { "voice": { "shift": [0, -7] }, "kind": "roll", "at": [202, 102, 94], "by": [218, 86, 94], "to": [236, 97, 94], "thick": [5.5, 5.5, 5.5], "colour": "ink", "drift": [13, 6] },
 				"mouth2": null
 			}
 		},
 		"sleep": {
 			"hold": { "squash": 0.74 },
 			"hands": { "left": {"at": [-22, 430, 20]}, "right": {"at": [500, 262, 50]} },
-			"solids": { "mouth": null, "mouth2": null, "open": {"at": [210, 104, 93], "size": [10, 11, 7], "colour": "ink", "drift": [13, 6]} }
+			"solids": { "mouth": null, "mouth2": null, "open": { "voice": { "grow": [0.05, 0.5] }, "at": [210, 104, 93], "size": [10, 11, 7], "colour": "ink", "drift": [13, 6]} }
 		},
 		"held": {
 			"hold": { "roll": 17, "squash": 1.08, "pull": [65, -40, -34, -120, 135], "grip": [45, -25, 0] },
 			"hands": { "left": {"at": [4, 14, 30]}, "right": {"at": [462, 150, 20]} },
 			"solids": {
 				"open": null,
-				"mouth": { "kind": "roll", "at": [182, 102, 94], "by": [196, 80, 94], "to": [210, 98, 94], "thick": [5.5, 5.5, 5.5], "colour": "ink", "drift": [13, 6] },
-				"mouth2": { "kind": "roll", "at": [210, 98, 94], "by": [224, 116, 94], "to": [238, 96, 94], "thick": [5.5, 5.5, 5.5], "colour": "ink", "drift": [13, 6] }
+				"mouth": { "voice": { "shift": [0, -7] }, "kind": "roll", "at": [182, 102, 94], "by": [196, 80, 94], "to": [210, 98, 94], "thick": [5.5, 5.5, 5.5], "colour": "ink", "drift": [13, 6] },
+				"mouth2": { "voice": { "shift": [0, -7] }, "kind": "roll", "at": [210, 98, 94], "by": [224, 116, 94], "to": [238, 96, 94], "thick": [5.5, 5.5, 5.5], "colour": "ink", "drift": [13, 6] }
 			}
 		},
 		"fall": { "hands": {"left": {"at": [-22, 180, 10]}, "right": {"at": [446, 110, 20]}} },

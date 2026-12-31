@@ -12,7 +12,7 @@ use crate::clay::{Apart, Ball, Body, Clay, Hold, Roll};
 use crate::figure::{Doing, Face, Figure};
 use crate::life::{HANGS, HEIGHT};
 use crate::wire::Work;
-use crate::look::{self, Beat, Brow, Eye, EyeKind, Fingers, Hand, HandKind, Look, Move, Solid, SolidKind};
+use crate::look::{self, Voice, Beat, Brow, Eye, EyeKind, Fingers, Hand, HandKind, Look, Move, Solid, SolidKind};
 use crate::space::{DEGREE, Turn, UPRIGHT, V3, add, between, both, cross, long, mix, pitch, roll, sub, times, turned, unit, yaw};
 
 /// Room for him in every pose: the canvas is this wide and high in his own points, the ground this far from its top.
@@ -99,7 +99,7 @@ impl Worn {
     pub fn is_quick(&self, f: &Figure) -> bool {
         const FAST: f32 = 1.3;
         let any = |moves: &[Move]| moves.iter().any(|m| m.every < FAST && (m.within.is_empty() || m.within.iter().any(|name| f.is(name))));
-        !self.settled || f.face == Face::Think && self.moving(any)
+        !self.settled || matches!(f.face, Face::Think | Face::Hears) && self.moving(any)
     }
 
     /// Goes on towards what `figure` asks for.
@@ -115,17 +115,7 @@ impl Worn {
     }
 
     fn to(&mut self, figure: &Figure) -> Rc<Look> {
-        let feels = match figure.face {
-            Face::Calm => "",
-            Face::Happy => "happy",
-            Face::Love => "love",
-            Face::Sad => "sad",
-            Face::Angry => "angry",
-            Face::Surprised => "surprised",
-            Face::Sleepy => "sleepy",
-            Face::Think => "think",
-            Face::Asleep => "sleep",
-        };
+        let feels = if figure.face == Face::Calm { "" } else { figure.face.name() };
         let does = match figure.doing {
             Doing::Walk => "walk",
             Doing::Sit => "sit",
@@ -227,8 +217,9 @@ impl Worn {
         };
         if own.sway[0] > 0.0 && f.moves() {
             let quick = TAU / own.sway[1];
-            o.roll -= own.sway[0] * DEGREE * f.sway(quick, 0.0);
-            o.bend += own.sway[0] * 0.0025 * f.sway(quick, 0.9);
+            let far = own.sway[0] * if f.face == Face::Listens { f.play() } else { 1.0 };
+            o.roll -= far * DEGREE * f.sway(quick, 0.0);
+            o.bend += far * 0.0025 * f.sway(quick, 0.9);
         }
         if own.hop[0] > 0.0 && (f.doing == Doing::Cheer || f.beat.is_some()) {
             let (high, squat) = f.hop(own.hop[1]);
@@ -243,7 +234,7 @@ impl Worn {
         }
         for (which, id) in ["red", "blue", "yellow"].into_iter().enumerate() {
             if let Some(Some(b)) = self.now.blocks.get(id) {
-                let (turn, by) = moved(&b.moves, f);
+                let Moved { turn, by, .. } = moved(&b.moves, b.voice.as_ref(), f);
                 let around = [b.around[0] - 280.0, 560.0 - b.around[1], 0.0];
                 o.blocks[which] = Apart { turn: roll(-(b.turn + turn) * DEGREE), around, by: [b.by[0] + by[0], by[1] - b.by[1], b.by[2]] };
             }
@@ -316,16 +307,32 @@ pub fn poses() -> Vec<(&'static str, Figure)> {
         ("dizzy", doing(Doing::Dizzy)),
         ("wave", Figure { wave: 1.0, ..Figure::default() }),
         ("habit", Figure { habit: 1.0, ..Figure::default() }),
+        ("listens", Figure { stirs: 1.0, ..face(Face::Listens) }),
+        ("hears", face(Face::Hears)),
+        ("speaks", Figure { loud: 1.0, ..face(Face::Speaks) }),
     ]
 }
 
-/// How far `moves` have taken something now: turned, and shifted.
-fn moved(moves: &[Move], f: &Figure) -> (f32, [f32; 2]) {
-    let mut all = (0.0, [0.0; 2]);
+/// How far something has gone from its place by itself: turned, shifted, and how much larger it is, each way.
+struct Moved {
+    turn: f32,
+    by: [f32; 2],
+    size: V3,
+}
+
+/// How far `moves` and what he says have taken something now.
+fn moved(moves: &[Move], voice: Option<&Voice>, f: &Figure) -> Moved {
+    let mut all = Moved { turn: 0.0, by: [0.0; 2], size: [1.0; 3] };
     for m in moves.iter().filter(|m| m.within.is_empty() || m.within.iter().any(|name| f.is(name))) {
         let k = f.t / m.every - m.after;
         let k = f.play() * if m.one_way { 0.5 - 0.5 * (k * TAU).cos() } else { (k * TAU).sin() };
-        all = (all.0 + m.turn * k, [all.1[0] + m.shift[0] * k, all.1[1] + m.shift[1] * k]);
+        all.turn += m.turn * k;
+        all.by = [all.by[0] + m.shift[0] * k, all.by[1] + m.shift[1] * k];
+    }
+    if let Some(v) = voice.filter(|v| f.loud > 0.0 && f.sentence % u32::from(v.turns[1]) == u32::from(v.turns[0]) - 1) {
+        all.turn += v.turn * f.loud;
+        all.by = [all.by[0] + v.shift[0] * f.loud, all.by[1] + v.shift[1] * f.loud];
+        all.size = [1.0 + v.grow[0] * f.loud, 1.0 + v.grow[1] * f.loud, 1.0];
     }
     all
 }
@@ -464,7 +471,7 @@ impl Places<'_> {
         // The arm of his left side is on the viewer's left.
         let left = hand.shoulder[0] < 210.0;
         let side = if left { -1.0 } else { 1.0 };
-        let (swing, by) = moved(&hand.moves, f);
+        let Moved { turn: swing, by, .. } = moved(&hand.moves, hand.voice.as_ref(), f);
         let mut to = self.at(&hand.on, [hand.at[0] + by[0], hand.at[1] - by[1], hand.at[2]]).0;
         if !f.floats() {
             // A hand rests on the ground, it doesn't go in.
@@ -526,7 +533,7 @@ impl Places<'_> {
     }
 
     fn brow(&self, brow: &Brow, clay: &mut Clay) {
-        let (turn, by) = moved(&brow.moves, self.f);
+        let Moved { turn, by, .. } = moved(&brow.moves, brow.voice.as_ref(), self.f);
         // Its outer end is the left one on his left.
         let outwards = if brow.at[0] < 210.0 { -1.0 } else { 1.0 };
         let (s, c) = ((brow.lean * outwards + turn) * DEGREE).sin_cos();
@@ -536,7 +543,8 @@ impl Places<'_> {
     }
 
     fn solid(&self, solid: &Solid, clay: &mut Clay) {
-        let (lean, by) = moved(&solid.moves, self.f);
+        let Moved { turn: lean, by, size: grown } = moved(&solid.moves, solid.voice.as_ref(), self.f);
+        let size = [0, 1, 2].map(|i| solid.size[i] * grown[i]);
         // What moves a roll turns it around its start.
         let (s, c) = (lean * DEGREE).sin_cos();
         let go = |p: V3| {
@@ -548,12 +556,12 @@ impl Places<'_> {
         let own = both(&turn, &both(&roll(-(solid.turn[2] + lean) * DEGREE), &both(&yaw(solid.turn[1] * DEGREE), &pitch(solid.turn[0] * DEGREE))));
         let colour = self.look.colour(&solid.colour);
         let seed = solid.at[0] * 0.013 + solid.at[1] * 0.007 + 1.0;
-        let largest = solid.size[0].max(solid.size[1]);
+        let largest = size[0].max(size[1]);
         // Enough corners that its outline is round at his size.
         let across = ((largest / 5.0) as u16 + 5).clamp(6, 16);
         match solid.kind {
-            SolidKind::Ball => clay.ball(at, solid.size, &own, colour, Ball { seed, fine: (across, across / 2 + 1), gloss: solid.shine, ..Ball::default() }),
-            SolidKind::Bar => clay.bar(at, times(solid.size, 0.5), solid.round, &own, colour, Ball { seed, fine: (0, 0), gloss: solid.shine, ..Ball::default() }),
+            SolidKind::Ball => clay.ball(at, size, &own, colour, Ball { seed, fine: (across, across / 2 + 1), gloss: solid.shine, ..Ball::default() }),
+            SolidKind::Bar => clay.bar(at, times(size, 0.5), solid.round, &own, colour, Ball { seed, fine: (0, 0), gloss: solid.shine, ..Ball::default() }),
             SolidKind::Roll => {
                 let to = solid.onto.as_deref().map_or_else(|| self.at(&solid.on, go(solid.to)).0, |onto| self.at(onto, solid.to).0);
                 let by = self.at(&solid.on, go(solid.by)).0;
@@ -569,7 +577,7 @@ impl Places<'_> {
 
     fn eye(&self, eye: &Eye, clay: &mut Clay) {
         let f = self.f;
-        let (_, by) = moved(&eye.moves, f);
+        let Moved { by, size: grown, .. } = moved(&eye.moves, eye.voice.as_ref(), f);
         let (middle, turn) = self.at(&eye.on, [eye.at[0] + by[0], eye.at[1] - by[1], eye.at[2]]);
         if let Some([x, y, foot, end]) = eye.stalk {
             let foot_at = self.at(&eye.on, [x, y, 0.0]).0;
@@ -580,7 +588,7 @@ impl Places<'_> {
         if eye.kind == EyeKind::Dot {
             return self.dot(eye, clay, ink);
         }
-        let (size, lid) = (eye.size, self.look.colour(&eye.lid));
+        let (size, lid) = ([0, 1, 2].map(|i| eye.size[i] * grown[i]), self.look.colour(&eye.lid));
         let upper = eye.upper.max(shut(eye, f));
         let seed = eye.at[0];
         let closed = upper > 0.93;

@@ -10,12 +10,40 @@
 		"hair": "#6a5558",
 		"coffee": "#5d3a28"
 	},
-	"blocks": { "red": {"colour": "red"}, "blue": {"colour": "blue"}, "yellow": {"colour": "yellow"} },
+	"blocks": { "red": { "around": [14, 140], "voice": { "turn": -8.5 }, "colour": "red"}, "blue": {"colour": "blue"}, "yellow": {"colour": "yellow"} },
 	"hands": {
 		"left": { "arm": "blue", "shoulder": [8, 205, 0], "at": [-34, 430, 30], "turn": 58, "fingers": "fist", "bend": -62 },
 		"right": { "arm": "red", "shoulder": [412, 205, 0], "at": [490, 236, 74], "turn": 172, "fingers": "rest", "bend": -34, "flip": true }
 	},
 	"when": {
+		"listens": {
+			"hold": { "gaze": [-0.04, 0.06], "yaw": -7, "roll": 3, "bend": 0.04, "sway": [2.2, 2] },
+			"brows": { "*": { "lean": 8, "lift": 9, "moves": [{ "shift": [0, 8], "every": 1 }] } }
+		},
+		"hears": {
+			"hold": { "gaze": [-0.04, 0.02], "yaw": -10, "roll": 7, "bend": 0.08, "pitch": 8 },
+			"eyes": { "*": { "upper": 0, "lower": 0 } },
+			"brows": { "*": { "lean": 8, "lift": 26, "moves": [{ "shift": [0, 5], "every": 1.5 }] } },
+			"hands": {
+				"left": { "at": [-34, 430, 30], "turn": 58, "fingers": "fist", "bend": -62 },
+				"right": { "at": [474, 84, 78], "turn": -34, "fingers": "open", "bend": -30, "elbow": [60, 10, 10], "moves": [] }
+			}
+		},
+		"speaks": {
+			"hold": { "gaze": [-0.04, 0.05], "yaw": -7, "roll": 0, "sway": [2, 2.3] },
+			"brows": { "*": { "lean": 4, "lift": 8, "voice": { "shift": [0, 14] } } },
+			"hands": {
+				"right": {
+					"at": [556, 262, 110],
+					"turn": 38,
+					"fingers": "open",
+					"bend": 24,
+					"elbow": [0, 0, 40],
+					"moves": [{ "turn": 10, "every": 1.7 }],
+					"voice": { "shift": [5, 20] }
+				}
+			}
+		},
 		"happy": {
 			"hold": { "hop": [95, 1.05] },
 			"eyes": { "*": {"lower": 0.34} },

@@ -14,10 +14,13 @@
 		"jitter": 4
 	},
 	"blocks": {
+		"blue": { "voice": { "shift": [0, 7], "turns": [2, 3] } },
 		"red": {
+			"voice": { "turn": -1.6, "shift": [0, 7], "turns": [1, 3] },
 			"around": [210, 140]
 		},
 		"yellow": {
+			"voice": { "shift": [0, 20], "turns": [3, 3] },
 			"around": [490, 560]
 		}
 	},
@@ -184,6 +187,100 @@
 		}
 	},
 	"when": {
+		"listens": {
+			"hold": { "gaze": [-0.04, 0.06], "yaw": -7, "roll": 3, "bend": 0.04, "sway": [2.2, 2] },
+			"eyes": {
+				"r1": { "upper": 0.2, "lower": 0, "tilt": -6 },
+				"r2": { "upper": 0.2, "lower": 0, "tilt": 6 },
+				"b1": { "upper": 0, "lower": 0 },
+				"b2": { "upper": 0, "lower": 0 },
+				"y1": { "upper": 0, "lower": 0 },
+				"y2": { "upper": 0, "lower": 0 }
+			},
+			"brows": { "*": { "lift": 0 }, "r1": { "lean": -3, "lift": 6 }, "r2": { "lean": 3, "lift": 6 } },
+			"solids": {
+				"mr": {
+					"kind": "roll",
+					"on": "red",
+					"at": [111, 112.95, 79],
+					"by": [140, 117.6, 79],
+					"to": [169, 112.95, 79],
+					"thick": [5.5, 5.5, 5.5],
+					"colour": "ink"
+				},
+				"mb": { "kind": "roll", "on": "blue", "at": [49, 282, 79], "by": [72, 282, 79], "to": [95, 282, 79], "thick": [5.5, 5.5, 5.5], "colour": "ink" },
+				"my": {
+					"kind": "roll",
+					"on": "yellow",
+					"at": [464, 408.5, 79],
+					"by": [490, 424, 79],
+					"to": [516, 408.5, 79],
+					"thick": [5.5, 5.5, 5.5],
+					"colour": "ink"
+				}
+			}
+		},
+		"hears": {
+			"hold": { "gaze": [-0.04, 0.02], "yaw": -10, "roll": 4, "bend": 0.08, "pitch": 8 },
+			"blocks": {
+				"red": { "turn": 3, "by": [0, 0, 0], "moves": [] },
+				"blue": { "turn": 1.5, "by": [0, 0, 0], "moves": [], "around": [70, 560] },
+				"yellow": { "turn": -5, "by": [0, 0, 0], "moves": [] }
+			},
+			"eyes": {
+				"r1": { "upper": 0, "lower": 0, "tilt": 0 },
+				"r2": { "upper": 0, "lower": 0, "tilt": 0 },
+				"b1": { "upper": 0, "lower": 0 },
+				"b2": { "upper": 0, "lower": 0 },
+				"y1": { "upper": 0, "lower": 0 },
+				"y2": { "upper": 0, "lower": 0 }
+			},
+			"brows": { "*": { "lift": 0 }, "r1": { "lean": 3, "lift": 20 }, "r2": { "lean": -3, "lift": 20 } },
+			"hands": {
+				"boss": { "at": [474, 40, 80], "turn": -30, "fingers": "open", "moves": [], "elbow": [70, 20, 20] },
+				"hold1": { "at": [-44, 196, 80], "turn": 30, "fingers": "open", "moves": [], "elbow": [-60, 40, 10] },
+				"hold2": { "at": [352, 352, 52], "turn": 0, "fingers": "rest", "moves": [], "elbow": [26, 26, 30] },
+				"kid": { "at": [600, 312, 70], "turn": -26, "fingers": "open", "moves": [] }
+			},
+			"solids": {
+				"mr": { "kind": "roll", "on": "red", "at": [111, 114, 79], "by": [140, 114, 79], "to": [169, 114, 79], "thick": [5.5, 5.5, 5.5], "colour": "ink" },
+				"mb": { "kind": "roll", "on": "blue", "at": [49, 282, 79], "by": [72, 282, 79], "to": [95, 282, 79], "thick": [5.5, 5.5, 5.5], "colour": "ink" },
+				"my": {
+					"kind": "roll",
+					"on": "yellow",
+					"at": [464, 410.25, 79],
+					"by": [490, 418, 79],
+					"to": [516, 410.25, 79],
+					"thick": [5.5, 5.5, 5.5],
+					"colour": "ink"
+				}
+			}
+		},
+		"speaks": {
+			"hold": { "gaze": [-0.04, 0.05], "yaw": -7, "roll": 0, "sway": [0, 2.3] },
+			"eyes": {
+				"r1": { "upper": 0.16, "lower": 0, "tilt": -6 },
+				"r2": { "upper": 0.16, "lower": 0, "tilt": 6 },
+				"b1": { "upper": 0, "lower": 0 },
+				"b2": { "upper": 0, "lower": 0 },
+				"y1": { "upper": 0, "lower": 0 },
+				"y2": { "upper": 0, "lower": 0 }
+			},
+			"brows": { "*": { "lift": 0 }, "r1": { "lean": -3, "lift": 8 }, "r2": { "lean": 3, "lift": 8 } },
+			"hands": {
+				"boss": { "at": [548, 150, 100], "turn": 60, "fingers": "open", "moves": [], "elbow": [10, -30, 40], "voice": { "shift": [8, 22], "turns": [1, 3] } },
+				"hold1": { "voice": { "shift": [-6, 22], "turns": [2, 3] } },
+				"kid": { "at": [636, 300, 50], "turn": 20, "fingers": "open", "moves": [], "voice": { "shift": [6, 26], "turns": [3, 3] } }
+			},
+			"solids": {
+				"mr": null,
+				"mb": null,
+				"my": null,
+				"mro": { "on": "red", "at": [140, 116, 80], "size": [31, 4, 7], "colour": "ink", "voice": { "grow": [0.05, 3.6], "turns": [1, 3] } },
+				"mbo": { "on": "blue", "at": [72, 285, 80], "size": [25, 4, 7], "colour": "ink", "voice": { "grow": [0.05, 3.6], "turns": [2, 3] } },
+				"myo": { "on": "yellow", "at": [490, 415, 80], "size": [27, 4, 7], "colour": "ink", "voice": { "grow": [0.05, 3.6], "turns": [3, 3] } }
+			}
+		},
 		"happy": {
 			"hold": {
 				"hop": [0, 1]

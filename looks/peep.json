@@ -17,6 +17,15 @@
 		"right": { "kind": "paddle", "colour": "blue", "at": [512, 246, 56], "shoulder": [414, 190, 0] }
 	},
 	"when": {
+		"hears": {
+			"eyes": { "one": { "upper": 0, "lower": 0, "pupil": 0.56 } },
+			"hands": { "right": { "at": [486, 30, 60], "turn": -34, "fingers": "open", "bend": -20, "elbow": [60, 10, 10], "moves": [] } }
+		},
+		"speaks": {
+			"hands": {
+				"right": { "at": [560, 250, 90], "turn": 38, "fingers": "open", "bend": 24, "elbow": [0, 0, 40], "moves": [], "voice": { "shift": [5, 20] } }
+			}
+		},
 		"happy": {
 			"hold": { "hop": [90, 0.95] },
 			"eyes": { "one": {"upper": 0.05, "lower": 0.42} },

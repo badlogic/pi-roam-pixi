@@ -7,7 +7,7 @@ use crate::NAME;
 use crate::bar::{Bar, Switch};
 use crate::life::{Life, News, POSE, Place};
 use crate::clay::Clay;
-use crate::figure::Figure;
+use crate::figure::{Aloud, Figure};
 use crate::mind::{Mind, Turn};
 use crate::form::{BASE, CANVAS, Worn, afford};
 use crate::sound::{Mic, Sound};
@@ -89,6 +89,9 @@ pub struct App {
     said: Vec<Said>,
     worn: Option<Worn>,
     mind: Mind,
+    aloud: Aloud,
+    /// Until when he still speaks or hears, on his clock: a gap between two words is none.
+    aloud_until: f32,
     figure: Figure,
     /// When the pose shown was taken, on his clock.
     since: f32,
@@ -140,6 +143,8 @@ impl App {
             said: Vec::new(),
             worn: None,
             mind: Mind::default(),
+            aloud: Aloud::Nothing,
+            aloud_until: 0.0,
             figure: Figure::default(),
             since: -1.0,
             clay: Clay::default(),
@@ -173,13 +178,14 @@ impl App {
             self.here = true;
             self.life.enter(world);
         }
-        self.life.talking = self.word.is_some() || !self.asks.is_empty();
+        self.life.talking = self.word.is_some() || !self.asks.is_empty() || self.talk.on;
         self.life.lively = !world.still;
         self.life.step(seconds, world);
         self.hear(world);
+        let speaks = self.sound.plays();
+        self.talk_aloud(speaks);
         self.think();
         self.tell_mic();
-        let speaks = self.sound.plays();
         if let (true, Some(Bubble { until: Some(until), .. })) = (speaks, &mut self.word) {
             // It stays as long as he says it, and a moment more.
             *until = until.max(self.life.time + 1.5);
@@ -219,11 +225,29 @@ impl App {
         self.drawn = 0.0;
     }
 
+    /// What goes on aloud between him and a person now.
+    fn talk_aloud(&mut self, speaks: bool) {
+        let Talk { on, mic, hears, .. } = self.talk;
+        let time = self.life.time;
+        let (now, stays) = match () {
+            () if speaks => (Aloud::Speaks, 0.3),
+            () if hears => (Aloud::Hears, 0.5),
+            // What stood until now goes on over a gap; not when the conversation is over.
+            () if time < self.aloud_until && (on || self.aloud == Aloud::Speaks) => return,
+            () if on && mic => (Aloud::Listens, 0.0),
+            () => (Aloud::Nothing, 0.0),
+        };
+        self.aloud = now;
+        self.aloud_until = time + stays;
+    }
+
     /// Goes on thinking: another beat when it is time. With less motion he only has the face of it.
     fn think(&mut self) {
         let (Some(worn), true) = (&self.worn, self.mind.is_on()) else { return };
         let life = &mut self.life;
-        if !life.lively || !matches!(life.place, Place::Ground | Place::Top { .. }) {
+        // While he speaks or somebody speaks to him he does nothing else, and begins anew after.
+        let talks = matches!(self.aloud, Aloud::Speaks | Aloud::Hears);
+        if talks || !life.lively || !matches!(life.place, Place::Ground | Place::Top { .. }) {
             life.stop_pacing();
             return self.mind.rest(life.time);
         }
@@ -243,7 +267,7 @@ impl App {
     /// Takes his next pose when it is time; whether there is another picture of him.
     fn pose(&mut self) -> bool {
         let Some(worn) = &mut self.worn else { return false };
-        let next = Figure::of(&self.life, &self.mind, &self.figure, &mut self.since, |face| worn.plays(face), worn.is_quick(&self.figure));
+        let next = Figure::of(&self.life, &self.mind, self.aloud, &self.figure, &mut self.since, |face| worn.plays(face), worn.is_quick(&self.figure));
         let another = next.is_some_and(|next| next != self.figure || !worn.settled());
         if another || self.drawn != self.life.unit {
             self.figure = next.unwrap_or(self.figure);
@@ -288,6 +312,11 @@ impl App {
     /// What he shows of the session's work.
     pub fn work(&self) -> Option<String> {
         self.mind.work.map(|work| format!("{work:?}").to_lowercase())
+    }
+
+    /// What his face says, by the name his look has for it.
+    pub fn face(&self) -> &'static str {
+        self.figure.face.name()
     }
 
     /// Which beat of his thinking he is at.
@@ -1176,6 +1205,91 @@ mod tests {
         app.release(&world);
         run(&mut app, 4.0, &world);
         assert!(app.beat().is_some());
+    }
+
+    /// A conversation with somebody who wears a look that moves in every mood, his voice in one's hand.
+    fn talker(world: &World) -> (App, std::rc::Rc<std::cell::RefCell<Heard>>) {
+        let heard = std::rc::Rc::<std::cell::RefCell<Heard>>::default();
+        let mut app = App::new(3, Box::new(heard.clone()));
+        let mut look = plain();
+        look["blocks"]["red"]["voice"] = json!({ "turn": -8 });
+        look["blocks"]["blue"]["moves"] = json!([{ "turn": 1, "every": 2 }]);
+        look["thinks"] = json!({ "stares": { "lasts": [2, 2] } });
+        ask(&mut app, 0, json!({ "do": "wear", "look": look, "size": 1 }), world);
+        run(&mut app, 3.0, world);
+        ask(&mut app, 1, json!({ "do": "talk", "can": true, "on": true, "mic": true, "voice": true, "key": "m" }), world);
+        run(&mut app, 1.0, world);
+        (app, heard)
+    }
+
+    #[test]
+    fn he_shows_who_speaks_and_that_comes_before_what_he_thinks_about() {
+        let world = desk();
+        let (mut app, heard) = talker(&world);
+        let shows = |app: &mut App, seconds: f32| {
+            run(app, seconds, &world);
+            app.face()
+        };
+        assert_eq!(shows(&mut app, 0.5), "listens");
+        ask(&mut app, 2, json!({ "do": "hears", "on": true }), &world);
+        assert_eq!(shows(&mut app, 0.3), "hears");
+        ask(&mut app, 3, json!({ "do": "hears", "on": false }), &world);
+        assert_eq!(shows(&mut app, 0.2), "hears", "between two words");
+        ask(&mut app, 4, json!({ "do": "busy", "on": true }), &world);
+        assert_eq!(shows(&mut app, 1.5), "think");
+        assert!(app.beat().is_some());
+        heard.borrow_mut().plays = true;
+        assert_eq!(shows(&mut app, 0.3), "speaks");
+        assert_eq!((app.beat(), app.figure.sign), (None, None));
+        heard.borrow_mut().plays = false;
+        assert_eq!(shows(&mut app, 1.0), "think", "the session still works");
+        ask(&mut app, 5, json!({ "do": "busy", "on": false }), &world);
+        assert_eq!(shows(&mut app, 0.5), "listens");
+        // A mood goes first, but his mouth moves in it.
+        ask(&mut app, 6, json!({ "do": "mood", "mood": "happy", "seconds": 5 }), &world);
+        heard.borrow_mut().plays = true;
+        assert_eq!(shows(&mut app, 1.0), "happy");
+        let mut loudest = 0.0_f32;
+        for _ in 0..90 {
+            app.frame(STEP, &world);
+            loudest = loudest.max(app.figure.loud);
+        }
+        assert!(loudest > 0.5, "{loudest}");
+    }
+
+    #[test]
+    fn listening_he_stays_awake_and_where_he_is_and_costs_no_more_than_at_rest() {
+        let mut world = desk();
+        world.windows.clear();
+        let (mut app, _) = talker(&world);
+        let at = app.life.feet;
+        let (drawn, _) = run(&mut app, 300.0, &world);
+        assert_eq!((app.face(), app.life.feet), ("listens", at));
+        assert!(drawn < 300 * 4, "{drawn} pictures in five minutes");
+        // Picked up he is held, and listens again where he was put.
+        let middle = app.life.middle();
+        app.press(middle);
+        app.drag(point(middle.x - 80.0, middle.y - 120.0));
+        app.frame(STEP, &world);
+        assert_eq!(app.face(), "surprised");
+        app.release(&world);
+        run(&mut app, 3.0, &world);
+        assert_eq!(app.face(), "listens");
+        ask(&mut app, 2, json!({ "do": "talk", "can": true, "on": false, "mic": false, "voice": false, "key": "m" }), &world);
+        run(&mut app, 0.5, &world);
+        assert_eq!(app.face(), "calm");
+    }
+
+    #[test]
+    fn with_less_motion_he_has_the_face_of_it_and_his_mouth_is_still() {
+        let mut world = desk();
+        world.still = true;
+        let (mut app, heard) = talker(&world);
+        heard.borrow_mut().plays = true;
+        run(&mut app, 2.0, &world);
+        assert_eq!((app.face(), app.figure.loud), ("speaks", 0.0));
+        let (drawn, _) = run(&mut app, 20.0, &world);
+        assert!(drawn < 20 * 3, "{drawn} pictures in twenty seconds");
     }
 
     #[test]
