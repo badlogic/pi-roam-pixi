@@ -7,6 +7,7 @@ export const messages = pixiPlugin.messages({
 	en: {
 		kindTitle: NAME,
 		view: NAME,
+		lookTitle: `${NAME}'s look`,
 		tickRead: "See",
 		tickEdit: "Let out and take in",
 		away: `${NAME} is in.`,
@@ -36,6 +37,7 @@ export const messages = pixiPlugin.messages({
 	de: {
 		kindTitle: NAME,
 		view: NAME,
+		lookTitle: `${NAME}s Aussehen`,
 		tickRead: "Sehen",
 		tickEdit: "Herauslassen und hereinholen",
 		away: `${NAME} ist drinnen.`,

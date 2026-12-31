@@ -28,7 +28,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { CreatureKind, Creatures, PIXI_SWITCHES, PixiToolsKind, Whereabouts } from "./contract.ts";
+import { CreatureKind, Creatures, LookKind, PIXI_SWITCHES, PixiToolsKind, Whereabouts } from "./contract.ts";
 import { serveKeeper } from "./keeper.ts";
 import { messages } from "./messages.ts";
 import { NAME } from "./name.ts";
@@ -65,6 +65,10 @@ export default defineFacet((host) => {
 			if ((await until(kind, (now) => now !== undefined, ctx)) !== SessionWorkspace.name)
 				throw invalid("args", `${NAME} belongs in a session`, { message: messages.message("notASession") });
 		},
+	});
+
+	thingServer(host, LookKind, {
+		implement: ({ self }) => ({ wears: () => self.derive([], () => "Buddy") }),
 	});
 
 	host.serve(CreatureState, ({ creature }, self) => {

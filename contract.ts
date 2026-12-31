@@ -47,6 +47,22 @@ export const Creatures = pixiPlugin.selection("creatures", {
 	sort: [{ by: "name", dir: "asc" }],
 });
 
+/**
+ * How he looks, everywhere in this Pi: one thing in Global, made by the plugin, which every session's creature wears. Its view
+ * opens beside a conversation. People who are Editor in Global change it there, agents through their tools.
+ */
+export const LookKind = pixiPlugin.thing("look", {
+	version: 1,
+	state: { wears: str() },
+	ticks: {
+		read: { label: messages.message("tickRead"), for: "all", gives: ["wears"], atLeast: viewer },
+	},
+	seed: { name: `${NAME}'s look`, input: {} },
+});
+
+/** Its view. */
+export const LookView = pixiPlugin.view("look");
+
 /** The tools' switches, in the order Settings shows them. */
 export const PIXI_SWITCHES = ["come", "leave", "look", "say", "ask", "go", "mood"] as const;
 
