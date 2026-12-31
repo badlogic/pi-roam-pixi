@@ -137,7 +137,7 @@ export function spokenOf(text: string): string[] {
 	const out: string[] = [];
 	let length = 0;
 	for (const sentence of new SpeechChunker().push(text, true)) {
-		length += sentence.length;
+		length += sentence.length + 1;
 		if (length > SPOKEN_MAX && out.length > 0) break;
 		out.push(sentence.slice(0, SPOKEN_MAX));
 	}
