@@ -166,6 +166,23 @@ export class World {
 		return this.edit(session, (edit, ctx) => edit.setOut({ out }, ctx));
 	}
 
+	/** What `read` finds on the creature of `session`, as the owner sees him. */
+	read<T>(session: SessionId, read: (creature: Seen) => Promise<T>): Promise<T> {
+		return this.as(async (ctx) => {
+			const seen = await seenOf(session, ctx);
+			await until(seen.saved, (now) => now !== undefined, within("what he is", ctx));
+			return read(seen);
+		});
+	}
+
+	/** Makes a creature in `session`, as the owner. */
+	makePixi(session: SessionId): Promise<void> {
+		return this.as(async (ctx) => {
+			const place = withTicks(await ctx.get(Workspace, { workspace: session as unknown as WorkspaceId }), "make")!;
+			await place.makeThing({ kind: CreatureKind.name, name: "Pixi", input: {} }, ctx);
+		});
+	}
+
 	/** Does something to the creature of `session` as the owner. */
 	edit(session: SessionId, act: (edit: Edit, ctx: Ctx<PiRoamPrincipal>) => Promise<unknown>): Promise<void> {
 		return this.as(async (ctx) => {
@@ -209,6 +226,11 @@ async function creatureIdOf(session: SessionId, ctx: Ctx<PiRoamPrincipal>): Prom
 	const { rows } = await until(held.list, (list) => list.rows.length > 0, within("the creature", ctx));
 	return idOf(CreatureKind, rows[0]!)!;
 }
+
+/** The creature as somebody who may see it has it. */
+type Seen = Awaited<ReturnType<typeof seenOf>>;
+const seenOf = async (session: SessionId, ctx: Ctx<PiRoamPrincipal>) =>
+	withTicks(await creatureOf(session, ctx), "read")!;
 
 /** What somebody who may change the creature does with it. */
 type Edit = Awaited<ReturnType<typeof editOf>>;

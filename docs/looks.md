@@ -59,7 +59,8 @@ JSON but beside it: `look_change({ look: "monday", eyes: "drama" })`, and the ch
 | `hands` | up to 6 | `kind` `glove`, `paddle`, `dough`, `mitt`, `bare` (an arm alone) · `on`, `shoulder`: where the arm begins · `at`: where the hand is · `turn`: 0 with the fingers up · `fingers` `open`, `fist`, `rest`, `point` · `flip` · `size` · `colour`, `arm`: its colours · `thick` `[shoulder, hand]`, 0: no arm · `bend`, `elbow` · `moves` |
 | `solids` | up to 60: anything else, from a hat to a cup | `kind` `ball`, `bar`, `roll`, `wheel` · `on`, `at`, `colour`, `shine` 0 to 3 · `size`: a ball's from its middle, a bar's whole · `round`, `turn` `[nod, turn, lean]` · a roll goes from `at` over `by` to `to` (which moves with `onto`), `thick` `[start, middle, end]`, `flat` · a wheel is turned: `shape`, 2 to 12 of `[how far out, how high]` · `drift`: how far it goes with where he looks · `part` `eyes`, `hands`: what it goes with when somebody else's are put on him; what is on a hand or an eye goes with it anyway · `moves` |
 
-`name`, `about` and `speaks` are texts for people and agents: `speaks` is how he talks.
+`name`, `about` and `speaks` are texts. `speaks`, up to 600 characters, is how he talks: the agent of his session reads it before every
+answer and talks so itself, there and in his bubble ("Tired, dry, resigned. Helps anyway."). `"speaks": ""` for no manner at all.
 
 ## Moods
 

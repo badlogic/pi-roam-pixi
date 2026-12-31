@@ -231,3 +231,71 @@ it("goes with his session into the archive and comes back with it", async () => 
 	await world.where(session, ({ kind }) => kind === "here", "he is here again");
 	await shown(({ at }) => at !== null, "he is seen again");
 });
+
+it("makes the agent talk as his look does and as much as he is set to; quiet, a throw is no reason to speak", async () => {
+	const session = await world.session([
+		COME,
+		"Out.",
+		"Mm.",
+		script(`return await ${TOOLS}set_up({ talk: "quiet", size: 1.5 })`),
+		"Quiet.",
+		"Hello.",
+	]);
+	await world.say(session, "Let Pixi out");
+	await world.where(session, ({ kind }) => kind === "here", "he is here");
+	await world.edit(session, (edit, ctx) => edit.change({ look: "monday" }, ctx));
+	await shown(({ wears }) => wears === "Monday", "Monday");
+	const settled = (words: string) =>
+		world.entries(session, (all) => JSON.stringify(all.at(-1)?.model).includes(words), words);
+	await world.say(session, "How are you?");
+	const first = JSON.stringify(await settled("Mm."));
+	assert.match(first, /He speaks like this: .{1,6}Tired, dry, resigned/);
+	assert.match(first, /worth interrupting someone for/);
+	await world.say(session, "Be quieter, and larger");
+	assert.deepEqual(answerOf(await settled("Quiet.")), { size: 1.5, talk: "quiet" });
+	await world.say(session, "Hello?");
+	assert.match(JSON.stringify(await settled("Hello.")), /He is quiet: answer in as few words/);
+	const before = (await settled("Hello.")).length;
+	const { at } = await shown((now) => now.at !== null, "he is seen");
+	const [x, y] = [at![0] + 104 * 1.5, at![1] + 114 * 1.5];
+	await hand({ press: [x, y] }, { drag: [x, y - 60] });
+	await new Promise((resolve) => setTimeout(resolve, 60));
+	await hand({ drag: [x - 200, y - 260] }, { release: true });
+	await new Promise((resolve) => setTimeout(resolve, 1500));
+	assert.equal((await settled("Hello.")).length, before, "nobody was told of the throw");
+});
+
+it("offers a person's saved looks to every Pixi of theirs, also to one an agent made, until they are deleted", async () => {
+	const session = await world.session([
+		COME,
+		"Out.",
+		script(
+			`const workspace = ${JSON.stringify(world.pi)}; await ${TOOLS}look_change({ look: "peep", change: { colours: { red: "#80c080" } } }); ` +
+				`await ${TOOLS}look_save({ name: "Frog" }); return await ${TOOLS}new_session({ workspace, name: "Another", look: "frog" });`,
+		),
+		"Made.",
+	]);
+	await world.letMake(session);
+	await world.say(session, "Let Pixi out");
+	await world.where(session, ({ kind }) => kind === "here", "he is here");
+	await world.say(session, "Make another, as a frog");
+	const entries = await world.entries(session, (all) => JSON.stringify(all.at(-1)?.model).includes("Made."), "made");
+	const other = (answerOf(entries) as { readonly session: SessionId }).session;
+	const names = (of: SessionId) => world.read(of, async (read) => read.saved.value.map(({ name }) => name));
+	assert.deepEqual(await names(other), ["Frog"]);
+	assert.deepEqual(await world.read(other, async (read) => read.wears.value.changes.name), "Frog");
+	const byHand = await world.session([]);
+	await world.makePixi(byHand);
+	assert.deepEqual(await names(byHand), ["Frog"], "one the person made has it too");
+	await assert.rejects(
+		world.edit(byHand, (edit, ctx) => edit.forget({ name: "Toad" }, ctx)),
+		/no look is saved as "Toad"; there are Frog/,
+	);
+	await world.edit(byHand, (edit, ctx) => edit.forget({ name: "frog" }, ctx));
+	assert.deepEqual([await names(session), await names(other)], [[], []]);
+	assert.equal(
+		await world.read(other, async (read) => read.wears.value.changes.name),
+		"Frog",
+		"who has it on keeps it",
+	);
+});

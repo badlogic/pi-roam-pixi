@@ -35,13 +35,14 @@ import {
 	makeWorkspaceAsAgents,
 	WORKSPACE_FROM,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { CreatureKind, LookName, type PIXI_SWITCHES, PixiToolsKind } from "./contract.ts";
+import { CreatureKind, LookName, type PIXI_SWITCHES, PixiToolsKind, SETUP } from "./contract.ts";
 import { POSES, type Pose } from "./drawing.ts";
 import { changed, FIRST, finished, Json, LOOK_CHANGE, READY, Wears } from "./looks.ts";
 import { NAME } from "./name.ts";
 import { AgentsCreature } from "./own.ts";
 import { lookGuide, ownDrawing } from "./own-files.ts";
 import { pictureOf } from "./picture.ts";
+import { madeTogether } from "./pixi-session.ts";
 import { type Command, DeskWindow, Mood, TEXT_MAX } from "./protocol.ts";
 
 /** A picture as a tool answers it, and the poses one may show. */
@@ -59,6 +60,7 @@ export const PIXI_INSTRUCTIONS =
 	"ask answers at once: what they choose comes later as a message. He only shows and tells; to work inside an app use " +
 	"the computer use tools, if you have them. His look is data: look_read with `guide: true` says how to write one, " +
 	"look_change changes it, on the desktop at once, and answers a picture: look at it before you say it is done. Asked " +
+	"to talk another way (a pirate, shorter, no jokes), change `speaks` of his look: you follow it from your next answer on. Asked " +
 	"for something that isn't a ready look (a dog, a pirate), start from the nearest one, change it in a few steps, and " +
 	"save it once the person likes it. new_session makes a session with a " +
 	`${NAME} of its own.`;
@@ -250,6 +252,32 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 			},
 		}),
 		defineTool({
+			name: toolName("look-forget"),
+			description: "Deletes a saved look, for every Pixi of this person; one who has it on keeps it. Answers null.",
+			parameters: obj({ name: LookName }),
+			structuredOutputSchema: nul(),
+			execute: async ({ name }, _api, context) => {
+				await chord(async (ctx) => (await creature("edit", ctx)).forget({ name }, ctx), context);
+				return answered(null);
+			},
+		}),
+		defineTool({
+			name: toolName("set-up"),
+			description:
+				"Sets how large he is (`size`, 0.6 to 2, 1 as drawn) and how much he says by himself (`talk`: quiet, normal, chatty), " +
+				"when a person asks for it. Answers both as they are now.",
+			parameters: obj({ size: opt(SETUP.size), talk: opt(SETUP.talk) }),
+			structuredOutputSchema: obj(SETUP),
+			execute: async (setup, _api, context) =>
+				answered(
+					await chord(async (ctx) => {
+						await (await creature("edit", ctx)).setUp(setup, ctx);
+						const { size, talk } = await creature("read", ctx);
+						return { size: size.value, talk: talk.value };
+					}, context),
+				),
+		}),
+		defineTool({
 			name: toolName("new-session"),
 			description:
 				`Makes a session with a ${NAME} of its own in a workspace (${WORKSPACE_FROM}): he comes to the desktop of the machine ` +
@@ -268,9 +296,16 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 				if (wrong !== undefined) throw invalid("args", wrong);
 				const made = await chord(async (ctx) => {
 					const here = await ctx.get(Workspace, { workspace: session as unknown as WorkspaceId });
-					const place = await makeWorkspaceAsAgents(here, workspace, SessionWorkspace, { name, input: {} }, ctx);
-					await makeAsAgents(here, place, CreatureKind, { name: NAME, input }, ctx);
-					return place;
+					const { session: made } = await madeTogether({
+						session: () => makeWorkspaceAsAgents(here, workspace, SessionWorkspace, { name, input: {} }, ctx),
+						pixi: (place) => makeAsAgents(here, place, CreatureKind, { name: NAME, input }, ctx),
+						remove: async (place) => {
+							const move = withTicks(await ctx.get(Workspace, { workspace }), "move");
+							if (move === undefined) throw forbidden("not allowed");
+							await move.removeWorkspace({ workspace: place }, ctx);
+						},
+					});
+					return made;
 				}, context);
 				return answered({ session: sessionOf(made) });
 			},

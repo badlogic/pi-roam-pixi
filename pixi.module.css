@@ -100,3 +100,25 @@
 	max-width: 100%;
 	overflow-x: auto;
 }
+.own {
+	position: relative;
+	display: grid;
+}
+.forget {
+	position: absolute;
+	top: 2px;
+	right: 2px;
+}
+.asked {
+	position: absolute;
+	inset: 1px;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	align-items: center;
+	justify-content: center;
+	padding: 4px;
+	text-align: center;
+	background: var(--semantic-color-background-canvas);
+	border-radius: 12px;
+}

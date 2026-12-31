@@ -5,6 +5,9 @@ use std::io::{self, Read, Write};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+/// Which body this is: the tag it is released under (`README.md`, "A new body").
+pub const BODY: &str = "body-v1";
+
 pub const PROTOCOL: u32 = 1;
 
 pub const HELLO: u8 = 1;
@@ -117,7 +120,7 @@ pub fn write(output: &mut impl Write, kind: u8, id: u32, body: &[u8]) -> io::Res
 }
 
 pub fn hello(output: &mut impl Write) -> io::Result<()> {
-    let body = json!({ "protocol": PROTOCOL, "version": env!("CARGO_PKG_VERSION"), "system": std::env::consts::OS });
+    let body = json!({ "protocol": PROTOCOL, "version": BODY, "system": std::env::consts::OS });
     write(output, HELLO, 0, body.to_string().as_bytes())
 }
 

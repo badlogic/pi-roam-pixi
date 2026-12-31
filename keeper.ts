@@ -21,6 +21,7 @@ import {
 	ThingsList,
 	until,
 	uuidv7,
+	type Watchable,
 	type WorkspaceId,
 	withCancel,
 	withTicks,
@@ -31,8 +32,8 @@ import { MachineConnections, machineDenial, reachMachine } from "@earendil-works
 import { AgentKind, SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { bodyFile } from "./body-file.ts";
 import { Body, BodyRefused } from "./body-process.ts";
-import { type CreatureId, CreatureKind, Creatures, type Whereabouts } from "./contract.ts";
-import { finished, type Wears } from "./looks.ts";
+import { type CreatureId, CreatureKind, Creatures, type Talk, type Whereabouts } from "./contract.ts";
+import { finished } from "./looks.ts";
 import { messages } from "./messages.ts";
 import { NAME } from "./name.ts";
 import { CreatureState } from "./own.ts";
@@ -59,6 +60,8 @@ type Out = {
 	readonly body: Body;
 	readonly machine: string;
 	readonly questions: Map<string, string>;
+	/** How much he says by himself, now. */
+	readonly talk: () => Talk;
 	/** The agent works on something he brought, and its answer is waited for. */
 	following: boolean;
 	thrownAt: number;
@@ -191,25 +194,29 @@ export class Keeper {
 
 		const name = answers.value[machine]?.name ?? machine;
 		await this.#says(creature, { kind: "coming", machine: name, why: "" }, root);
-		const out = await this.#come(session, machine, place, name, root);
+		const out = await this.#come(session, machine, place, name, () => shown.talk.value, root);
 		// Whatever comes first ends the stay; the others end with it.
 		const { context, cancel } = withCancel(root);
 		try {
-			let worn = await until(shown.wears, (now) => now !== undefined, context);
-			await dress(out.body, worn, context);
+			await until(shown.wears, (now) => now !== undefined, context);
+			const dress = () =>
+				out.body.ask({ do: "wear", look: finished(shown.wears.value), size: shown.size.value }, context);
+			await dress();
 			this.#out.set(session, out);
 			await this.#says(creature, { kind: "here", machine: name, why: "" }, root);
-			const changes = async (): Promise<undefined> => {
-				for (;;) {
-					worn = await until(shown.wears, (now) => now !== worn, context);
+			const changes = async (what: "wears" | "size"): Promise<undefined> => {
+				for (let last = shown[what].value; ; ) {
+					const watched: Watchable<unknown> = shown[what];
+					last = (await until(watched, (now) => now !== last, context)) as typeof last;
 					// Refused, he keeps what he has on; that he can't wear it was said to whoever put it on.
-					await dress(out.body, worn, context).catch((error) => {
+					await dress().catch((error) => {
 						if (!(error instanceof BodyRefused)) throw error;
 					});
 				}
 			};
 			const ended = await Promise.race([
-				changes(),
+				changes("wears"),
+				changes("size"),
 				out.body.ended,
 				until(shown.out, (now) => !now, context).then(() => undefined),
 				until(agent.location, (now) => now?.machine !== machine, context).then(() => undefined),
@@ -229,6 +236,7 @@ export class Keeper {
 		machine: MachineId,
 		place: WorkspaceId,
 		name: string,
+		talk: () => Talk,
 		root: Ctx<PiRoamPrincipal>,
 	): Promise<Out> {
 		const host = await reachMachine(await root.get(Things, {}), this.#connections(), place, machine, root);
@@ -240,13 +248,14 @@ export class Keeper {
 		const body = await Body.start(host, path, (event) => {
 			if (out !== undefined) void this.#happened(session, out, event);
 		});
-		out = { body, machine: name, questions: new Map(), following: false, thrownAt: 0 };
+		out = { body, machine: name, questions: new Map(), talk, following: false, thrownAt: 0 };
 		return out;
 	}
 
 	/** Something happened to him: the session's agent hears of it. */
 	async #happened(session: SessionId, out: Out, event: BodyEvent): Promise<void> {
 		if (event.event === "thrown") {
+			if (out.talk() === "quiet") return;
 			if (Date.now() - out.thrownAt < THROWN_MS) return;
 			out.thrownAt = Date.now();
 		}
@@ -318,11 +327,6 @@ export class Keeper {
 	set life(context: Context) {
 		this.#context = context;
 	}
-}
-
-/** Puts on him what he is to wear. */
-async function dress(body: Body, wears: Wears, context: Context): Promise<void> {
-	await body.ask({ do: "wear", look: finished(wears), size: 1 }, context);
 }
 
 type ControlOf = Awaited<ReturnType<typeof controlOf>>;

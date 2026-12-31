@@ -10,8 +10,10 @@ import {
 	int,
 	method,
 	nul,
+	num,
 	obj,
 	oneOf,
+	opt,
 	type Static,
 	str,
 	viewer,
@@ -31,6 +33,15 @@ export const Whereabouts = obj({ kind: oneOf("away", "coming", "here", "stuck"),
 /** Where he is (see `Whereabouts`). */
 export type Whereabouts = Static<typeof Whereabouts>;
 
+/** How much he says by himself: only what he is asked, what is worth it, or also a remark now and then. */
+export const Talk = oneOf("quiet", "normal", "chatty");
+
+/** How much he says by himself (see `Talk`). */
+export type Talk = Static<typeof Talk>;
+
+/** How he is set up: how large he is, 1 as drawn, and how much he says. */
+export const SETUP = { size: num({ min: 0.6, max: 2 }), talk: Talk };
+
 /** What a look may be called. */
 export const LookName = str({ min: 1, max: 40 });
 
@@ -45,10 +56,13 @@ export const CreatureKind = pixiPlugin.thing("creature", {
 		/** The looks saved by whose Pixi it is, and how many he had on before this one. */
 		saved: arr(SavedLook),
 		before: int(),
+		...SETUP,
 	},
 	methods: {
 		/** Lets him out onto the desktop, or takes him in. */
 		setOut: method(obj({ out: bool() }), nul()),
+		/** Sets him up; what is left out stays. */
+		setUp: method(obj({ size: opt(SETUP.size), talk: opt(Talk) }), nul()),
 		/** Changes his look; refused with what is wrong when he can't wear it. */
 		change: method(LookChange, nul()),
 		/** Puts the look before on him again; refused when there is none. */
@@ -60,12 +74,12 @@ export const CreatureKind = pixiPlugin.thing("creature", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["out", "where", "wears", "saved", "before"],
+			gives: ["out", "where", "wears", "saved", "before", "size", "talk"],
 			atLeast: viewer,
 		},
 		edit: {
 			label: messages.message("tickEdit"),
-			gives: ["read", "setOut", "change", "back", "save", "forget"],
+			gives: ["read", "setOut", "setUp", "change", "back", "save", "forget"],
 			atLeast: editor,
 		},
 	},
@@ -101,6 +115,8 @@ export const PIXI_SWITCHES = [
 	"look-picture",
 	"look-save",
 	"look-back",
+	"look-forget",
+	"set-up",
 	"new-session",
 ] as const;
 

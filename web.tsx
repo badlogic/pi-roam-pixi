@@ -11,6 +11,7 @@ import { messages } from "./messages.ts";
 import { NewSession, NewSessionHold, SessionAsks } from "./new-session.tsx";
 import { PixiView, READS } from "./pixi-view.tsx";
 import { pixiPlugin } from "./plugin.ts";
+import { PixiSettings, SETTINGS_READS } from "./settings.tsx";
 
 export default defineFacet((_host, self) => {
 	thingPage(self, CreatureKind, {
@@ -25,6 +26,7 @@ export default defineFacet((_host, self) => {
 				read: READS,
 			},
 		],
+		settings: { component: PixiSettings, read: SETTINGS_READS },
 	});
 	const asks = new SessionAsks();
 	command(self, NewSession);
@@ -62,6 +64,8 @@ export default defineFacet((_host, self) => {
 			"look-picture": { label: messages.message("toolLookPicture") },
 			"look-save": { label: messages.message("toolLookSave") },
 			"look-back": { label: messages.message("toolLookBack") },
+			"look-forget": { label: messages.message("toolLookForget") },
+			"set-up": { label: messages.message("toolSetUp") },
 			"new-session": { label: messages.message("toolMake") },
 		},
 	});

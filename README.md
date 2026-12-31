@@ -46,6 +46,7 @@ does he.
 | `saved.ts` | the looks a person saved |
 | `pixi-view.tsx`, `stage.tsx` | his view: him alive, and what there is to choose |
 | `new-session.tsx` | New Pixi session |
+| `character.ts` | how the agent talks where he lives, from his look and his settings |
 | `looks/`, `looks.ts` | the ready looks, one JSON file each, and how a changed one is put together ([docs/looks.md](docs/looks.md)) |
 | `body/src/life.rs` | how he moves |
 | `body/src/look.rs`, `form.rs` | a look read and checked, and made of clay at one moment |
@@ -62,5 +63,16 @@ npm run check && npm test
 
 `PIXI_BODY_MACOS` and `PIXI_BODY_WINDOWS` name a program built by hand. `cargo run --release --example sheet -- ../looks sheet.ppm`
 in `body/` checks the looks and draws them without a desktop, `scripts/body.py` starts a body and talks to it.
+
+### A new body
+
+His body is built on GitHub and downloaded from there, as most computers can't build it. The plugin runs exactly the one `body.json`
+names, by version and SHA-256, for the Mac (one file for both chips) and Windows.
+
+1. Raise `BODY` in `body/src/wire.rs` (`body-v2`) and commit.
+2. `git tag body-v2 && git push origin refs/tags/body-v2`: the Body workflow builds, checks and publishes both.
+3. Put the tag and the two SHA-256 it shows into `body.json`, and commit.
+
+By hand: `scripts/build-body.sh` on a Mac, `scripts/build-body-windows.ps1` on Windows, then `scripts/check-body.mjs`.
 
 MIT. The way a program is put on a machine comes from the computer use plugin.

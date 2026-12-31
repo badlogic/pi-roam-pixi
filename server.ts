@@ -15,7 +15,10 @@ import {
 	obj,
 	type PiRoamPrincipal,
 	type SessionId,
+	ShareList,
+	type Source,
 	str,
+	type ThingId,
 	ThingsList,
 	until,
 	type WorkspaceId,
@@ -30,7 +33,15 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { CreatureKind, Creatures, PIXI_SWITCHES, PixiToolsKind, Whereabouts } from "./contract.ts";
+import {
+	type CreatureId,
+	CreatureKind,
+	Creatures,
+	PIXI_SWITCHES,
+	PixiToolsKind,
+	SETUP,
+	Whereabouts,
+} from "./contract.ts";
 import type { Drawing } from "./drawing.ts";
 import { serveKeeper } from "./keeper.ts";
 import { changed, FIRST, finished, Wears } from "./looks.ts";
@@ -50,12 +61,23 @@ const Switches = pixiPlugin.thingValue(PixiToolsKind, "switches", switchesValue(
  */
 const State = pixiPlugin.thingValue(CreatureKind, "state", {
 	version: 1,
-	schema: obj({ out: bool(), where: Whereabouts, wears: Wears, before: arr(Wears), owner: str() }),
-	empty: { out: true, where: { kind: "coming", machine: "", why: "" }, wears: FIRST, before: [], owner: "" },
+	schema: obj({ ...SETUP, out: bool(), where: Whereabouts, wears: Wears, before: arr(Wears), owner: str() }),
+	empty: {
+		size: 1,
+		talk: "normal",
+		out: true,
+		where: { kind: "coming", machine: "", why: "" },
+		wears: FIRST,
+		before: [],
+		owner: "",
+	},
 });
 
 /** How many looks from before are kept. */
 const BEFORE_MAX = 20;
+
+/** How long the words on how he speaks may be. */
+const SPEAKS_MAX = 600;
 
 /** How long what is changed on a look may be, as JSON. */
 const CHANGES_MAX = 32 * 1024;
@@ -86,6 +108,10 @@ export default defineFacet((host) => {
 				wears: () => self.derive([state.value], ([now]) => now.wears),
 				saved: () => self.derive([saved()], ([{ rows }]) => rows),
 				before: () => self.derive([state.value], ([now]) => now.before.length),
+				size: () => self.derive([state.value], ([now]) => now.size),
+				talk: () => self.derive([state.value], ([now]) => now.talk),
+				setUp: ({ size, talk }, ctx) =>
+					state.update((now) => ({ ...now, size: size ?? now.size, talk: talk ?? now.talk }), ctx),
 				setOut: ({ out }, ctx) => state.update((now) => ({ ...now, out }), ctx),
 				change: async (change, ctx) => {
 					const known = await savedNow(ctx);
@@ -109,26 +135,25 @@ export default defineFacet((host) => {
 							`${SAVED_MAX} looks are saved, which is all there is room for: forget one first`,
 						);
 					const { wears } = state.value.value;
-					return store.save(
-						{ owner: owner(), name, wears: { ...wears, changes: { ...wears.changes, name } } },
-						ctx,
-					);
+					const named = { ...wears, changes: { ...wears.changes, name } };
+					await store.save({ owner: owner(), name, wears: named }, ctx);
+					// What he has on is called that from now on.
+					return state.update((now) => ({ ...now, wears: named }), ctx);
 				},
-				forget: ({ name }, ctx) => store.forget({ owner: owner(), name }, ctx),
+				forget: async ({ name }, ctx) => {
+					const known = (await savedNow(ctx)).map((look) => look.name);
+					const found = known.find((one) => one.toLowerCase() === name.toLowerCase());
+					if (found === undefined)
+						throw invalid("args", `no look is saved as "${name}"; there are ${known.join(", ") || "none"}`);
+					return store.forget({ owner: owner(), name: found }, ctx);
+				},
 			};
 		},
 		making: async ({ thing, workspace, input, by }, ctx) => {
 			const { kind } = await ctx.get(WorkspaceKindOf, { workspace });
 			if ((await until(kind, (now) => now !== undefined, ctx)) !== SessionWorkspace.name)
 				throw invalid("args", `${NAME} belongs in a session`, { message: messages.message("notASession") });
-			// An agent's own Pixi belongs to whom the one in its session does.
-			const maker = by.kind === "agent" ? await creatureOf(by.session, ctx) : undefined;
-			const owner =
-				by.kind === "person"
-					? by.person
-					: maker === undefined
-						? thing
-						: await (await ctx.get(CreatureState, { creature: maker })).owner({}, ctx);
+			const owner = by.kind === "person" ? by.person : await ownerIn(workspace, by, thing, ctx);
 			const rows = await (await ctx.get(SavedLooks, {})).all({ owner }, ctx);
 			const drawing = await ownDrawing();
 			const wears = checked(drawing, () => changed(FIRST, input, rows));
@@ -188,6 +213,8 @@ function checked(drawing: Drawing, make: () => Wears): Wears {
 	if (size > CHANGES_MAX)
 		throw invalid("args", `the changes are ${size} characters, at most ${CHANGES_MAX}: leave something out`);
 	const whole = finished(wears);
+	if (String(whole?.speaks ?? "").length > SPEAKS_MAX)
+		throw invalid("args", `speaks: say it in ${SPEAKS_MAX} characters, it is read before every answer`);
 	const wrong = whole === undefined ? "a look he has parts of is no longer there" : drawing.wear(whole);
 	if (wrong !== undefined) throw invalid("args", wrong);
 	return wears;
@@ -201,6 +228,29 @@ async function creatureOf(session: SessionId, ctx: Ctx<PiRoamPrincipal>) {
 	const held = await ctx.get(ThingsList, { workspace: placeOf(session), kind: CreatureKind.name, from: "here" });
 	const { rows } = await until(held.list, () => true, ctx);
 	return rows.map((row) => idOf(CreatureKind, row)).find((id) => id !== undefined);
+}
+
+/**
+ * Whose a creature is that no person made by hand: the person's who made its session, or, where an agent made that too, whose
+ * the agent's own creature is, else the person's who made the agent's session; at last its own.
+ */
+async function ownerIn(workspace: WorkspaceId, by: Source, thing: CreatureId, ctx: Ctx<PiRoamPrincipal>) {
+	const maker = await makerOf(workspace, ctx);
+	if (maker !== undefined || by.kind !== "agent") return maker ?? thing;
+	const own = await creatureOf(by.session, ctx);
+	if (own !== undefined) return (await ctx.get(CreatureState, { creature: own })).owner({}, ctx);
+	return (await makerOf(placeOf(by.session), ctx)) ?? thing;
+}
+
+/** The person who made `workspace`: they got their role there as its maker. */
+async function makerOf(workspace: WorkspaceId, ctx: Ctx<PiRoamPrincipal>) {
+	const held = await ctx.get(ShareList, { workspace, thing: "" as ThingId });
+	const { rows } = await until(held.list, (list) => list.rows.length > 0, ctx);
+	const here = (as: string) =>
+		rows.find(({ rowHere, party, by }) => rowHere && party.kind === "person" && by.kind === "system" && by.as === as);
+	// An owner of the Pi is shown as that; the row they have right there too is the maker's.
+	const row = here("maker") ?? here("owner");
+	return row?.party.kind === "person" ? row.party.person : undefined;
 }
 
 /** Session `session` as the workspace it is, by the same id. */

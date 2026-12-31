@@ -2,8 +2,8 @@
 // another one's eyes, hands or extras, colours, a saved one, the one before. Everything else the agent does, in the chat.
 // It needs no desktop: what is chosen here he wears when he gets there, and at once where he is.
 
-import { Button, Input, SegmentedControl, Stack, Text } from "@earendil-works/elanor-react";
-import { ErrorLine, type ThingViewProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { Button, IconButton, Input, SegmentedControl, Stack, Text } from "@earendil-works/elanor-react";
+import { CloseIcon, ErrorLine, type ThingViewProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import type { CreatureKind } from "./contract.ts";
 import type { Pose } from "./drawing.ts";
@@ -88,7 +88,13 @@ export function PixiView({ held }: ThingViewProps<typeof CreatureKind, typeof RE
 				<>
 					<Text>{t("askHim")}</Text>
 					{tab === "looks" ? (
-						<Looks busy={action.pending} change={change} saved={saved} wears={wears} />
+						<Looks
+							busy={action.pending}
+							change={change}
+							forget={(name) => action.run((ctx) => edit.forget({ name }, ctx))}
+							saved={saved}
+							wears={wears}
+						/>
 					) : tab === "colours" ? (
 						<Colours change={change} look={look ?? {}} />
 					) : (
@@ -123,34 +129,76 @@ const nameOf = ({ look, changes }: Wears): string => String(changes.name ?? READ
 
 type Choosing = { readonly wears: Wears; readonly change: (what: LookChange) => void; readonly busy: boolean };
 
-/** Every look there is, the saved ones first. */
-function Looks({ wears, change, saved, busy }: Choosing & { readonly saved: Held["data"]["saved"] }) {
+/** Every look there is, the saved ones first; those can be deleted. */
+function Looks({
+	wears,
+	change,
+	saved,
+	busy,
+	forget,
+}: Choosing & { readonly saved: Held["data"]["saved"]; readonly forget: (name: string) => void }) {
+	const { t } = useMessages(messages);
+	const [asked, setAsked] = useState<string>();
 	const wornNow = JSON.stringify(finished(wears));
-	const all = useMemo(
-		() => [
-			...saved.map(({ name, wears }) => ({ key: `saved ${name}`, name, look: finished(wears) })),
-			...[...READY.keys()].map((key) => ({ key, name: key, look: finished({ look: key, changes: {} }) })),
-		],
-		[saved],
-	);
+	const own = useMemo(() => saved.map(({ name, wears }) => ({ name, look: finished(wears) })), [saved]);
 	return (
 		<div className={styles.choices}>
-			{all.map(
-				({ key, name, look }) =>
-					look !== undefined && (
+			{own.map(({ name, look }) => (
+				<div className={styles.own} key={`saved ${name}`}>
+					{look !== undefined && (
 						<Choice
 							busy={busy}
 							isOn={JSON.stringify(look) === wornNow}
-							key={key}
 							look={look}
-							name={String(look.name)}
+							name={name}
 							onChoose={() => change({ look: name })}
 						/>
-					),
-			)}
+					)}
+					{asked === name ? (
+						<div className={styles.asked}>
+							<Text>{t("forgetAsk", name)}</Text>
+							<Button
+								data-pixi-forget-yes=""
+								density="compact"
+								onClick={() => {
+									setAsked(undefined);
+									forget(name);
+								}}
+								semantic="negative"
+							>
+								{t("forgetYes")}
+							</Button>
+							<Button density="compact" hierarchy="tertiary" onClick={() => setAsked(undefined)}>
+								{t("forgetNo")}
+							</Button>
+						</div>
+					) : (
+						<IconButton
+							aria-label={t("forget", name)}
+							className={styles.forget}
+							data-pixi-forget={name}
+							onClick={() => setAsked(name)}
+						>
+							<CloseIcon />
+						</IconButton>
+					)}
+				</div>
+			))}
+			{READY_LOOKS.map(({ key, look }) => (
+				<Choice
+					busy={busy}
+					isOn={JSON.stringify(look) === wornNow}
+					key={key}
+					look={look}
+					name={String(look.name)}
+					onChoose={() => change({ look: key })}
+				/>
+			))}
 		</div>
 	);
 }
+
+const READY_LOOKS = [...READY.keys()].map((key) => ({ key, look: finished({ look: key, changes: {} })! }));
 
 /** Him with every other look's eyes, hands or extras. */
 function Swaps({ wears, change, swap, busy }: Choosing & { readonly swap: Swap }) {

@@ -18,6 +18,7 @@ import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import { CreatureKind } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { NAME } from "./name.ts";
+import { madeTogether } from "./pixi-session.ts";
 import { pixiPlugin } from "./plugin.ts";
 
 /** New Pixi session, in the command menu. */
@@ -65,13 +66,21 @@ export function NewSessionHold({ asks }: { readonly asks: SessionAsks }) {
 	const action = useAction();
 	const make = useEffectEvent(async ({ made, refused }: Asked) => {
 		const may = place.kind === "ready" ? place.held.can.make : undefined;
+		const move = place.kind === "ready" ? place.held.can.move : undefined;
 		if (may === undefined) return refused(new Error("no session can be made here"));
 		const result = await action.overlap(async (ctx) => {
-			const { workspace } = await may.makeWorkspace({ kind: SessionWorkspace.name, name: NAME, input: {} }, ctx);
-			const { thing } = await makeIn(workspace, CreatureKind, { name: NAME, input: {} }, ctx);
+			const { session, pixi } = await madeTogether({
+				session: async () =>
+					(await may.makeWorkspace({ kind: SessionWorkspace.name, name: NAME, input: {} }, ctx)).workspace,
+				pixi: async (workspace) => (await makeIn(workspace, CreatureKind, { name: NAME, input: {} }, ctx)).thing,
+				remove: async (workspace) => {
+					if (move === undefined) throw new Error("not allowed");
+					await move.removeWorkspace({ workspace }, ctx);
+				},
+			});
 			// The chat with him beside it.
-			const piece = ["~thing", thing];
-			links.open({ kind: "workspace", workspace }, { kind: "app", app: CodingApp, piece });
+			const piece = ["~thing", pixi];
+			links.open({ kind: "workspace", workspace: session }, { kind: "app", app: CodingApp, piece });
 		});
 		if (result.kind === "failed") refused(new Error(result.error));
 		else made();

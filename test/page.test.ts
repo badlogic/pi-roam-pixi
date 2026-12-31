@@ -58,8 +58,21 @@ it(
 			await has('[data-pixi-palette="3"][aria-pressed="true"]');
 			await pause(500);
 			await shoot(page, "colours");
+			await browser.type("[data-pixi-name]", "Night Monday");
+			await browser.click("[data-pixi-save]");
+			await browser.click('[data-pixi-tab="looks"]');
+			await has('[data-pixi-look="Night Monday"][aria-pressed="true"]');
+			await browser.click('[data-pixi-look="Buddy"]');
+			await browser.click('[data-pixi-forget="Night Monday"]');
+			await pause(300);
+			await shoot(page, "forget");
+			await browser.click("[data-pixi-forget-yes]");
+			await browser.wait(`document.querySelector('[data-pixi-look="Night Monday"]') === null`);
 			await browser.click("[data-pixi-out]");
 			await says("Pixi is in.");
+			await page.open(`/at/w/${session}/t/${creature}/settings`);
+			await pause(2500);
+			await shoot(page, "settings");
 			assert.deepEqual(browser.errors, []);
 		} finally {
 			await page.close(context);
