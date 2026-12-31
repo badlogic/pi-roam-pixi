@@ -1,0 +1,334 @@
+// Keeps every creature that is out on the desktop of the machine its session works on: starts his body there, follows the
+// session to another machine, starts him again when he ended, and carries what happens to him into the session and the
+// agent's answer back into his bubble. He goes where the session's agents may work, no further: their Work on the machine
+// is read before he comes, and he leaves when it goes.
+
+import { join } from "node:path";
+import {
+	type Context,
+	type Ctx,
+	callerKeyOf,
+	contribute,
+	type FacetHost,
+	idOf,
+	invalid,
+	type PiRoamPrincipal,
+	reportWarning,
+	SelectionList,
+	type SessionId,
+	sessionOf,
+	sleep,
+	ThingsList,
+	until,
+	uuidv7,
+	type WorkspaceId,
+	withCancel,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { Machine, type MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { Gives, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { MachineConnections, machineDenial, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
+import { AgentKind, SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import { bodyFile } from "./body-file.ts";
+import { Body } from "./body-process.ts";
+import { type CreatureId, CreatureKind, Creatures, type Whereabouts } from "./contract.ts";
+import { messages } from "./messages.ts";
+import { NAME } from "./name.ts";
+import { CreatureState } from "./own.ts";
+import { pixiPlugin } from "./plugin.ts";
+import type { BodyEvent, Command } from "./protocol.ts";
+import { SaidError } from "./said-error.ts";
+import { findSystem, install } from "./systems.ts";
+import { bubbleText, messageOf } from "./words.ts";
+
+/** How long until he tries again to come out, longer each time. */
+const AGAIN_MS = 5_000;
+const AGAIN_MAX_MS = 5 * 60_000;
+/** He stood this long: the next failure starts from the short wait again. */
+const STOOD_MS = 60_000;
+/** How often the session is asked whether its agent is done, while it works on something he brought. */
+const LOOK_MS = 700;
+/** Thrown again within this long, the agent hears nothing of it: his body shows enough. */
+const THROWN_MS = 2 * 60_000;
+/** What his empty field says. */
+const HINT = `Write to ${NAME}…`;
+
+/** A creature on a desktop now. */
+type Out = {
+	readonly body: Body;
+	readonly machine: string;
+	readonly questions: Map<string, string>;
+	/** The agent works on something he brought, and its answer is waited for. */
+	following: boolean;
+	thrownAt: number;
+};
+
+/** The server's one keeper. */
+export class Keeper {
+	readonly #out = new Map<SessionId, Out>();
+	readonly #lives = new Map<CreatureId, { readonly session: WorkspaceId; readonly end: () => void }>();
+	readonly #runtime: () => ServerRuntime;
+	readonly #connections: () => Parameters<typeof reachMachine>[1];
+
+	constructor(runtime: () => ServerRuntime, connections: () => Parameters<typeof reachMachine>[1]) {
+		this.#runtime = runtime;
+		this.#connections = connections;
+	}
+
+	/** Asks the creature of `session` for `command`; what he answers. */
+	async run(session: SessionId, command: Command, ctx: Context): Promise<Readonly<Record<string, unknown>>> {
+		const out = this.#out.get(session);
+		if (out === undefined)
+			throw invalid(
+				"args",
+				`${NAME} is not on a desktop now: let him out with come, or see his thing in this session for what is in the way`,
+			);
+		switch (command.do) {
+			case "say":
+				return out.body.ask({ do: "say", text: bubbleText(command.text), hint: HINT }, ctx);
+			case "ask": {
+				const ask = uuidv7();
+				out.questions.set(ask, command.text);
+				await out.body.ask({ ...command, ask, hint: HINT }, ctx);
+				return { ask };
+			}
+			case "mood":
+				return out.body.ask({ seconds: 8, ...command }, ctx);
+			case "look":
+				return { machine: out.machine, ...(await out.body.ask(command, ctx)) };
+			case "go":
+				return out.body.ask(command, ctx);
+		}
+	}
+
+	/** Follows every creature there is until `ctx` ends. */
+	async keep(ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+		const pi = await (await ctx.get(Things, {})).pi({}, ctx);
+		const { list } = await ctx.get(SelectionList, {
+			screen: pixiPlugin.id("keeper"),
+			selection: Creatures.name,
+			workspace: pi,
+		});
+		// A list has a value only while something follows it: one watch, for as long as he keeps.
+		const watch = await list.watch(ctx);
+		const look = async () => {
+			// The Selection's rows are creatures.
+			const now = new Map(list.value.rows.map(({ row, parent }) => [row as unknown as CreatureId, parent]));
+			for (const [creature, life] of this.#lives) if (now.get(creature) !== life.session) life.end();
+			for (const [creature, session] of now) if (!this.#lives.has(creature)) this.#begin(creature, session, ctx);
+		};
+		watch.start(look);
+		await look();
+		try {
+			const { abortSignal: signal } = ctx;
+			await new Promise<void>((end) => signal?.addEventListener("abort", () => end(), { once: true }));
+		} finally {
+			void watch.stop();
+			for (const life of this.#lives.values()) life.end();
+		}
+	}
+
+	#begin(creature: CreatureId, session: WorkspaceId, ctx: Context): void {
+		const { context, cancel } = withCancel(ctx);
+		this.#lives.set(creature, {
+			session,
+			end: () => {
+				this.#lives.delete(creature);
+				cancel();
+			},
+		});
+		void this.#live(creature, session, context);
+	}
+
+	/** One creature's life: out where his session works, for as long as he is to be out. */
+	async #live(creature: CreatureId, place: WorkspaceId, context: Context): Promise<void> {
+		let wait = AGAIN_MS;
+		const isOver = () => context.abortSignal?.aborted === true;
+		while (!isOver()) {
+			const since = Date.now();
+			try {
+				await this.#runtime().host.root((root) => this.#stay(creature, place, root), context);
+				wait = AGAIN_MS;
+			} catch (error) {
+				if (isOver()) return;
+				if (Date.now() - since > STOOD_MS) wait = AGAIN_MS;
+				await this.#says(creature, { kind: "stuck", machine: "", why: whyOf(error) }, context);
+				if (!(error instanceof SaidError)) reportWarning(`pixi: ${creature}: ${whyOf(error)}`, context);
+				await sleep(wait, context).catch(() => {});
+				wait = Math.min(wait * 2, AGAIN_MAX_MS);
+			}
+		}
+	}
+
+	/** One stay: until he is taken in, the session works elsewhere, its agents lose the machine, or he ends. */
+	async #stay(creature: CreatureId, place: WorkspaceId, root: Ctx<PiRoamPrincipal>): Promise<void> {
+		const thing = await root.get(CreatureKind.contract, { workspace: place, thing: creature });
+		const shown = withTicks(thing, "read");
+		const session = sessionOf(place);
+		const agents = await root.get(ThingsList, { workspace: place, kind: AgentKind.name, from: "" });
+		const [row] = (await until(agents.list, ({ rows }) => rows.length > 0, root)).rows;
+		const agent = await root.get(AgentKind.contract, { workspace: place, thing: idOf(AgentKind, row!)! });
+		if (shown === undefined) throw new Error("his thing can't be read");
+		if (!(await until(shown.out, (out) => out !== undefined, root))) {
+			await this.#says(creature, { kind: "away", machine: "", why: "" }, root);
+			await until(shown.out, (out) => out, root);
+		}
+		const location = await until(agent.location, (now) => now !== undefined, root);
+		if (location === null) throw new SaidError("this session works on no machine", messages.message("noMachine"));
+		const { machine } = location;
+
+		// Whether the session's agents may work there, now and as long as he stays.
+		const caller = { kind: "agent", session } as const;
+		const { answers } = await root.get(Gives, { workspace: place, callerKey: callerKeyOf(caller) });
+		const denied = () => {
+			const answer = answers.value[machine];
+			return machineDenial(machine, caller, answer?.implements === Machine.name ? answer : undefined);
+		};
+		await until(answers, (now) => now !== undefined, root);
+		const no = denied();
+		if (no !== undefined) throw new Error(no.text);
+
+		const name = answers.value[machine]?.name ?? machine;
+		await this.#says(creature, { kind: "coming", machine: name, why: "" }, root);
+		const out = await this.#come(session, machine, place, name, root);
+		// Whatever comes first ends the stay; the others end with it.
+		const { context, cancel } = withCancel(root);
+		try {
+			this.#out.set(session, out);
+			await this.#says(creature, { kind: "here", machine: name, why: "" }, root);
+			const ended = await Promise.race([
+				out.body.ended,
+				until(shown.out, (now) => !now, context).then(() => undefined),
+				until(agent.location, (now) => now?.machine !== machine, context).then(() => undefined),
+				until(answers, () => denied() !== undefined, context).then(() => undefined),
+			]);
+			if (ended !== undefined) throw new Error(ended);
+		} finally {
+			this.#out.delete(session);
+			cancel();
+			out.body.close();
+		}
+	}
+
+	/** Puts his program on the machine, where it isn't there yet, and starts it. */
+	async #come(
+		session: SessionId,
+		machine: MachineId,
+		place: WorkspaceId,
+		name: string,
+		root: Ctx<PiRoamPrincipal>,
+	): Promise<Out> {
+		const host = await reachMachine(await root.get(Things, {}), this.#connections(), place, machine, root);
+		if (host === undefined) throw new SaidError(`${name} can't be reached`, messages.message("unreachable", name));
+		const system = await findSystem(host, name, root);
+		const { hash, bytes } = await bodyFile(system.name, join(this.#runtime().dataDir, pixiPlugin.name));
+		const path = await install(host, system, hash, bytes, root);
+		let out: Out | undefined;
+		const body = await Body.start(host, path, (event) => {
+			if (out !== undefined) void this.#happened(session, out, event);
+		});
+		out = { body, machine: name, questions: new Map(), following: false, thrownAt: 0 };
+		return out;
+	}
+
+	/** Something happened to him: the session's agent hears of it. */
+	async #happened(session: SessionId, out: Out, event: BodyEvent): Promise<void> {
+		if (event.event === "thrown") {
+			if (Date.now() - out.thrownAt < THROWN_MS) return;
+			out.thrownAt = Date.now();
+		}
+		const text = messageOf(event, out.machine, out.questions);
+		if (event.event === "answered") out.questions.delete(event.ask);
+		if (text === undefined) return;
+		const since = Date.now();
+		try {
+			await this.#runtime().host.root(async (root) => {
+				const control = await root.get(SessionControl, { session });
+				const author = { kind: "plugin", plugin: pixiPlugin.name, name: NAME } as const;
+				await control.send({ text, author, requestId: uuidv7(), whenBusy: "steer" }, root);
+				await this.#follow(control, out, since, root);
+			}, this.#background());
+		} catch (error) {
+			out.body.tell({ do: "busy", on: false });
+			out.body.tell({ do: "say", text: "That didn't reach the session. Have a look in Pi.", hint: HINT });
+			reportWarning(`pixi: a message of ${session}'s did not arrive: ${whyOf(error)}`, this.#background());
+		}
+	}
+
+	/** Waits for the agent's answer to what he brought, and says it. */
+	async #follow(control: ControlOf, out: Out, since: number, root: Ctx<PiRoamPrincipal>): Promise<void> {
+		// Steered into a run that is followed already: its one answer covers both.
+		if (out.following) return;
+		out.following = true;
+		out.body.tell({ do: "busy", on: true });
+		let left = false;
+		void out.body.ended.then(() => {
+			left = true;
+		});
+		try {
+			for (let quiet = 0; !left && quiet < 15; ) {
+				await sleep(LOOK_MS, root);
+				const { state, answers } = await control.answer({}, root);
+				if (state !== "idle") {
+					quiet = 0;
+					continue;
+				}
+				const answer = answers.at(-1);
+				if (answer !== undefined && Number(answer.at) >= since) {
+					const text = bubbleText(answer.text);
+					if (text !== "") out.body.tell({ do: "say", text, hint: HINT });
+					return;
+				}
+				quiet++;
+			}
+		} finally {
+			out.following = false;
+			out.body.tell({ do: "busy", on: false });
+		}
+	}
+
+	/** Writes where he is. */
+	async #says(creature: CreatureId, where: Whereabouts, context: Context): Promise<void> {
+		await this.#runtime().host.root(
+			async (root) => (await root.get(CreatureState, { creature })).setWhere({ where }, root),
+			context,
+		);
+	}
+
+	#context: Context | undefined;
+	#background(): Context {
+		if (this.#context === undefined) throw new Error("the keeper isn't running");
+		return this.#context;
+	}
+
+	/** The context everything he brings runs in: it ends with the plugin. */
+	set life(context: Context) {
+		this.#context = context;
+	}
+}
+
+type ControlOf = Awaited<ReturnType<typeof controlOf>>;
+const controlOf = (session: SessionId, ctx: Ctx<PiRoamPrincipal>) => ctx.get(SessionControl, { session });
+
+const whyOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).slice(0, 300);
+
+/** Runs the server's keeper; answers how to reach it. */
+export function serveKeeper(host: FacetHost<PiRoamPrincipal>): () => Keeper {
+	let keeper: Keeper | undefined;
+	contribute(host, pixiPlugin.id("keeper"), (self) => {
+		const runtime = self.registry(ServerRuntime);
+		const connections = self.registry(MachineConnections);
+		self.onLive(async (ctx) => {
+			keeper = new Keeper(
+				() => runtime.value,
+				() => connections.value,
+			);
+			keeper.life = ctx;
+			await keeper.keep(ctx as Ctx<PiRoamPrincipal>);
+		});
+	});
+	return () => {
+		if (keeper === undefined) throw invalid("args", `${NAME}'s plugin is starting: try again`);
+		return keeper;
+	};
+}

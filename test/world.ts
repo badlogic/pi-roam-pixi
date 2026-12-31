@@ -1,0 +1,206 @@
+// What the end-to-end tests share: a copy of the plugin a test server loads, his body without a desktop, and a hand.
+
+import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	idOf,
+	type PiRoamPrincipal,
+	type SessionId,
+	ThingsList,
+	until,
+	type WorkspaceId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { inputAuthor } from "@earendil-works/pi-roam/v1/harness";
+import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	callAnswer,
+	ids,
+	owner as machineOwner,
+	type PagePerson,
+	TEST_MODEL_PROVIDER,
+	type TestServer,
+	testModelProvider,
+	testServer,
+	within,
+} from "@earendil-works/pi-roam/v1/testing";
+import type { ConversationView, EntryRecord } from "@earendil-works/pi-roam/v1/web";
+import { CreatureKind, type Whereabouts } from "../contract.ts";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+
+/** The tools' names in a script, up to their verb. */
+export const TOOLS = "tools.badlogic__pixi__tools__";
+
+/** A code mode answer running `code`. */
+export const script = (code: string): string => callAnswer("codemode", { code });
+
+/** A server with the plugin, whose machine has the body without a desktop. */
+export class World {
+	readonly server: TestServer;
+	readonly owner: PagePerson;
+	readonly pi: WorkspaceId;
+	readonly #folder: string;
+
+	private constructor(server: TestServer, owner: PagePerson, pi: WorkspaceId, folder: string) {
+		this.server = server;
+		this.owner = owner;
+		this.pi = pi;
+		this.#folder = folder;
+	}
+
+	static async open(): Promise<World> {
+		const folder = await mkdtemp(join(tmpdir(), "pixi-test-"));
+		// The repository can't be a test server's plugin: Pi Roam's own plugins lie in its `node_modules`.
+		const plugin = join(folder, "plugin");
+		for (const name of await readdir(ROOT))
+			if (/\.(ts|tsx|json)$/.test(name) && name !== "package-lock.json")
+				await cp(join(ROOT, name), join(plugin, name));
+		process.env.PIXI_REAL_BODY = join(ROOT, "body/target/release/desktop-creature");
+		process.env.PIXI_BODY_LINUX = join(ROOT, "test/body.mjs");
+		process.env.PIXI_HANDS = join(folder, "hands.sock");
+		const server = await testServer({ plugins: [plugin, TEST_MODEL_PROVIDER] }, context);
+		const pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
+		return new World(server, await machineOwner(server, context), pi, folder);
+	}
+
+	/** Ends it; what the server reported. */
+	async close(): Promise<readonly unknown[]> {
+		const { errors } = this.server;
+		await this.server.close(context);
+		await rm(this.#folder, { recursive: true, force: true });
+		return errors;
+	}
+
+	async as<T>(fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>): Promise<T> {
+		return (await this.server.client(this.owner, context)).root(fn, context);
+	}
+
+	/** A session that works on this machine, its agent answering `answers`. */
+	async session(answers: readonly string[]): Promise<SessionId> {
+		const { server, owner, pi } = this;
+		const provider = await testModelProvider(server, { workspace: pi, by: owner, script: answers }, context);
+		return server.host.root(async (ctx) => {
+			const device = await ctx.get(OneThing, { kind: ThisDevice.name });
+			const machine = ids.thing(
+				await until(device.thing, (id) => id !== "", within("This device", ctx)),
+				ThisDevice,
+			);
+			const input = {
+				model: { provider, model: ids.model("faux-1"), thinking: "off" },
+				location: { kind: "folder", location: { machine, folder: ids.folder(server.home) } },
+			} as const;
+			const by = { kind: "person", person: owner.person } as const;
+			const made = await makeWorkspace(
+				await ctx.get(Things, {}),
+				SessionWorkspace,
+				{ workspace: pi, name: "Desk", input, by },
+				ctx,
+			);
+			return made.workspace as unknown as SessionId;
+		}, context);
+	}
+
+	/** The creature of `session` once `test` holds of where he is. */
+	where(session: SessionId, test: (where: Whereabouts) => boolean, what: string): Promise<Whereabouts> {
+		return this.as(async (ctx) => {
+			const workspace = session as unknown as WorkspaceId;
+			const held = await ctx.get(ThingsList, { workspace, kind: CreatureKind.name, from: "here" });
+			const { rows } = await until(held.list, (list) => list.rows.length > 0, within(`${what}: the creature`, ctx));
+			const thing = await ctx.get(CreatureKind.contract, { workspace, thing: idOf(CreatureKind, rows[0]!)! });
+			return until(withTicks(thing, "read")!.where, test, within(what, ctx));
+		});
+	}
+
+	/** Lets the creature of `session` out, or takes him in, as the owner. */
+	setOut(session: SessionId, out: boolean): Promise<void> {
+		return this.as(async (ctx) => {
+			const workspace = session as unknown as WorkspaceId;
+			const held = await ctx.get(ThingsList, { workspace, kind: CreatureKind.name, from: "here" });
+			const { rows } = await until(held.list, (list) => list.rows.length > 0, within("the creature", ctx));
+			const thing = await ctx.get(CreatureKind.contract, { workspace, thing: idOf(CreatureKind, rows[0]!)! });
+			await withTicks(thing, "edit")!.setOut({ out }, ctx);
+		});
+	}
+
+	/** Runs `fn` on the main conversation of `session` as the owner. */
+	async #main<T>(session: SessionId, fn: (feed: Feed, ctx: Ctx<PiRoamPrincipal>) => Promise<T>): Promise<T> {
+		return this.as(async (ctx) => fn(await feedOf(session, ctx), ctx));
+	}
+
+	/** Writes `text` to the agent of `session` on Pi's page. */
+	say(session: SessionId, text: string): Promise<void> {
+		return this.#main(session, async (feed, ctx) => {
+			await withTicks(feed, "send")!.submit(
+				{ parts: [text], whenBusy: "followUp", requestId: crypto.randomUUID() as never },
+				ctx,
+			);
+		});
+	}
+
+	/** The main conversation of `session` once `test` holds of its entries. */
+	entries(session: SessionId, test: (entries: readonly EntryRecord[]) => boolean, what: string) {
+		return this.#main(session, async (feed, ctx) => {
+			const of = (value: unknown) => (value as ConversationView | null)?.entries ?? [];
+			return of(await until(withTicks(feed, "read")!.view, (value) => test(of(value)), within(what, ctx)));
+		});
+	}
+}
+
+type Feed = Awaited<ReturnType<typeof feedOf>>;
+
+async function feedOf(session: SessionId, ctx: Ctx<PiRoamPrincipal>) {
+	const workspace = session as unknown as WorkspaceId;
+	const things = await ctx.get(ThingsList, { workspace, kind: AgentKind.name, from: "" });
+	const [row] = (await until(things.list, (list) => list.rows.length > 0, within("the agent's row", ctx))).rows;
+	const agent = await ctx.get(AgentKind.contract, { workspace, thing: idOf(AgentKind, row!)! });
+	const main = (await until(agent.main, (key) => key !== null, within("the agent's main", ctx)))!;
+	return ctx.get(AgentConversation, { session, conversation: main });
+}
+
+/** Whether `entry` is a message the plugin brought. */
+export function isPixis(entry: EntryRecord): boolean {
+	const author = inputAuthor(entry);
+	return author?.kind === "plugin" && author.plugin === "badlogic.pixi";
+}
+
+/** What he shows: his place, his bubble. */
+export type Shown = {
+	readonly at: readonly [number, number] | null;
+	readonly bubble: { readonly text: string; readonly hint: string | null; readonly buttons: readonly string[] } | null;
+};
+
+/** Does what a person at the computer would. */
+export async function hand(...acts: readonly object[]): Promise<void> {
+	const socket = connect(process.env.PIXI_HANDS!);
+	for (const act of acts) socket.write(`${JSON.stringify(act)}\n`);
+	await new Promise<void>((done) => {
+		socket.end(() => done());
+	});
+}
+
+/** What he shows once `test` holds of it. */
+export async function shown(test: (shown: Shown) => boolean, what: string): Promise<Shown> {
+	const socket = connect(process.env.PIXI_HANDS!);
+	const lines = createInterface({ input: socket })[Symbol.asyncIterator]();
+	try {
+		let last: Shown | undefined;
+		for (let left = 200; left > 0; left--) {
+			socket.write('{"state":true}\n');
+			last = JSON.parse((await lines.next()).value) as Shown;
+			if (test(last)) return last;
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		throw new Error(`never: ${what}; last ${JSON.stringify(last)}`);
+	} finally {
+		socket.destroy();
+	}
+}

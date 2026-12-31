@@ -1,0 +1,4 @@
+{
+	"macos": { "version": "body-v1", "asset": "pixi-macos", "sha256": "" },
+	"windows": { "version": "body-v1", "asset": "pixi-windows.exe", "sha256": "" }
+}
