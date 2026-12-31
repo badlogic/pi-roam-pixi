@@ -1,7 +1,8 @@
 // His voice: what he says, through a room of the Voice mode plugin (`voice-door.ts`), sentence by sentence, to his body on the machine.
 // The room is there only while he talks and for a moment after. The body gets sound and nothing else: no address, no token.
 
-import { type Ctx, reportWarning, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { type Ctx, reportWarning } from "@earendil-works/pi-roam/v1";
+import { enter, type Room, type Whose } from "./room.ts";
 import { SpeechChunker } from "./voice/speech-text.ts";
 import type { DoorNow } from "./voice-door.ts";
 
@@ -24,25 +25,18 @@ type RoomEvent =
 /** The voice of one creature that is out. */
 export class Voice {
 	readonly #door: DoorNow;
-	readonly #workspace: WorkspaceId;
-	readonly #person: { readonly id: string; readonly name: string };
+	readonly #whose: () => Whose;
 	readonly #ears: Ears;
-	#room: { readonly socket: WebSocket; readonly language: string } | undefined;
+	#room: (Room & { readonly language: string }) | undefined;
 	/** The text he is saying now, by the start of its sentences' ids; what else comes in is dropped. */
 	#saying: string | undefined;
 	#rate = 0;
 	#count = 0;
 	#leaves: ReturnType<typeof setTimeout> | undefined;
 
-	constructor(
-		door: DoorNow,
-		workspace: WorkspaceId,
-		person: { readonly id: string; readonly name: string },
-		ears: Ears,
-	) {
+	constructor(door: DoorNow, whose: () => Whose, ears: Ears) {
 		this.#door = door;
-		this.#workspace = workspace;
-		this.#person = person;
+		this.#whose = whose;
 		this.#ears = ears;
 	}
 
@@ -56,6 +50,11 @@ export class Voice {
 		const room = await this.#enter(languageOf(text), ctx);
 		// Stopped, or told something else, while the room opened.
 		if (room === undefined || this.#saying !== saying) return;
+		// Voice mode is on in the page of Pi: it reads the answers there.
+		if (this.#room?.isShared()) {
+			this.#saying = undefined;
+			return;
+		}
 		for (const [index, sentence] of sentences.entries())
 			room.send(JSON.stringify({ type: "speak", id: `${saying}-${index}`, text: sentence }));
 		this.#linger();
@@ -88,24 +87,15 @@ export class Voice {
 			return this.#room.socket;
 		this.#room?.socket.close();
 		this.#room = undefined;
-		const door = this.#door();
-		const speech = await door?.at(this.#workspace, ctx);
-		if (door === undefined || speech === undefined) return undefined;
-		const name = `p2-pixi-${this.#workspace.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 140)}`;
-		const socket = await door.room(speech, name, { ...this.#person, language }, ctx);
-		if (socket === undefined) return undefined;
-		socket.binaryType = "arraybuffer";
+		const room = await enter(this.#door, this.#whose(), language, () => this.stop(), ctx);
+		if (room === undefined) return undefined;
+		const { socket } = room;
 		socket.addEventListener("message", ({ data }) => this.#hear(data));
 		socket.addEventListener("close", () => {
 			if (this.#room?.socket === socket) this.#room = undefined;
 		});
-		this.#room = { socket, language };
-		if (socket.readyState === WebSocket.OPEN) return socket;
-		return new Promise((resolve) => {
-			socket.addEventListener("open", () => resolve(socket), { once: true });
-			for (const end of ["close", "error"] as const)
-				socket.addEventListener(end, () => resolve(undefined), { once: true });
-		});
+		this.#room = { ...room, language };
+		return socket;
 	}
 
 	#hear(data: string | ArrayBuffer): void {

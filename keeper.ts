@@ -33,6 +33,7 @@ import { AgentKind, SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { bodyFile } from "./body-file.ts";
 import { Body, BodyRefused } from "./body-process.ts";
 import { type CreatureId, CreatureKind, Creatures, type Talk, type Whereabouts } from "./contract.ts";
+import { Conversation, type Ended, OFF, type Switches } from "./conversation.ts";
 import { finished } from "./looks.ts";
 import { messages } from "./messages.ts";
 import { NAME } from "./name.ts";
@@ -42,8 +43,8 @@ import { type BodyEvent, type Command, KIND } from "./protocol.ts";
 import { SaidError } from "./said-error.ts";
 import { findSystem, install } from "./systems.ts";
 import { reportSilence, Voice } from "./voice.ts";
-import type { DoorNow } from "./voice-door.ts";
-import { bubbleText, messageOf } from "./words.ts";
+import { type DoorNow, voiceStateAt } from "./voice-door.ts";
+import { bubbleText, messageOf, spokenText } from "./words.ts";
 import { type Work, workOf } from "./work.ts";
 
 /** How long until he tries again to come out, longer each time. */
@@ -57,8 +58,22 @@ const LOOK_MS = 700;
 const SIGN_MS = 1_000;
 /** Thrown again within this long, the agent hears nothing of it: his body shows enough. */
 const THROWN_MS = 2 * 60_000;
+/** How often it is looked whether there is speech, where there is some and where there isn't. */
+const CAN_MS = 5 * 60_000;
+const CANNOT_MS = 30_000;
 /** What his empty field says. */
 const HINT = `Write to ${NAME}…`;
+
+/** What he says when a conversation ended by itself. */
+const WHY: Readonly<Record<Ended, string>> = {
+	page: "Voice mode is on in Pi, so you talk there. Turn it off there first, then you can talk with me here.",
+	missing: "I can't talk yet: speech has to be set up in Pi first. My tab there says how.",
+	gone: "The speech service went away. Try again in a moment.",
+	denied:
+		"I'm not allowed to hear you: this computer's privacy settings have a switch for me at Microphone. You can always write to me.",
+	microphone: "I can't find a microphone here. You can always write to me.",
+	failed: "That didn't work. Try again, or write to me.",
+};
 
 /** A creature on a desktop now. */
 type Out = {
@@ -66,6 +81,7 @@ type Out = {
 	/** Says `text` aloud where he is set to. */
 	readonly speak: (text: string) => void;
 	readonly voice: Voice;
+	readonly conversation: Conversation;
 	readonly machine: string;
 	readonly questions: Map<string, string>;
 	/** How much he says by himself, now. */
@@ -90,6 +106,25 @@ export class Keeper {
 		this.#door = door;
 		this.#runtime = runtime;
 		this.#connections = connections;
+	}
+
+	/** Begins, changes or ends the conversation by voice with the creature of `session`. */
+	converse(session: SessionId, switches: Switches): void {
+		const out = this.#out.get(session);
+		if (out === undefined)
+			throw invalid("args", `${NAME} is not on a desktop now`, { message: messages.message("notOut") });
+		this.#converse(out, switches, false);
+	}
+
+	#converse(out: Out, switches: Switches, isHis: boolean): void {
+		out.voice.stop();
+		void this.#runtime()
+			.host.root(async (root) => {
+				out.conversation.set(switches, isHis, root);
+				// What it reads of the session ends with this root.
+				await out.body.ended;
+			}, this.#background())
+			.catch(() => {});
 	}
 
 	/** Asks the creature of `session` for `command`; what he answers. */
@@ -216,6 +251,9 @@ export class Keeper {
 			name,
 			() => shown.talk.value,
 			() => shown.speaks.value,
+			() => shown.key.value,
+			creature,
+			String(await until(agent.main, (main) => main !== null, root)),
 			root,
 		);
 		// Whatever comes first ends the stay; the others end with it.
@@ -250,6 +288,20 @@ export class Keeper {
 				if (context.abortSignal?.aborted !== true)
 					reportWarning(`pixi: ${creature} can't show what the session does: ${whyOf(error)}`, root);
 			});
+			/** Whether there is speech here, and which key mutes the microphone: his body has to know. */
+			const tells = async (): Promise<undefined> => {
+				for (;;) {
+					const can = (await voiceStateAt(this.#door(), place, root)) === "ready";
+					const key = shown.key.value;
+					if (!out.conversation.isOn) out.body.tell({ do: "talk", can, ...OFF, key });
+					const { context: turn, cancel: stop } = withCancel(context);
+					await Promise.race([
+						sleep(can ? CAN_MS : CANNOT_MS, turn),
+						until(shown.key, (now) => now !== key, turn),
+					]).finally(stop);
+				}
+			};
+			void tells().catch(() => {});
 			const ended = await Promise.race([
 				changes("wears"),
 				changes("size"),
@@ -275,6 +327,9 @@ export class Keeper {
 		name: string,
 		talk: () => Talk,
 		speaks: () => boolean,
+		key: () => string,
+		creature: CreatureId,
+		conversation: string,
 		root: Ctx<PiRoamPrincipal>,
 	): Promise<Out> {
 		const host = await reachMachine(await root.get(Things, {}), this.#connections(), place, machine, root);
@@ -284,25 +339,53 @@ export class Keeper {
 		const { hash, bytes } = await bodyFile(system.name, join(this.#runtime().dataDir, pixiPlugin.name));
 		const path = await install(host, system, hash, bytes, root);
 		let out: Out | undefined;
-		const body = await Body.start(host, path, (event) => {
-			if (out !== undefined) void this.#happened(session, out, event);
-		});
-		const voice = new Voice(
-			this.#door,
-			place,
-			{ id: session, name: "Pixi's person" },
-			{
-				play: (rate, samples) => body.send(KIND.voice, rate, samples),
-				hush: () => body.tell({ do: "hush" }),
+		const body = await Body.start(
+			host,
+			path,
+			(event) => {
+				if (out !== undefined) void this.#happened(session, out, event);
 			},
+			(samples) => out?.conversation.hear(samples),
 		);
-		void body.ended.then(() => voice.close());
+		const ears = {
+			play: (rate: number, samples: Uint8Array) => body.send(KIND.voice, rate, samples),
+			hush: () => body.tell({ do: "hush" }),
+		};
+		const kept = await root.get(CreatureState, { creature });
+		const whose = { workspace: place, conversation, person: await kept.owner({}, root) };
+		const voice = new Voice(this.#door, () => whose, ears);
+		const talked = new Conversation({
+			door: this.#door,
+			whose,
+			session,
+			ears,
+			sets: (now) => body.tell({ do: "talk", can: true, ...now, key: key() }),
+			hears: (on) => body.tell({ do: "hears", on }),
+			send: (words, requestId) => this.#bring(session, out!, spokenText(words), requestId),
+			stop: () =>
+				this.#runtime().host.root(
+					async (inner) => (await inner.get(SessionControl, { session })).stop({}, inner),
+					this.#background(),
+				),
+			shows: (now) =>
+				void kept.setConversing({ now }, root).catch((error) => {
+					if (root.abortSignal?.aborted !== true)
+						reportWarning(`pixi: his tab does not show the conversation: ${whyOf(error)}`, root);
+				}),
+			ended: (why) => body.tell({ do: "say", text: WHY[why], hint: HINT }),
+		});
+		void body.ended.then(() => {
+			voice.close();
+			talked.close();
+		});
 		const speak = (text: string) => {
-			if (speaks()) void voice.say(text, root).catch((error) => reportSilence(error, root));
+			if (talked.isOn) talked.say(text);
+			else if (speaks()) void voice.say(text, root).catch((error) => reportSilence(error, root));
 		};
 		out = {
 			body,
 			voice,
+			conversation: talked,
 			speak,
 			machine: name,
 			questions: new Map(),
@@ -317,7 +400,15 @@ export class Keeper {
 	/** Something happened to him: the session's agent hears of it. */
 	async #happened(session: SessionId, out: Out, event: BodyEvent): Promise<void> {
 		// Whoever writes, or clicks him while he talks, has heard enough.
-		if (event.event !== "thrown") out.voice.stop();
+		if (event.event === "mic") return out.conversation.mic(event.is);
+		if (event.event === "talk") {
+			const { on, mic, voice } = event;
+			return this.#converse(out, { on, mic, voice }, true);
+		}
+		if (event.event !== "thrown") {
+			out.voice.stop();
+			out.conversation.cut(event.event);
+		}
 		if (event.event === "thrown") {
 			if (out.talk() === "quiet") return;
 			if (Date.now() - out.thrownAt < THROWN_MS) return;
@@ -326,19 +417,32 @@ export class Keeper {
 		const text = messageOf(event, out.machine, out.questions);
 		if (event.event === "answered") out.questions.delete(event.ask);
 		if (text === undefined) return;
-		const since = Date.now();
 		try {
-			await this.#runtime().host.root(async (root) => {
-				const control = await root.get(SessionControl, { session });
-				const author = { kind: "plugin", plugin: pixiPlugin.name, name: NAME } as const;
-				await control.send({ text, author, requestId: uuidv7(), whenBusy: "steer" }, root);
-				await this.#follow(control, out, since, root);
-			}, this.#background());
+			await this.#bring(session, out, text, uuidv7());
 		} catch (error) {
 			showWork(out, undefined, false);
 			out.body.tell({ do: "say", text: "That didn't reach the session. Have a look in Pi.", hint: HINT });
 			reportWarning(`pixi: a message of ${session}'s did not arrive: ${whyOf(error)}`, this.#background());
 		}
+	}
+
+	/** Brings the session's agent `text`, and once it is there its answer into his bubble; resolves when it arrived. */
+	async #bring(session: SessionId, out: Out, text: string, requestId: string): Promise<void> {
+		const since = Date.now();
+		const arrived = Promise.withResolvers<void>();
+		this.#runtime()
+			.host.root(async (root) => {
+				const control = await root.get(SessionControl, { session });
+				const author = { kind: "plugin", plugin: pixiPlugin.name, name: NAME } as const;
+				await control.send({ text, author, requestId, whenBusy: "steer" }, root);
+				arrived.resolve();
+				await this.#follow(control, out, since, root);
+			}, this.#background())
+			.catch((error) => {
+				arrived.reject(error);
+				showWork(out, undefined, false);
+			});
+		return arrived.promise;
 	}
 
 	/** Waits for the agent's answer to what he brought, and says it. */
@@ -366,7 +470,8 @@ export class Keeper {
 					const text = bubbleText(answer.text);
 					if (text !== "") {
 						out.body.tell({ do: "say", text, hint: HINT });
-						out.speak(answer.text);
+						// In a conversation it was read while it was written.
+						if (!out.conversation.isOn) out.speak(answer.text);
 					}
 					isAnswered = true;
 					return;

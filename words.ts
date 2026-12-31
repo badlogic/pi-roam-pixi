@@ -6,6 +6,12 @@ import type { BodyEvent, DeskWindow } from "./protocol.ts";
 /** Said with everything a person wrote: the answer comes back to a small bubble. */
 const BUBBLE = `(Your final answer shows in ${NAME}'s speech bubble there: one to three short sentences, no Markdown.)`;
 
+/** What was said aloud, as a message for the agent; `character.ts` tells it what that means. */
+export const spokenText = (words: string): string => `${SPOKEN} ${words}`;
+
+/** How a message begins that was said aloud. */
+export const SPOKEN = "Spoken:";
+
 /** `event` on `machine` as a message for the agent; none: nothing it has to hear. `questions`: those asked, by id. */
 export function messageOf(
 	event: BodyEvent,
@@ -16,6 +22,8 @@ export function messageOf(
 		// The field that opens is his answer.
 		case "clicked":
 		case "hushed":
+		case "talk":
+		case "mic":
 			return undefined;
 		case "said":
 			return `Someone at ${machine} wrote to you through ${NAME}:\n\n${event.text}\n\n${BUBBLE}`;

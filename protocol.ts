@@ -6,7 +6,7 @@ import { arr, num, obj, oneOf, opt, type Static, str, union } from "@earendil-wo
 export const PROTOCOL = 1;
 
 /** The kinds of frames. `hand` is what a person would do, for the stand-in without a desktop alone. */
-export const KIND = { hello: 1, request: 2, answer: 3, failure: 4, event: 5, voice: 6, hand: 9 } as const;
+export const KIND = { hello: 1, request: 2, answer: 3, failure: 4, event: 5, voice: 6, heard: 7, hand: 9 } as const;
 
 /** The most a frame says it carries. */
 const FRAME_MAX = 1 << 20;
@@ -47,7 +47,10 @@ export class Decoder {
 			if (this.#left.length < length + 4) return;
 			const frame = this.#left.subarray(0, length + 4);
 			this.#left = this.#left.subarray(length + 4);
-			this.#take({ kind: frame[4]!, id: frame.readUInt32LE(5), body: JSON.parse(frame.toString("utf8", HEAD)) });
+			const kind = frame[4]!;
+			const body =
+				kind === KIND.heard ? new Uint8Array(frame.subarray(HEAD)) : JSON.parse(frame.toString("utf8", HEAD));
+			this.#take({ kind, id: frame.readUInt32LE(5), body });
 		}
 	}
 }
@@ -65,6 +68,10 @@ export type DeskWindow = Static<typeof DeskWindow>;
 export type BodyEvent =
 	/** `hushed`: somebody stopped what he said aloud, or nobody can hear him now. */
 	| { readonly event: "clicked" | "thrown" | "hushed" }
+	/** Somebody used the switches at his side, or it ended as nobody can see him: how they stand now. */
+	| { readonly event: "talk"; readonly on: boolean; readonly mic: boolean; readonly voice: boolean }
+	/** What became of the microphone. */
+	| { readonly event: "mic"; readonly is: "closed" | "asks" | "open" | "denied" | "missing" }
 	| { readonly event: "said"; readonly text: string }
 	| {
 			readonly event: "answered";

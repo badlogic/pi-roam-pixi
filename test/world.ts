@@ -336,6 +336,8 @@ export type Shown = {
 	readonly wears: string | null;
 	readonly work: string | null;
 	readonly speaks: boolean;
+	/** The switches at his side: on, microphone, no microphone given, voice, somebody heard; none while they aren't shown. */
+	readonly bar: readonly boolean[] | null;
 	readonly bubble: { readonly text: string; readonly hint: string | null; readonly buttons: readonly string[] } | null;
 };
 

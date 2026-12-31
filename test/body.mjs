@@ -30,11 +30,14 @@ createServer((socket) => {
 	socket.on("data", (chunk) => {
 		text += chunk;
 		for (let end = text.indexOf("\n"); end >= 0; end = text.indexOf("\n")) {
-			const line = Buffer.from(text.slice(0, end));
+			const said = text.slice(0, end);
+			// `{ "mic": n }`: so many bytes for his microphone.
+			const mic = said.startsWith('{"mic"') ? JSON.parse(said).mic : undefined;
+			const line = mic === undefined ? Buffer.from(said) : Buffer.alloc(mic);
 			text = text.slice(end + 1);
 			const head = Buffer.alloc(9);
 			head.writeUInt32LE(line.length + 5, 0);
-			head[4] = 9;
+			head[4] = mic === undefined ? 9 : 7;
 			head.writeUInt32LE(STATE, 5);
 			if (line.includes('"state"')) asking.push(socket);
 			body.stdin.write(Buffer.concat([head, line]));
