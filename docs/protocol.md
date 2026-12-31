@@ -36,7 +36,7 @@ When its input ends, the body ends. Logs go to standard error.
 | `unask` | `ask` | `{}` |
 | `go` | `window`: its number, its app's name, or a part of either name | `{ on }` once he is there |
 | `mood` | `mood`: `calm`, `happy`, `sad`, `angry`, `love`, `surprised`, `sleepy`; `seconds` | `{}` |
-| `busy` | `on` | `{}`: he looks as if he thinks |
+| `busy` | `on`, `work`: `think` (as if left out), `read`, `write`, `run`, `wait`; `answered` | `{}`: he thinks, under a sign for what the session does. Off with `answered` he is glad of the answer, then looks at the person; without it he only stops |
 
 A window is `{ window, app, title, frame: [x, y, width, height] }`; `title` is empty where the system doesn't tell.
 

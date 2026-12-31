@@ -4,11 +4,12 @@
 use serde_json::{Value, json};
 
 use crate::NAME;
-use crate::life::{Life, News, POSE};
+use crate::life::{Life, News, POSE, Place};
 use crate::clay::Clay;
 use crate::figure::Figure;
+use crate::mind::{Mind, Turn};
 use crate::form::{BASE, CANVAS, Worn, afford};
-use crate::wire::{Request, Said};
+use crate::wire::{Request, Said, Work};
 use crate::world::{Point, Rect, Window, World, point};
 
 /// What stands in his bubble.
@@ -76,6 +77,7 @@ pub struct App {
     hint: String,
     said: Vec<Said>,
     worn: Option<Worn>,
+    mind: Mind,
     figure: Figure,
     /// When the pose shown was taken, on his clock.
     since: f32,
@@ -103,6 +105,7 @@ impl App {
             hint: format!("Write to {NAME}…"),
             said: Vec::new(),
             worn: None,
+            mind: Mind::default(),
             figure: Figure::default(),
             since: -1.0,
             clay: Clay::default(),
@@ -125,8 +128,10 @@ impl App {
             self.life.enter(world);
         }
         self.life.talking = self.word.is_some() || !self.asks.is_empty();
+        self.life.lively = !world.still;
         self.life.step(seconds, world);
         self.hear(world);
+        self.think();
         if !self.kept && self.word.as_ref().and_then(|b| b.until).is_some_and(|until| self.life.time > until) {
             self.word = None;
         }
@@ -147,10 +152,31 @@ impl App {
         self.drawn = 0.0;
     }
 
+    /// Goes on thinking: another beat when it is time. With less motion he only has the face of it.
+    fn think(&mut self) {
+        let (Some(worn), true) = (&self.worn, self.mind.is_on()) else { return };
+        let life = &mut self.life;
+        if !life.lively || !matches!(life.place, Place::Ground | Place::Top { .. }) {
+            life.stop_pacing();
+            return self.mind.rest(life.time);
+        }
+        if life.paces() {
+            // He goes back to where he began before he does something else.
+            if self.mind.is_due(life.time) {
+                life.go_home();
+            }
+            return;
+        }
+        let time = life.time;
+        if let Turn::Next(walks) = self.mind.step(time, worn.beats(), || life.throw()) {
+            life.pace_about(walks);
+        }
+    }
+
     /// Takes his next pose when it is time; whether there is another picture of him.
     fn pose(&mut self) -> bool {
         let Some(worn) = &mut self.worn else { return false };
-        let next = Figure::of(&self.life, &self.figure, &mut self.since, |face| worn.plays(face));
+        let next = Figure::of(&self.life, &self.mind, &self.figure, &mut self.since, |face| worn.plays(face), worn.is_quick(&self.figure));
         let another = next.is_some_and(|next| next != self.figure || !worn.settled());
         if another || self.drawn != self.life.unit {
             self.figure = next.unwrap_or(self.figure);
@@ -163,6 +189,12 @@ impl App {
             return true;
         }
         false
+    }
+
+    /// Which beat of his thinking he is at.
+    pub fn beat(&self) -> Option<&str> {
+        let (worn, beat) = (self.worn.as_ref()?, self.mind.beat()?);
+        worn.beats().get(beat).map(|(name, _)| name.as_str())
     }
 
     /// The name of the look he has on.
@@ -326,6 +358,7 @@ impl App {
                 Ok(mut worn) => {
                     worn.pose_now(&self.figure);
                     self.worn = Some(worn);
+                    self.mind.rest(self.life.time);
                     self.life.size = size.clamp(SIZES.0, SIZES.1);
                     self.life.notice();
                     self.drawn = 0.0;
@@ -335,9 +368,14 @@ impl App {
                     return None;
                 }
             },
-            Request::Busy { on } => {
+            Request::Busy { on, work, answered } => {
                 self.life.busy = on;
                 self.life.notice();
+                if !on || work == Work::Wait {
+                    self.life.stop_pacing();
+                }
+                let beats = self.worn.as_ref().map_or(&[][..], Worn::beats);
+                self.mind.works(on.then_some(work), answered && self.life.lively, self.life.time, beats);
             }
         }
         Some(json!({}))
@@ -427,6 +465,7 @@ mod tests {
             windows: vec![Window { id: 5, app: "Notes".into(), title: "Shopping".into(), frame: rect(200.0, 400.0, 500.0, 300.0) }],
             pointer: point(-900.0, 0.0),
             hidden: false,
+            still: false,
         }
     }
 
@@ -620,6 +659,90 @@ mod tests {
         assert!(frame.at.is_none() && frame.next >= 1.0);
         world.hidden = false;
         assert!(app.frame(1.0, &world).clay.is_some(), "seen again, he is drawn again");
+    }
+
+    /// The look above, with things to do while he thinks.
+    fn thinker(world: &World) -> App {
+        let mut look = plain();
+        look["thinks"] = json!({
+            "paces": { "lasts": [4, 4], "often": 5, "walks": 40 },
+            "stares": { "lasts": [2, 2], "change": { "hold": { "gaze": [1, 0] } } },
+            "aha": { "lasts": [1, 1], "only": true, "change": { "hold": { "hop": [40, 0.6] } } },
+            "waits": { "lasts": [1, 1], "only": true },
+        });
+        let mut app = App::new(3);
+        ask(&mut app, 0, json!({ "do": "wear", "look": look, "size": 1 }), world);
+        run(&mut app, 3.0, world);
+        app.said();
+        app
+    }
+
+    #[test]
+    fn thinking_he_walks_to_and_fro_and_is_back_when_the_answer_comes() {
+        let mut world = desk();
+        world.windows.clear();
+        let mut app = thinker(&world);
+        let home = app.life.feet.x;
+        ask(&mut app, 1, json!({ "do": "busy", "on": true }), &world);
+        let (mut names, mut farthest) = (Vec::new(), 0.0_f32);
+        for _ in 0..60 * 30 {
+            app.frame(STEP, &world);
+            farthest = farthest.max((app.life.feet.x - home).abs());
+            let beat = app.beat().unwrap_or("").to_string();
+            if names.last() != Some(&beat) {
+                names.push(beat);
+            }
+            assert!(app.beat() != Some("stares") || (app.life.feet.x - home).abs() < 5.0, "he stands where he began");
+        }
+        assert_eq!(names[..3], ["", "paces", "stares"]);
+        assert!((38.0..42.0).contains(&farthest), "{farthest}");
+        ask(&mut app, 2, json!({ "do": "busy", "on": false, "answered": true }), &world);
+        assert_eq!(app.beat(), Some("aha"));
+        run(&mut app, 3.0, &world);
+        assert!(app.beat().is_none() && !app.mind.is_on());
+        assert!((app.life.feet.x - home).abs() < 60.0);
+    }
+
+    #[test]
+    fn with_less_motion_he_only_has_the_face_of_it() {
+        let mut world = desk();
+        world.still = true;
+        let mut app = thinker(&world);
+        ask(&mut app, 1, json!({ "do": "busy", "on": true, "work": "read" }), &world);
+        run(&mut app, 2.0, &world);
+        let (drawn, _) = run(&mut app, 30.0, &world);
+        assert!(drawn < 30 * 4, "{drawn} pictures in half a minute: he blinks and looks, no more");
+        assert_eq!((app.beat(), app.figure.sign), (None, Some(Work::Read)));
+        ask(&mut app, 2, json!({ "do": "busy", "on": false, "answered": true }), &world);
+        assert!(app.beat().is_none());
+    }
+
+    #[test]
+    fn waiting_for_a_yes_he_asks_now_and_then_and_costs_little() {
+        let world = desk();
+        let mut app = thinker(&world);
+        ask(&mut app, 1, json!({ "do": "busy", "on": true, "work": "wait" }), &world);
+        run(&mut app, 60.0, &world);
+        assert_eq!(app.beat(), Some("waits"));
+        let (drawn, _) = run(&mut app, 60.0, &world);
+        assert!((10..240).contains(&drawn), "{drawn} pictures in a later minute");
+    }
+
+    #[test]
+    fn picked_up_he_forgets_what_he_was_at_and_thinks_on_after() {
+        let world = desk();
+        let mut app = thinker(&world);
+        ask(&mut app, 1, json!({ "do": "busy", "on": true }), &world);
+        run(&mut app, 2.0, &world);
+        assert_eq!(app.beat(), Some("paces"));
+        let at = app.life.middle();
+        app.press(at);
+        app.drag(point(at.x + 60.0, at.y - 90.0));
+        app.frame(STEP, &world);
+        assert_eq!(app.beat(), None);
+        app.release(&world);
+        run(&mut app, 4.0, &world);
+        assert!(app.beat().is_some());
     }
 
     #[test]

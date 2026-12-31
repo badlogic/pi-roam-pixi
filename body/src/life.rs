@@ -82,6 +82,19 @@ struct Going {
     jumped: bool,
 }
 
+/// Walking to and fro.
+#[derive(Clone, Copy, Debug)]
+struct Paces {
+    home: f32,
+    far: f32,
+    /// Which way he went first.
+    side: f32,
+    ways: u32,
+    /// Until when he stands before he turns; 0: he doesn't yet.
+    stands: f32,
+    ends: bool,
+}
+
 /// A pressed pointer on him.
 #[derive(Clone, Debug)]
 struct Hold {
@@ -116,6 +129,10 @@ pub struct Life {
     mood_until: f32,
     /// The session works.
     pub busy: bool,
+    /// Moves by himself; not where the system is set to less motion.
+    pub lively: bool,
+    /// Walks to and fro as he thinks: around where, how far, and how many ways he has gone.
+    paces: Option<Paces>,
     /// His bubble is open: he stays where he is.
     pub talking: bool,
     /// His own clock, in seconds.
@@ -159,6 +176,8 @@ impl Life {
             mood: Mood::Calm,
             mood_until: 0.0,
             busy: false,
+            lively: true,
+            paces: None,
             talking: false,
             time: 0.0,
             unit: 1.0,
@@ -263,6 +282,36 @@ impl Life {
         if self.stands() {
             self.act = Act::Wave { until: self.time + WAVES };
         }
+    }
+
+    /// Walks to and fro, `far` of his own points each way, until he is told to `go_home`.
+    pub fn pace_about(&mut self, far: f32) {
+        if far > 0.0 && self.stands() && !self.talking {
+            self.paces = Some(Paces { home: self.feet.x, far: far * self.unit, side: self.side, ways: 0, stands: 0.0, ends: false });
+        }
+    }
+
+    /// Whether he walks to and fro, or back from it.
+    pub fn paces(&self) -> bool {
+        self.paces.is_some()
+    }
+
+    pub fn go_home(&mut self) {
+        if let Some(paces) = &mut self.paces {
+            paces.ends = true;
+        }
+    }
+
+    /// Stays right where he is.
+    pub fn stop_pacing(&mut self) {
+        if self.paces.take().is_some() && matches!(self.act, Act::Walk { .. }) {
+            self.act = Act::Rest;
+        }
+    }
+
+    /// The next number from 0 to 1.
+    pub fn throw(&mut self) -> f32 {
+        self.dice()
     }
 
     /// Sends him to a window; `Arrived` or `Lost` tells how it went. False: there is no way there.
@@ -410,6 +459,9 @@ impl Life {
                 }
                 None => self.fall(),
             },
+        }
+        if !self.stands() || self.going.is_some() {
+            self.paces = None;
         }
         if !matches!(self.place, Place::Air | Place::Held { .. }) {
             if self.feet != was {
@@ -587,11 +639,31 @@ impl Life {
                 self.whim = self.time + self.between(1.0, 4.0);
             }
             Act::Walk { to } => self.walk(to, world),
+            Act::Rest if self.paces.is_some() => self.go_on_pacing(),
             Act::Rest if self.busy || self.talking => self.whim = self.time + 3.0,
             Act::Rest if self.time - self.noticed > TIRES => self.act = Act::Sleep,
             Act::Rest if self.time > self.whim => self.do_something(world),
             _ => {}
         }
+    }
+
+    /// Stands for a moment at the end of a way, then goes the other.
+    fn go_on_pacing(&mut self) {
+        let Some(mut paces) = self.paces else { return };
+        let away = (self.feet.x - paces.home).abs() > 4.0 * self.unit;
+        if self.talking || paces.ends && !away {
+            self.paces = None;
+            return;
+        }
+        if paces.stands == 0.0 && paces.ways > 0 && !paces.ends {
+            paces.stands = self.time + 0.45;
+        }
+        if self.time >= paces.stands {
+            let side = if paces.ways.is_multiple_of(2) { paces.side } else { -paces.side };
+            self.act = Act::Walk { to: paces.home + if paces.ends { 0.0 } else { side * paces.far } };
+            (paces.ways, paces.stands) = (paces.ways + 1, 0.0);
+        }
+        self.paces = Some(paces);
     }
 
     fn set_off(&mut self, window: u64, world: &World) {
@@ -784,6 +856,7 @@ mod tests {
             windows: windows.into_iter().map(|(id, frame)| Window { id, app: format!("App {id}"), title: String::new(), frame }).collect(),
             pointer: point(-900.0, -900.0),
             hidden: false,
+            still: false,
         }
     }
 

@@ -69,6 +69,8 @@ pub struct World {
     pub pointer: Point,
     /// Nobody could see him: the screen is locked or off, or an app fills it.
     pub hidden: bool,
+    /// The system is set to less motion.
+    pub still: bool,
 }
 
 impl World {

@@ -2,7 +2,8 @@
 //! as clay is animated, and held in between: he is drawn anew only when one of these numbers changed.
 
 use crate::life::{Act, Life, POSE, Place};
-use crate::wire::Mood;
+use crate::mind::Mind;
+use crate::wire::{Mood, Work};
 
 /// How he holds himself.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -61,6 +62,10 @@ pub struct Figure {
     pub tip: f32,
     /// Thrown, he turns around his middle.
     pub angle: f32,
+    /// Which beat of his thinking he is at, by its place in the look.
+    pub beat: Option<usize>,
+    /// What the session does, as a sign over him.
+    pub sign: Option<Work>,
 }
 
 /// Tumbling through the air or in somebody's hand he is drawn more often than a pose is held otherwise.
@@ -70,8 +75,8 @@ const SLOW: f32 = 1.0 / 6.0;
 
 impl Figure {
     /// Him now; none while the pose `last` is still held. `since`: when it was taken, on his clock.
-    /// `plays`: whether the look moves by itself in that mood.
-    pub fn of(life: &Life, last: &Figure, since: &mut f32, plays: impl Fn(Face) -> bool) -> Option<Figure> {
+    /// `plays`: whether the look moves by itself in that mood. `quick`: thinking, something of him moves fast now.
+    pub fn of(life: &Life, mind: &Mind, last: &Figure, since: &mut f32, plays: impl Fn(Face) -> bool, quick: bool) -> Option<Figure> {
         let doing = match (life.place, life.act) {
             (Place::Held { .. }, _) => Doing::Held,
             (Place::Air, _) => Doing::Fall,
@@ -79,14 +84,14 @@ impl Figure {
             (_, Act::Sleep) => Doing::Sleep,
             (_, Act::Dizzy { .. }) => Doing::Dizzy,
             (_, Act::Walk { .. }) => Doing::Walk,
-            _ if life.busy => Doing::Think,
+            _ if mind.is_on() => Doing::Think,
             (_, Act::Sit { .. }) => Doing::Sit,
             _ if matches!(life.mood, Mood::Happy | Mood::Love) => Doing::Cheer,
             _ => Doing::Idle,
         };
         let held = match doing {
             Doing::Held | Doing::Fall => QUICK,
-            Doing::Think => SLOW,
+            Doing::Think if !quick && mind.beat() == last.beat => SLOW,
             _ => POSE,
         };
         if doing == last.doing && life.time - *since < held * 0.98 {
@@ -97,6 +102,7 @@ impl Figure {
             (Doing::Sleep, _) => Face::Asleep,
             (Doing::Held | Doing::Fall, _) => Face::Surprised,
             (Doing::Think, _) => Face::Think,
+            (Doing::Walk, _) if mind.is_on() => Face::Think,
             (_, Mood::Calm) => Face::Calm,
             (_, Mood::Happy) => Face::Happy,
             (_, Mood::Love) => Face::Love,
@@ -115,10 +121,13 @@ impl Figure {
         let habit = shown(if let Act::Habit { until } = life.act { Some((until, crate::life::HABIT)) } else { None });
         let moves = moves(doing, wave, habit) || (!matches!(face, Face::Calm | Face::Asleep) && plays(face));
         let asleep = doing == Doing::Sleep;
+        let thinks = face == Face::Think;
+        // Waiting may take hours: he asks now and then, and stands still in between.
+        let still = thinks && !life.lively || mind.work == Some(Work::Wait) && !asks(mind.times(life.time));
         Some(Figure {
             doing,
             face,
-            t: if moves { life.time } else { last.t },
+            t: if moves && !still { life.time } else { last.t },
             look: if asleep { [0.0; 2] } else { [life.gaze.x, life.gaze.y] },
             blink: if asleep { 1.0 } else { 1.0 - life.lids },
             wave,
@@ -128,6 +137,8 @@ impl Figure {
             side: life.facing,
             tip: if doing == Doing::Walk { (life.stride * std::f32::consts::TAU).sin() } else { 0.0 },
             angle: life.angle,
+            beat: mind.beat().filter(|_| thinks),
+            sign: mind.work.filter(|_| thinks),
         })
     }
 
@@ -169,7 +180,7 @@ impl Figure {
             "angry" => self.face == Face::Angry,
             "surprised" => self.face == Face::Surprised,
             "sleepy" => self.face == Face::Sleepy,
-            "think" => self.doing == Doing::Think,
+            "think" => self.face == Face::Think,
             "walk" => self.doing == Doing::Walk,
             "sit" => self.doing == Doing::Sit,
             "held" => self.doing == Doing::Held,
@@ -186,6 +197,11 @@ impl Figure {
     pub fn floats(&self) -> bool {
         matches!(self.doing, Doing::Held | Doing::Fall | Doing::Cling)
     }
+}
+
+/// Whether he asks again right now, `waits` seconds after he began to: often in the first minute, then seldom.
+fn asks((waits, _): (f32, f32)) -> bool {
+    waits % if waits < 60.0 { 5.0 } else { 20.0 } < 1.6
 }
 
 fn moves(doing: Doing, wave: f32, habit: f32) -> bool {

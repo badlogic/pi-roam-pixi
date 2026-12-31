@@ -24,6 +24,7 @@ pub fn run(mut app: App) -> ! {
         ],
         pointer: point(-900.0, 0.0),
         hidden: false,
+        still: false,
     };
     let mut before = Instant::now();
     loop {

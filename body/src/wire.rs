@@ -35,6 +35,21 @@ pub enum Mood {
     Sleepy,
 }
 
+/// What the session does, as far as he shows it.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Work {
+    #[default]
+    Think,
+    /// Reads or searches.
+    Read,
+    Write,
+    /// Runs a command.
+    Run,
+    /// Waits for somebody's yes.
+    Wait,
+}
+
 /// What the plugin asks of him.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(tag = "do", rename_all = "lowercase", rename_all_fields = "camelCase")]
@@ -53,8 +68,14 @@ pub enum Request {
     Mood { mood: Mood, seconds: f32 },
     /// Puts on a finished look (`docs/looks.md`), so large. He is not to be seen before the first.
     Wear { look: Value, size: f32 },
-    /// Whether the session works on something: he looks busy.
-    Busy { on: bool },
+    /// Whether the session works on something, and what it does now; `answered`: it is done, and the answer is there.
+    Busy {
+        on: bool,
+        #[serde(default)]
+        work: Work,
+        #[serde(default)]
+        answered: bool,
+    },
 }
 
 /// What he tells the plugin.

@@ -11,7 +11,8 @@ use crate::blocks::{Block, Blocks, blocks};
 use crate::clay::{Apart, Ball, Body, Clay, Hold, Roll};
 use crate::figure::{Doing, Face, Figure};
 use crate::life::{HANGS, HEIGHT};
-use crate::look::{self, Brow, Eye, EyeKind, Fingers, Hand, HandKind, Look, Move, Solid, SolidKind};
+use crate::wire::Work;
+use crate::look::{self, Beat, Brow, Eye, EyeKind, Fingers, Hand, HandKind, Look, Move, Solid, SolidKind};
 use crate::space::{DEGREE, Turn, UPRIGHT, V3, add, between, both, cross, long, mix, pitch, roll, sub, times, turned, unit, yaw};
 
 /// Room for him in every pose: the canvas is this wide and high in his own points, the ground this far from its top.
@@ -26,7 +27,8 @@ const EASES: f32 = 0.5;
 pub struct Worn {
     value: Value,
     /// What each mood and act makes of it, worked out when it first comes up.
-    poses: HashMap<(&'static str, &'static str, bool, bool), Rc<Look>>,
+    poses: HashMap<(&'static str, &'static str, bool, bool, Option<usize>), Rc<Look>>,
+    beats: Vec<(String, Beat)>,
     now: Look,
     settled: bool,
     blocks: [Block; 3],
@@ -57,7 +59,8 @@ impl Worn {
         let colour = |id: &str| look.blocks.get(id).and_then(Option::as_ref).map_or([0.5; 3], |b| look.colour(&b.colour));
         let blocks = blocks(&how, ["red", "blue", "yellow"].map(colour));
         let uneven = look.clay.uneven * lumps.max(0.2);
-        let mut worn = Worn { value: value.clone(), poses: HashMap::new(), now: look, settled: true, blocks, uneven, scale: 1.0 };
+        let beats = look.thinks.iter().filter_map(|(name, beat)| Some((name.clone(), beat.clone()?))).collect();
+        let mut worn = Worn { value: value.clone(), poses: HashMap::new(), beats, now: look, settled: true, blocks, uneven, scale: 1.0 };
         // As high as he is at rest, so every look stands equally tall.
         let mut clay = Clay::default();
         worn.form(&Figure::default(), &mut clay, None);
@@ -75,12 +78,28 @@ impl Worn {
     pub fn plays(&self, face: Face) -> bool {
         let f = Figure { face, ..Figure::default() };
         let any = |moves: &[Move]| moves.iter().any(|m| m.within.is_empty() || m.within.iter().any(|name| f.is(name)));
+        self.moving(any)
+    }
+
+    fn moving(&self, any: impl Fn(&[Move]) -> bool) -> bool {
         let look = &self.now;
         look.blocks.values().flatten().any(|p| any(&p.moves))
             || look.eyes.values().flatten().any(|p| any(&p.moves))
             || look.brows.values().flatten().any(|p| any(&p.moves))
             || look.hands.values().flatten().any(|p| any(&p.moves))
             || look.solids.values().flatten().any(|p| any(&p.moves))
+    }
+
+    /// What he does while he thinks, by name.
+    pub fn beats(&self) -> &[(String, Beat)] {
+        &self.beats
+    }
+
+    /// Whether, thinking, he goes to another pose or something of him moves fast: then he is drawn as often as he can be.
+    pub fn is_quick(&self, f: &Figure) -> bool {
+        const FAST: f32 = 1.3;
+        let any = |moves: &[Move]| moves.iter().any(|m| m.every < FAST && (m.within.is_empty() || m.within.iter().any(|name| f.is(name))));
+        !self.settled || f.face == Face::Think && self.moving(any)
     }
 
     /// Goes on towards what `figure` asks for.
@@ -117,11 +136,12 @@ impl Worn {
             Doing::Idle | Doing::Cheer | Doing::Think | Doing::Sleep => "",
         };
         let (wave, habit) = (figure.wave > 0.5, figure.habit > 0.5);
-        let value = &self.value;
-        let made = self.poses.entry((feels, does, wave, habit)).or_insert_with(|| {
+        let (value, beats) = (&self.value, &self.beats);
+        let made = self.poses.entry((feels, does, wave, habit, figure.beat)).or_insert_with(|| {
             let names: Vec<&str> = [feels, does, if wave { "wave" } else { "" }, if habit { "habit" } else { "" }].into_iter().filter(|n| !n.is_empty()).collect();
             // Each was read when it was put on; two that don't go together leave him as he is.
-            Rc::new(look::when(value, &names).or_else(|_| look::when(value, &[])).unwrap_or_default())
+            let beat = figure.beat.and_then(|i| beats.get(i)).map(|(name, _)| look::at_beat(value, &names, name));
+            Rc::new(beat.unwrap_or_else(|| look::when(value, &names)).or_else(|_| look::when(value, &[])).unwrap_or_default())
         });
         made.clone()
     }
@@ -151,7 +171,7 @@ impl Worn {
             }
         }
         clay.ground = (!floats).then_some(2.0);
-        let mut places = Places { look, body: &body, hands: HashMap::new(), gaze: gaze(f), f };
+        let mut places = Places { look, body: &body, hands: HashMap::new(), gaze: look.hold.gaze.unwrap_or_else(|| gaze(f)), f };
         for (id, hand) in &look.hands {
             if let Some(hand) = hand {
                 let at = places.arm(hand, clay);
@@ -164,10 +184,11 @@ impl Worn {
         for brow in look.brows.values().flatten() {
             places.brow(brow, clay);
         }
-        for solid in look.solids.values().flatten() {
+        let thoughts = matches!(f.sign, None | Some(Work::Think));
+        for solid in look.solids.values().flatten().filter(|s| thoughts || s.part != "thoughts") {
             places.solid(solid, clay);
         }
-        mind(look, f, clay);
+        mind(look, f, clay, self.scale);
 
         // What all of him does together: tumbling around his middle, tipping over the edge of a block as he walks, and in
         // somebody's hand hanging from exactly there.
@@ -187,7 +208,12 @@ impl Worn {
     fn hold(&self, f: &Figure) -> Hold {
         let own = &self.now.hold;
         // Lost in thought or in somebody's hand he only moves his eyes.
-        let [lx, ly] = if matches!(f.doing, Doing::Think | Doing::Held) { [0.0; 2] } else { f.look };
+        let [lx, ly] = match own.gaze {
+            // What he thinks about he turns to, a little.
+            Some([x, y]) => [x * 0.6, y * 0.6],
+            None if f.doing == Doing::Held => [0.0; 2],
+            None => f.look,
+        };
         let walks = f.doing == Doing::Walk;
         let mut o = Hold {
             yaw: 0.11 + lx * 0.36 + if walks { f.side * 0.62 } else { 0.0 } + f.tip * 0.2 + own.yaw * DEGREE,
@@ -204,7 +230,7 @@ impl Worn {
             o.roll -= own.sway[0] * DEGREE * f.sway(quick, 0.0);
             o.bend += own.sway[0] * 0.0025 * f.sway(quick, 0.9);
         }
-        if own.hop[0] > 0.0 && f.doing == Doing::Cheer {
+        if own.hop[0] > 0.0 && (f.doing == Doing::Cheer || f.beat.is_some()) {
             let (high, squat) = f.hop(own.hop[1]);
             o.at[1] = own.hop[0] * high;
             o.squash *= 1.0 - 0.15 * squat + 0.05 * high;
@@ -238,7 +264,11 @@ fn shut(eye: &Eye, f: &Figure) -> f32 {
 pub fn afford(value: &Value) -> Result<Worn, String> {
     let mut worn = Worn::new(value)?;
     let mut clay = Clay::default();
-    for (name, figure) in poses() {
+    let think = |i: usize| Figure { doing: Doing::Think, face: Face::Think, sign: Some(Work::Think), beat: Some(i), ..Figure::default() };
+    let beats: Vec<(String, Figure)> = worn.beats.iter().enumerate().map(|(i, (name, _))| (format!("thinks.{name}"), think(i))).collect();
+    let walks = worn.beats.iter().enumerate().filter(|(_, (_, beat))| beat.walks > 0.0).map(|(i, (name, _))| (format!("thinks.{name}, as he walks"), Figure { doing: Doing::Walk, tip: 1.0, side: 1.0, ..think(i) }));
+    let poses: Vec<(String, Figure)> = poses().into_iter().map(|(name, figure)| (name.to_string(), figure)).chain(walks).chain(beats).collect();
+    for (name, figure) in poses {
         for t in [0.0, 0.3, 0.55, 0.8] {
             let figure = Figure { t, ..figure };
             worn.pose_now(&figure);
@@ -276,7 +306,7 @@ pub fn poses() -> Vec<(&'static str, Figure)> {
         ("angry", face(Face::Angry)),
         ("surprised", face(Face::Surprised)),
         ("sleepy", face(Face::Sleepy)),
-        ("think", Figure { doing: Doing::Think, ..face(Face::Think) }),
+        ("think", Figure { doing: Doing::Think, sign: Some(Work::Think), ..face(Face::Think) }),
         ("sleep", Figure { doing: Doing::Sleep, blink: 1.0, ..face(Face::Asleep) }),
         ("walk", Figure { tip: 1.0, side: 1.0, ..doing(Doing::Walk) }),
         ("sit", doing(Doing::Sit)),
@@ -303,16 +333,77 @@ fn moved(moves: &[Move], f: &Figure) -> (f32, [f32; 2]) {
 /// Where he looks, given what he does.
 fn gaze(f: &Figure) -> [f32; 2] {
     match f.face {
-        Face::Think => [0.75, -0.85],
         Face::Surprised if f.floats() => [0.3, -0.8],
         _ => f.look,
     }
 }
 
+/// One clear sign for each thing the session does, the same for every look, where his thoughts are.
+/// It is as large whatever his look: `large` makes up for how small a tall one is drawn.
+fn sign(work: Work, f: &Figure, clay: &mut Clay, large: f32, [red, blue, yellow, white, ink]: [V3; 5]) {
+    let to = |[x, y]: [f32; 2], z: f32| [310.0 + (x - 300.0) * large, 590.0 + (y - 590.0) * large, z];
+    let how = |seed: f32| Roll { seed, fine: (3, 7), ..Roll::default() };
+    let bent = |clay: &mut Clay, l: [[f32; 2]; 3], [x, y]: [f32; 2], r: f32, colour: V3, seed: f32| {
+        let [a, by, b] = l.map(|p| to([p[0] + x, p[1] + y], 30.0));
+        clay.roll(a, by, b, (r * large, r * large), colour, how(seed));
+    };
+    let line = |clay: &mut Clay, a: [f32; 2], b: [f32; 2], [x, y]: [f32; 2], r: (f32, f32), colour: V3, seed: f32| {
+        clay.line(to([a[0] + x, a[1] + y], 30.0), to([b[0] + x, b[1] + y], 30.0), (r.0 * large, r.1 * large), colour, Roll { fine: (1, 7), ..how(seed) });
+    };
+    let ball = |clay: &mut Clay, at: [f32; 2], size: V3, colour: V3| clay.ball(to(at, 30.0), times(size, large), &UPRIGHT, colour, Ball { seed: 4.0, fine: (10, 6), ..Ball::default() });
+    match work {
+        Work::Think => {}
+        // A glass that goes over the lines.
+        Work::Read => {
+            let at = [350.0 + 26.0 * f.sway(2.2, 0.0), 655.0 + 9.0 * f.sway(4.4, 0.6)];
+            let (r, k) = (40.0, 40.0 * 0.83);
+            for (i, [x, y]) in [[1.0, 1.0], [-1.0, 1.0], [-1.0, -1.0], [1.0, -1.0]].into_iter().enumerate() {
+                bent(clay, [[x * r, 0.0], [x * k * 1.18, y * k * 1.18], [0.0, y * r]], at, 9.5, white, i as f32);
+            }
+            clay.ball(to(at, 24.0), [33.0 * large, 33.0 * large, 5.0], &UPRIGHT, mixed(blue, white), Ball { seed: 2.0, fine: (12, 5), gloss: 2.0, ..Ball::default() });
+            line(clay, [30.0, -32.0], [66.0, -70.0], at, (12.0, 15.0), yellow, 5.0);
+        }
+        // A pencil that writes.
+        Work::Write => {
+            let at = [335.0 + 30.0 * (f.t * 0.7).fract() + 6.0 * f.sway(17.0, 0.0), 606.0 + 7.0 * f.sway(23.0, 0.0)];
+            line(clay, [0.0, 0.0], [14.0, 22.0], at, (5.0, 14.0), white, 1.0);
+            line(clay, [16.0, 25.0], [58.0, 91.0], at, (16.0, 16.0), yellow, 2.0);
+            line(clay, [60.0, 94.0], [67.0, 105.0], at, (16.5, 16.5), red, 3.0);
+            ball(clay, [at[0] + 1.0, at[1] + 1.0], [6.5, 6.5, 6.5], ink);
+            line(clay, [310.0, 594.0], [335.0 + 30.0 * (f.t * 0.7).fract(), 594.0], [0.0; 2], (6.0, 6.0), blue, 4.0);
+        }
+        // What a terminal says while it works.
+        Work::Run => {
+            line(clay, [305.0, 690.0], [350.0, 655.0], [0.0; 2], (14.0, 14.0), blue, 1.0);
+            line(clay, [350.0, 655.0], [305.0, 620.0], [0.0; 2], (14.0, 14.0), blue, 2.0);
+            if (f.t * 1.6).fract() < 0.6 {
+                line(clay, [376.0, 618.0], [424.0, 618.0], [0.0; 2], (13.0, 13.0), yellow, 3.0);
+            }
+        }
+        Work::Wait => {
+            let at = [350.0, 610.0 + 22.0 * (f.t * 7.8).sin().abs() * f32::from(f.playing)];
+            bent(clay, [[-34.0, 84.0], [-30.0, 132.0], [6.0, 128.0]], at, 15.0, red, 1.0);
+            bent(clay, [[6.0, 128.0], [44.0, 122.0], [32.0, 84.0]], at, 15.0, red, 2.0);
+            bent(clay, [[32.0, 84.0], [26.0, 62.0], [2.0, 58.0]], at, 15.0, red, 3.0);
+            line(clay, [2.0, 58.0], [0.0, 38.0], at, (15.0, 13.0), red, 4.0);
+            ball(clay, [at[0], at[1]], [17.0, 17.0, 16.0], red);
+        }
+    }
+}
+
+fn mixed(a: V3, b: V3) -> V3 {
+    between(a, b, 0.6)
+}
+
 /// Thoughts are three balls of clay in the colours of his blocks, sleep is three rolled Zs.
-fn mind(look: &Look, f: &Figure, clay: &mut Clay) {
+fn mind(look: &Look, f: &Figure, clay: &mut Clay, scale: f32) {
+    /// How large a sign is beside the logo alone.
+    const SIGNS: f32 = 1.3;
+    let large = SIGNS * HEIGHT / 560.0 / scale.min(HEIGHT / 560.0);
     let block = |id: &str| look.blocks.get(id).and_then(Option::as_ref).map_or_else(|| look.colour("white"), |b| look.colour(&b.colour));
-    if f.doing == Doing::Think {
+    if let Some(work) = f.sign.filter(|work| *work != Work::Think) {
+        sign(work, f, clay, large, [block("red"), block("blue"), block("yellow"), look.colour("white"), look.colour("ink")]);
+    } else if f.sign.is_some() && look.hold.dots {
         for (i, (id, [x, y], r)) in [("yellow", [265.0, 575.0], 15.0), ("red", [315.0, 621.0], 22.0), ("blue", [383.0, 683.0], 31.0)].into_iter().enumerate() {
             let k = f.sway(2.6, i as f32);
             clay.ball([x, y + k * 7.0, 20.0], [r * (0.9 + 0.12 * k); 3], &UPRIGHT, block(id), Ball { seed: i as f32 + 4.0, ..Ball::default() });
