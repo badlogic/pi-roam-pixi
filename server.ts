@@ -42,6 +42,7 @@ import {
 	SETUP,
 	Whereabouts,
 } from "./contract.ts";
+import { serveDesktops } from "./desktops.ts";
 import type { Drawing } from "./drawing.ts";
 import { serveKeeper } from "./keeper.ts";
 import { changed, FIRST, finished, Wears } from "./looks.ts";
@@ -86,6 +87,7 @@ export default defineFacet((host) => {
 	serveToolSwitches(host, PixiToolsKind, PIXI_SWITCHES, Switches);
 	serveSelections(host, [Creatures]);
 	serveSaved(host);
+	serveDesktops(host);
 	const keeper = serveKeeper(host);
 
 	thingServer(host, CreatureKind, {

@@ -19,10 +19,12 @@ import {
 	sessionOf,
 	str,
 	union,
+	until,
 	Workspace,
 	WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import { MachineId, Machines } from "@earendil-works/pi-roam/v1/environments";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import {
@@ -36,10 +38,11 @@ import {
 	WORKSPACE_FROM,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { CreatureKind, LookName, type PIXI_SWITCHES, PixiToolsKind, SETUP } from "./contract.ts";
+import { mayWork, placeOn, whereTo } from "./desktop-choice.ts";
 import { POSES, type Pose } from "./drawing.ts";
 import { changed, FIRST, finished, Json, LOOK_CHANGE, READY, Wears } from "./looks.ts";
 import { NAME } from "./name.ts";
-import { AgentsCreature } from "./own.ts";
+import { AgentsCreature, Desktops } from "./own.ts";
 import { lookGuide, ownDrawing } from "./own-files.ts";
 import { pictureOf } from "./picture.ts";
 import { madeTogether } from "./pixi-session.ts";
@@ -47,6 +50,13 @@ import { type Command, DeskWindow, Mood, TEXT_MAX } from "./protocol.ts";
 
 /** A picture as a tool answers it, and the poses one may show. */
 const Pictured = obj({ image: obj({ type: lit("image"), data: str(), mimeType: str() }) });
+/** A computer to choose from, as `new_session` answers it. */
+const Desktop = obj({
+	machine: MachineId,
+	name: str(),
+	system: oneOf("macos", "windows", "linux"),
+	isOffline: bool(),
+});
 const CALM: readonly Pose[] = ["calm"];
 const Poses = arr(oneOf(...POSES), { min: 1, max: 6 });
 
@@ -282,11 +292,18 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 			description:
 				`Makes a session with a ${NAME} of its own in a workspace (${WORKSPACE_FROM}): he comes to the desktop of the machine ` +
 				"it works on, and people talk to its agent through him. Its model, machine, folder and sharing are the nearest " +
-				"session defaults'. `look`, `eyes`, `hands`, `extras` and `change` as in look_change; left out, he is Buddy. Answers `{ session }`. " +
+				"session defaults'. `look`, `eyes`, `hands`, `extras` and `change` as in look_change; left out, he is Buddy. Where that machine has no desktop, " +
+				"he takes the one Mac or Windows PC there is; with several, or when it is off, it makes nothing and answers `{ choose }`: " +
+				"ask the person which, by name (not one that `isOffline`), and call again with its `machine`. Else answers `{ session }`. " +
 				MAKER_NOTE,
-			parameters: obj({ workspace: WorkspaceId, name: opt(str({ min: 1, max: 200 })), ...LOOK_CHANGE }),
-			structuredOutputSchema: obj({ session: SessionId }),
-			execute: async ({ workspace, name = NAME, ...input }, _api, context) => {
+			parameters: obj({
+				workspace: WorkspaceId,
+				name: opt(str({ min: 1, max: 200 })),
+				machine: opt(MachineId),
+				...LOOK_CHANGE,
+			}),
+			structuredOutputSchema: obj({ session: opt(SessionId), choose: opt(arr(Desktop)) }),
+			execute: async ({ workspace, name = NAME, machine, ...input }, _api, context) => {
 				const saved = await chord(async (ctx) => {
 					const thing = await (await ctx.get(AgentsCreature, { session })).creature({}, ctx);
 					return thing === null ? [] : (await getThingWith(CreatureKind, thing, "read", ctx)).saved.value;
@@ -294,10 +311,31 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 				// Before anything is made: a session whose Pixi could not be would stay behind.
 				const wrong = (await ownDrawing()).wear(finished(changed(FIRST, input, saved))!);
 				if (wrong !== undefined) throw invalid("args", wrong);
+				const chosen =
+					machine === undefined
+						? await chord(async (ctx) => {
+								const { machines } = await ctx.get(Machines, { workspace });
+								const { rows } = await until(machines, (now) => now !== undefined, ctx);
+								const may = rows.filter(mayWork).map((row) => row.machine);
+								return whereTo(
+									rows,
+									await (await ctx.get(Desktops, { workspace })).look({ machines: may }, ctx),
+								);
+							}, context)
+						: undefined;
+				if (chosen?.kind === "none")
+					throw invalid(
+						"args",
+						`${NAME} needs a Mac or a Windows PC, and none is connected there: nothing was made`,
+					);
+				if (chosen?.kind === "ask") return answered({ choose: [...chosen.desktops] });
+				const where = machine ?? (chosen?.kind === "one" ? chosen.desktop.machine : undefined);
+				const settings = where === undefined ? {} : { location: placeOn(where) };
 				const made = await chord(async (ctx) => {
 					const here = await ctx.get(Workspace, { workspace: session as unknown as WorkspaceId });
 					const { session: made } = await madeTogether({
-						session: () => makeWorkspaceAsAgents(here, workspace, SessionWorkspace, { name, input: {} }, ctx),
+						session: () =>
+							makeWorkspaceAsAgents(here, workspace, SessionWorkspace, { name, input: settings }, ctx),
 						pixi: (place) => makeAsAgents(here, place, CreatureKind, { name: NAME, input }, ctx),
 						remove: async (place) => {
 							const move = withTicks(await ctx.get(Workspace, { workspace }), "move");

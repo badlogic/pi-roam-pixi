@@ -9,7 +9,8 @@ the agent makes any other: ask for a dog or a pirate.
 
 ## Use
 
-**New Pixi session**, in the command menu (⌘K) and in the menu of a project in the sidebar, makes a session with him in it. He comes
+**New Pixi session**, in the ⋯ beside New, in New's sheet, in the menu of a project and in the command menu (⌘K), makes a session
+with him in it. Where new sessions work on a computer without a desktop, it takes the one Mac or Windows PC there is, or asks which. He comes
 to the desktop of the Mac or Windows PC it works on by himself and follows it to another. Archived, he goes; restored, he
 comes back. Any other session gets one with **+**, New…, or when the agent is asked to let him out.
 
@@ -45,7 +46,7 @@ does he.
 | `drawing.wasm`, `drawing.ts` | the program's own drawing for Pi's server and pages, built from `body/wasm` with `npm run drawing` |
 | `saved.ts` | the looks a person saved |
 | `pixi-view.tsx`, `stage.tsx` | his view: him alive, and what there is to choose |
-| `new-session.tsx` | New Pixi session |
+| `new-session.tsx`, `desktop-choice.ts`, `desktops.ts` | New Pixi session, and which computer it works on |
 | `character.ts` | how the agent talks where he lives, from his look and his settings |
 | `looks/`, `looks.ts` | the ready looks, one JSON file each, and how a changed one is put together ([docs/looks.md](docs/looks.md)) |
 | `body/src/life.rs` | how he moves |

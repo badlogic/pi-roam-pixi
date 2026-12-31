@@ -19,10 +19,16 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { inputAuthor } from "@earendil-works/pi-roam/v1/harness";
-import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
-import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import {
+	AgentConversation,
+	AgentKind,
+	SessionDefaultsKind,
+	SessionWorkspace,
+} from "@earendil-works/pi-roam/v1/sessions";
+import { SshHost } from "@earendil-works/pi-roam/v1/ssh";
 import {
 	callAnswer,
 	ids,
@@ -38,6 +44,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView, EntryRecord } from "@earendil-works/pi-roam/v1/web";
 import { type CreatureId, CreatureKind, type Whereabouts } from "../contract.ts";
+import { KnownSystems } from "../own.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -147,6 +154,41 @@ export class World {
 		return this.as(async (ctx) => {
 			return until(withTicks(await creatureOf(session, ctx), "read")!.where, test, within(what, ctx));
 		});
+	}
+
+	/**
+	 * New sessions work on "Box" from now on, a computer without a desktop, and `others` are there besides this one: by name, off,
+	 * their systems known from before. Answers this device.
+	 */
+	async usuallyOnABox(others: Readonly<Record<string, "macos" | "windows">>): Promise<MachineId> {
+		const { server, owner, pi } = this;
+		const by = { kind: "person", person: owner.person } as const;
+		return server.host.root(async (ctx) => {
+			const known = await ctx.get(KnownSystems, {});
+			const things = await ctx.get(Things, {});
+			// Nobody answers there.
+			const input = {
+				address: { host: "127.0.0.1", port: 1, user: "nobody" },
+				hostKeys: [`ssh-ed25519 ${Buffer.from("\0\0\0\x0bssh-ed25519\0\0\0 ".padEnd(51, "k")).toString("base64")}`],
+				signIn: { kind: "system" as const },
+			};
+			const computer = async (name: string, system: "macos" | "windows" | "none") => {
+				const { thing } = await makeThing(things, SshHost, { workspace: pi, name, input, by }, ctx);
+				await known.remember({ machine: thing, system }, ctx);
+				return thing;
+			};
+			const machine = await computer("Box", "none");
+			for (const [name, system] of Object.entries(others)) await computer(name, system);
+			const defaults = await ctx.get(OneThing, { kind: SessionDefaultsKind.name });
+			const thing = ids.thing(
+				await until(defaults.thing, (id) => id !== "", within("defaults", ctx)),
+				SessionDefaultsKind,
+			);
+			const held = await ctx.get(SessionDefaultsKind.contract, { workspace: pi, thing });
+			await withTicks(held, "edit")!.setFields({ location: { kind: "scratch", machine } }, ctx);
+			const device = await ctx.get(OneThing, { kind: ThisDevice.name });
+			return ids.thing(await until(device.thing, (id) => id !== "", within("This device", ctx)), ThisDevice);
+		}, context);
 	}
 
 	/** A project on this machine, below Pi. */

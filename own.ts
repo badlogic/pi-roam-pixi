@@ -1,6 +1,20 @@
 // What the plugin's own facets share: the object the agents' tools call, and on the server a creature's kept state.
 
-import { method, nul, obj, Server, SessionId, str, union } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	method,
+	nul,
+	obj,
+	oneOf,
+	Server,
+	SessionId,
+	type Static,
+	str,
+	union,
+	WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { CreatureId, Whereabouts } from "./contract.ts";
 import { Wears } from "./looks.ts";
 import { pixiPlugin } from "./plugin.ts";
@@ -32,5 +46,40 @@ export const CreatureState = pixiPlugin.local("keeping", {
 		/** Whose he is. */
 		owner: method(obj({}), str()),
 		setWhere: method(obj({ where: Whereabouts }), nul()),
+	},
+});
+
+/** The system of a machine as it matters here: one he has a body for (`linux`: the tests'), `none`, or nobody could look yet. */
+export const FoundSystem = oneOf("macos", "windows", "linux", "none", "unknown");
+
+/** The system of a machine (see `FoundSystem`). */
+export type FoundSystem = Static<typeof FoundSystem>;
+
+/** What a look at machines found: whether the usual one has a desktop, and each one's system and whether it answers now. */
+export const Looked = obj({
+	usual: oneOf("desktop", "none", "unknown"),
+	systems: arr(obj({ machine: MachineId, system: FoundSystem, isOffline: bool() })),
+});
+
+/**
+ * Which machines he could be seen on, for whoever makes a session in `workspace`: looked at once, by a harmless command there, and
+ * remembered, so one that is off is known too. Only machines the caller may use are looked at.
+ */
+export const Desktops = pixiPlugin.remote("desktops", {
+	version: 1,
+	params: { workspace: WorkspaceId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {},
+	methods: { look: method(obj({ machines: arr(MachineId, { max: 200 }) }), Looked) },
+});
+
+/** The systems found so far. Server code only. */
+export const KnownSystems = pixiPlugin.local("known-systems", {
+	version: 1,
+	params: {},
+	members: {
+		of: method(obj({ machine: MachineId }), union([FoundSystem, nul()])),
+		remember: method(obj({ machine: MachineId, system: FoundSystem }), nul()),
 	},
 });

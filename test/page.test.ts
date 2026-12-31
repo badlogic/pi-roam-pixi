@@ -218,3 +218,60 @@ it("makes one from the command menu", { skip: SKIP, timeout: 90_000 }, async () 
 		await page.close(context);
 	}
 });
+
+for (const phone of [false, true])
+	it(
+		`asks which computer where the usual one has no desktop, on a ${phone ? "phone" : "desktop"}; cancelled, nothing is made`,
+		{ skip: SKIP, timeout: 90_000 },
+		async () => {
+			const { world, page } = await World.withPage(phone);
+			try {
+				const { browser } = page;
+				const size = phone ? "phone" : "desktop";
+				const device = await world.usuallyOnABox({ Laptop: "macos", "Doom Slayer": "windows" });
+				const has = (selector: string) =>
+					browser.wait(`document.querySelector(${JSON.stringify(selector)}) !== null`);
+				const ask = async () => {
+					await page.open(`/at/w/${world.pi}?app=pi.coding.app`);
+					if (phone) {
+						await has("[data-coding-rail-open]");
+						await browser.click("[data-coding-rail-open]");
+						await browser.settled("[data-coding-drawer]");
+					}
+					await has("[data-coding-new-more]");
+					await browser.click("[data-coding-new-more]");
+					await has(`[data-coding-new-entry="${PIXI}"]`);
+					await browser.settled(`[data-coding-new-entry="${PIXI}"]`);
+					await browser.click(`[data-coding-new-entry="${PIXI}"]`);
+					await has("[data-pixi-machines]");
+					await pause(600);
+				};
+				const rows = () =>
+					browser.evaluate<number>(
+						"document.querySelectorAll('[data-coding-rail-scroll] [data-coding-row]').length",
+					);
+				await ask();
+				await shoot(page, `${size}-which-computer`);
+				const offered = await browser.evaluate<string[]>(
+					"[...document.querySelectorAll('[data-pixi-machine]')].map((e) => e.textContent + (e.matches(':disabled, [aria-disabled=true]') || e.querySelector(':disabled') ? ' (not to press)' : ''))",
+				);
+				console.log(size, offered.join(" | "));
+				assert.equal(offered.length, 3);
+				assert.equal(offered.filter((text) => /offline/.test(text) && /not to press/.test(text)).length, 2);
+				await browser.back();
+				await browser.wait('document.querySelector("[data-pixi-machines]") === null');
+				await pause(500);
+				assert.equal(await rows(), 0, "nothing was made");
+				await ask();
+				await browser.click(`[data-pixi-machine="${device}"]`);
+				await browser.wait('location.pathname.includes("/~thing/")');
+				await has("[data-pixi-stage][data-pixi-drawn]");
+				const session = await browser.evaluate<string>("location.pathname.split('/')[3]");
+				const here = await world.where(session as SessionId, ({ kind }) => kind === "here", "there");
+				assert.equal(here.machine, "This device");
+				assert.deepEqual(browser.errors, []);
+			} finally {
+				await page.close(context);
+			}
+		},
+	);

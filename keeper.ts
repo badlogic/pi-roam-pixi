@@ -36,7 +36,7 @@ import { type CreatureId, CreatureKind, Creatures, type Talk, type Whereabouts }
 import { finished } from "./looks.ts";
 import { messages } from "./messages.ts";
 import { NAME } from "./name.ts";
-import { CreatureState } from "./own.ts";
+import { CreatureState, KnownSystems } from "./own.ts";
 import { pixiPlugin } from "./plugin.ts";
 import type { BodyEvent, Command } from "./protocol.ts";
 import { SaidError } from "./said-error.ts";
@@ -242,6 +242,7 @@ export class Keeper {
 		const host = await reachMachine(await root.get(Things, {}), this.#connections(), place, machine, root);
 		if (host === undefined) throw new SaidError(`${name} can't be reached`, messages.message("unreachable", name));
 		const system = await findSystem(host, name, root);
+		await (await root.get(KnownSystems, {})).remember({ machine, system: system.name }, root);
 		const { hash, bytes } = await bodyFile(system.name, join(this.#runtime().dataDir, pixiPlugin.name));
 		const path = await install(host, system, hash, bytes, root);
 		let out: Out | undefined;

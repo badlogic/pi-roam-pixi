@@ -299,3 +299,43 @@ it("offers a person's saved looks to every Pixi of theirs, also to one an agent 
 		"who has it on keeps it",
 	);
 });
+
+it("puts an agent's new one on the only computer with a desktop, or answers with those to choose from", async () => {
+	const make = (more: string) =>
+		script(`return await ${TOOLS}new_session({ workspace: ${JSON.stringify(world.pi)}, name: "Other"${more} })`);
+	const only = await world.usuallyOnABox({});
+	const session = await world.session([
+		make(""),
+		"One.",
+		make(""),
+		"Several.",
+		make(`, machine: ${JSON.stringify(only)}`),
+		"Chosen.",
+	]);
+	await world.letMake(session);
+	const answer = async (words: string) => {
+		await world.say(session, "Make one");
+		return answerOf(
+			await world.entries(session, (all) => JSON.stringify(all.at(-1)?.model).includes(words), words),
+		) as {
+			readonly session?: SessionId;
+			readonly choose?: readonly { readonly name: string; readonly isOffline: boolean }[];
+		};
+	};
+	const first = await answer("One.");
+	const at = await world.where(first.session!, ({ kind }) => kind === "here", "on the only one");
+	assert.equal(at.machine, "This device");
+	await world.archive(first.session!, true);
+	await world.usuallyOnABox({ Laptop: "macos" });
+	const second = await answer("Several.");
+	assert.equal(second.session, undefined);
+	assert.deepEqual(
+		second.choose?.map(({ name, isOffline }) => [name, isOffline]),
+		[
+			["Laptop", true],
+			["This device", false],
+		],
+	);
+	const third = await answer("Chosen.");
+	await world.where(third.session!, ({ kind }) => kind === "here", "on the chosen one");
+});
