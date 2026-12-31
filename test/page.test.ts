@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { OpenedPage } from "@earendil-works/pi-roam/v1/testing";
-import { FAKE_VOICE } from "./fake-voice.ts";
+import { FAKE_VOICE, speechServer } from "./fake-voice.ts";
 import { hand, script, shown, TOOLS, World } from "./world.ts";
 
 const SKIP = process.env.CHROMIUM_BIN === undefined ? "no CHROMIUM_BIN" : false;
@@ -28,6 +28,7 @@ it(
 		timeout: 90_000,
 	},
 	async () => {
+		const speech = await speechServer();
 		const { world, page } = await World.withPage(false, [FAKE_VOICE]);
 		try {
 			const { browser } = page;
@@ -70,6 +71,13 @@ it(
 			await browser.click("[data-pixi-forget-yes]");
 			await browser.wait(`document.querySelector('[data-pixi-look="Night Monday"]') === null`);
 			await has('[data-pixi-aloud="ready"]');
+			await browser.click("[data-pixi-converse]");
+			await has('[data-pixi-converse="listening"]');
+			await has('[data-pixi-switch="mic"]');
+			await pause(300);
+			await shoot(page, "converses");
+			await browser.click("[data-pixi-converse]");
+			await has('[data-pixi-converse="off"]');
 			await browser.click("[data-pixi-aloud]");
 			for (let left = 50; !(await world.read(session, async (read) => read.speaks.value)); left--) {
 				assert.ok(left > 0, "he speaks from now on");
@@ -93,6 +101,7 @@ it(
 			await shoot(page, "settings");
 			assert.deepEqual(browser.errors, []);
 		} finally {
+			speech.close();
 			await page.close(context);
 		}
 	},
