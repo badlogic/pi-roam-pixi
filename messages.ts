@@ -5,8 +5,12 @@ import { pixiPlugin } from "./plugin.ts";
 
 export const messages = pixiPlugin.messages({
 	en: {
-		kindTitle: NAME,
+		// What a new one is outside a session, and New says before it: "New Pixi session".
+		kindTitle: `${NAME} session`,
 		view: NAME,
+		making: "One moment…",
+		again: "Try again",
+		notHere: "No session can be made here.",
 		tickRead: "See",
 		tickEdit: "Let out, take in and dress",
 		away: `${NAME} is in.`,
@@ -85,8 +89,11 @@ export const messages = pixiPlugin.messages({
 		toolMake: `Make sessions with a ${NAME}`,
 	},
 	de: {
-		kindTitle: NAME,
+		kindTitle: `${NAME}-Sitzung`,
 		view: NAME,
+		making: "Einen Moment…",
+		again: "Nochmal versuchen",
+		notHere: "Hier kann keine Sitzung angelegt werden.",
 		tickRead: "Sehen",
 		tickEdit: "Herauslassen, hereinholen und anziehen",
 		away: `${NAME} ist drinnen.`,

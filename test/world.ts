@@ -18,6 +18,7 @@ import {
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { inputAuthor } from "@earendil-works/pi-roam/v1/harness";
 import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
@@ -77,10 +78,10 @@ export class World {
 		this.#folder = folder;
 	}
 
-	/** A world whose owner has Pi's page open in a browser, `width` wide. */
-	static async withPage(width: number, height: number): Promise<{ readonly world: World; readonly page: OpenedPage }> {
+	/** A world whose owner has Pi's page open in a browser, on a desktop or a phone. */
+	static async withPage(phone = false): Promise<{ readonly world: World; readonly page: OpenedPage }> {
 		const { folder, plugins } = await prepared();
-		const viewport = { width, height, phone: false };
+		const viewport = phone ? { width: 390, height: 844, phone } : { width: 1300, height: 900, phone };
 		const page = await openPage({ plugins, as: machineOwner, viewport }, context);
 		return { world: await World.#on(page.server, page.as, folder), page };
 	}
@@ -148,11 +149,31 @@ export class World {
 		});
 	}
 
+	/** A project on this machine, below Pi. */
+	project(name: string): Promise<WorkspaceId> {
+		const { server, owner, pi } = this;
+		return server.host.root(async (ctx) => {
+			const by = { kind: "person", person: owner.person } as const;
+			const input = { folder: server.home };
+			const things = await ctx.get(Things, {});
+			return (await makeWorkspace(things, Project, { workspace: pi, name, input, by }, ctx)).workspace;
+		}, context);
+	}
+
 	/** Archives `session`, or restores it. */
 	archive(session: SessionId, archived: boolean): Promise<void> {
 		return this.as(async (ctx) => {
 			const move = withTicks(await ctx.get(Workspace, { workspace: this.pi }), "move")!;
 			await move.archiveWorkspace({ workspace: session as unknown as WorkspaceId, archived }, ctx);
+		});
+	}
+
+	/** The place `session` is in. */
+	parentOf(session: SessionId): Promise<WorkspaceId | null | undefined> {
+		return this.as(async (ctx) => {
+			const place = await ctx.get(Workspace, { workspace: session as unknown as WorkspaceId });
+			const info = await until(place.info, (now) => now !== undefined, within("its place", ctx));
+			return info.present ? info.parent : undefined;
 		});
 	}
 

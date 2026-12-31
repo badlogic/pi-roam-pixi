@@ -21,7 +21,16 @@ export function Stage({ look, pose, label }: { readonly look: LookData; readonly
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const [drawing, setDrawing] = useState<Drawing>();
 	const isShown = usePaneShown();
-	const now = useRef({ x: 0, y: 0, to: [0, 0], wakesUntil: 0, wavesUntil: 0, blinkAt: 0, fresh: true });
+	const now = useRef({
+		x: 0,
+		y: 0,
+		to: [0, 0],
+		wakesUntil: 0,
+		wavesUntil: 0,
+		blinkAt: 0,
+		fresh: true,
+		isDressed: false,
+	});
 	useEffect(() => {
 		let left = false;
 		pageDrawing().then(
@@ -35,7 +44,8 @@ export function Stage({ look, pose, label }: { readonly look: LookData; readonly
 		};
 	}, []);
 	useEffect(() => {
-		drawing?.wear(look, true);
+		if (drawing === undefined) return;
+		now.current.isDressed = drawing.wear(look, true) === undefined;
 		now.current.fresh = true;
 		now.current.wakesUntil = performance.now() + RESTS_MS;
 	}, [drawing, look]);
@@ -45,7 +55,8 @@ export function Stage({ look, pose, label }: { readonly look: LookData; readonly
 	}, [pose]);
 	const step = useEffectEvent((time: number) => {
 		const [element, him] = [canvas.current, now.current];
-		if (element === null || drawing === undefined || document.hidden) return;
+		// The timer may come before his first look is on.
+		if (element === null || drawing === undefined || !him.isDressed || document.hidden) return;
 		const blinks = time - him.blinkAt;
 		if (blinks > 200) him.blinkAt = time + 2500 + Math.random() * 3500;
 		const isBlinking = blinks > 0;

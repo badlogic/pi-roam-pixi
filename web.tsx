@@ -1,14 +1,15 @@
 // The plugin on the page: his view, New Pixi session, his tools' switches, and the
 // texts.
 
-import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
+import { defineFacet, Pi, Translations } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { CheckRow, command, pageHold, SmartToyIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { CheckRow, command, pageHold, Recommended, SmartToyIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailActions } from "@earendil-works/pi-roam/v1/web/coding";
 import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
 import { CreatureKind, CreatureView, PIXI_SWITCHES, PixiToolsKind } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { NewSession, NewSessionHold, SessionAsks } from "./new-session.tsx";
+import { NewSession, NewSessionHold, PixiMake, SessionAsks } from "./new-session.tsx";
 import { PixiView, READS } from "./pixi-view.tsx";
 import { pixiPlugin } from "./plugin.ts";
 import { PixiSettings, SETTINGS_READS } from "./settings.tsx";
@@ -26,8 +27,14 @@ export default defineFacet((_host, self) => {
 				read: READS,
 			},
 		],
+		make: { component: PixiMake },
 		settings: { component: PixiSettings, read: SETTINGS_READS },
 	});
+	// In New's ⋯ and first in its sheet: beside a session, as that is what it makes.
+	self.contribute(Recommended, [
+		{ place: Pi, kinds: [SessionWorkspace, CreatureKind] },
+		{ place: Project, kinds: [SessionWorkspace, CreatureKind] },
+	]);
 	const asks = new SessionAsks();
 	command(self, NewSession);
 	pageHold(self, function NewPixiSession() {
@@ -41,7 +48,10 @@ export default defineFacet((_host, self) => {
 			icon: SmartToyIcon,
 			appliesTo: (row) =>
 				row.kind === "workspace" && row.workspaceKind !== SessionWorkspace.name && row.presence.kind === "present",
-			run: (row) => asks.ask(row.workspace),
+			// The menu closes once this answered, and with it every sheet above its own: ours opens after that.
+			run: async (row) => {
+				setTimeout(() => asks.ask(row.workspace));
+			},
 		},
 	]);
 	switchesPage(self, PixiToolsKind, {

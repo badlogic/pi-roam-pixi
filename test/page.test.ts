@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { OpenedPage } from "@earendil-works/pi-roam/v1/testing";
 import { script, shown, TOOLS, World } from "./world.ts";
 
@@ -24,10 +24,10 @@ it(
 	"shows him alive beside the chat, dresses him at once on the desktop too, and takes him in",
 	{
 		skip: SKIP,
-		timeout: 300_000,
+		timeout: 90_000,
 	},
 	async () => {
-		const { world, page } = await World.withPage(1300, 900);
+		const { world, page } = await World.withPage();
 		try {
 			const { browser } = page;
 			const session = await world.session([script(`await ${TOOLS}come({}); return "ok"`), "He is out."]);
@@ -80,44 +80,141 @@ it(
 	},
 );
 
-it(
-	"makes a session with him in it from the sidebar, and shows him beside its chat on a phone too",
-	{
-		skip: SKIP,
-		timeout: 300_000,
-	},
-	async () => {
-		const { world, page } = await World.withPage(1300, 900);
-		try {
-			const { browser } = page;
-			await world.session([]);
-			await page.open(`/at/w/${world.pi}?app=pi.coding.app`);
-			await browser.wait("document.querySelector('[data-coding-new]') !== null");
-			const press = async (key: string, code: number, modifiers = 0) => {
-				for (const type of ["rawKeyDown", "keyUp"])
-					await browser.call("Input.dispatchKeyEvent", { type, key, windowsVirtualKeyCode: code, modifiers });
-			};
-			await press("k", 75, 2);
-			await pause(1000);
-			await browser.call("Input.insertText", { text: "New Pixi" });
-			await pause(1000);
-			await shoot(page, "command");
-			await press("Enter", 13);
-			await browser.wait('location.pathname.includes("/~thing/")');
-			await browser.wait(`document.querySelector("[data-pixi-stage][data-pixi-drawn]") !== null`);
-			await pause(1500);
-			await shoot(page, "new-session");
-			await browser.call("Emulation.setDeviceMetricsOverride", {
-				width: 390,
-				height: 800,
-				deviceScaleFactor: 2,
-				mobile: true,
-			});
-			await pause(1500);
-			await shoot(page, "phone");
-			assert.deepEqual(browser.errors, []);
-		} finally {
-			await page.close(context);
-		}
-	},
-);
+const PIXI = "badlogic.pixi.creature";
+
+for (const phone of [false, true])
+	it(
+		`makes a session with him in it by every way there is to a new one, on a ${phone ? "phone" : "desktop"}`,
+		{ skip: SKIP, timeout: 90_000 },
+		async () => {
+			const { world, page } = await World.withPage(phone);
+			try {
+				const { browser } = page;
+				const project = await world.project("Garden");
+				const ordinary = await world.session(["Hello."]);
+				const size = phone ? "phone" : "desktop";
+				const has = (selector: string) =>
+					browser.wait(`document.querySelector(${JSON.stringify(selector)}) !== null`);
+				const press = async (selector: string) => {
+					await has(selector);
+					// What shows only below the pointer has it there first.
+					const { x, y, width, height } = await browser.box(selector);
+					if (!phone)
+						await browser.call("Input.dispatchMouseEvent", {
+							type: "mouseMoved",
+							x: x + width / 2,
+							y: y + height / 2,
+						});
+					await browser.settled(selector);
+					await browser.click(selector);
+				};
+				/** The page at `place`, its sidebar there to press. */
+				const sidebar = async (place: string) => {
+					await page.open(`/at/w/${place}?app=pi.coding.app`);
+					if (phone) {
+						await press("[data-coding-rail-open]");
+						await browser.settled("[data-coding-drawer]");
+					}
+				};
+				/** He is shown in a session, made at `parent` and the only one more; answers it. */
+				const made = async (way: string, inIt?: string) => {
+					await browser.wait('location.pathname.includes("/~thing/")');
+					await has("[data-pixi-stage][data-pixi-drawn]");
+					await pause(700);
+					await shoot(page, `${size}-${way}-made`);
+					const session = await browser.evaluate<string>(
+						"location.pathname.split(/\\/(?:-\\/)?~thing/)[0].split('/').at(-1)",
+					);
+					if (inIt === undefined) assert.notEqual(session, ordinary, way);
+					else assert.equal(session, inIt, way);
+					const here = await world.where(session as SessionId, ({ kind }) => kind === "here", way);
+					assert.equal(here.kind, "here", way);
+					assert.deepEqual(browser.errors, [], way);
+					return session;
+				};
+
+				await sidebar(world.pi);
+				await press("[data-coding-new-more]");
+				await has("[data-coding-new-menu]");
+				await pause(500);
+				await shoot(page, `${size}-new-menu`);
+				const entries = await browser.evaluate<string[]>(
+					"[...document.querySelectorAll('[data-coding-new-menu] [data-coding-new-entry]')].map((e) => e.textContent.trim())",
+				);
+				console.log(size, "⋯ beside New:", entries.join(" | "));
+				// Pi puts its own two first; a plugin's come after them.
+				assert.deepEqual(entries.slice(0, 3), ["New session", "New project…", "New Pixi session"]);
+				await press(`[data-coding-new-entry="${PIXI}"]`);
+				await made("new-menu");
+
+				await sidebar(world.pi);
+				await press("[data-coding-new-more]");
+				await press('[data-coding-new-entry="any"]');
+				await has(`[data-things-make="${PIXI}"]`);
+				await pause(500);
+				await shoot(page, `${size}-new-in-global`);
+				await press(`[data-things-make="${PIXI}"]`);
+				await made("new-in-global");
+
+				await sidebar(world.pi);
+				if (phone) await press('[data-coding-drawer] [data-coding-more][aria-label*="Garden"]');
+				else {
+					await has(`[data-coding-row="${project}"]`);
+					const { x, y } = await browser.box(`[data-coding-row="${project}"]`);
+					for (const type of ["mousePressed", "mouseReleased"])
+						await browser.call("Input.dispatchMouseEvent", {
+							type,
+							x: x + 40,
+							y: y + 10,
+							button: "right",
+							clickCount: 1,
+						});
+				}
+				await has('[data-coding-action="badlogic.pixi.new-session"]');
+				await pause(500);
+				await shoot(page, `${size}-project-menu`);
+				await press('[data-coding-action="badlogic.pixi.new-session"]');
+				const below = await made("project-menu");
+				assert.equal(await world.parentOf(below as SessionId), project);
+
+				await page.open(`/at/w/${ordinary}?app=pi.coding.app`);
+				await press("[data-coding-add]");
+				await has("[data-coding-add-menu]");
+				await pause(500);
+				await shoot(page, `${size}-in-a-session-menu`);
+				await press("[data-coding-add-new]");
+				await has(`[data-things-make="${PIXI}"]`);
+				await pause(500);
+				await shoot(page, `${size}-in-a-session`);
+				await press(`[data-things-make="${PIXI}"]`);
+				await made("in-a-session", ordinary);
+			} finally {
+				await page.close(context);
+			}
+		},
+	);
+
+it("makes one from the command menu", { skip: SKIP, timeout: 90_000 }, async () => {
+	const { world, page } = await World.withPage();
+	try {
+		const { browser } = page;
+		await world.session([]);
+		await page.open(`/at/w/${world.pi}?app=pi.coding.app`);
+		await browser.wait("document.querySelector('[data-coding-new]') !== null");
+		const press = async (key: string, code: number, modifiers = 0) => {
+			for (const type of ["rawKeyDown", "keyUp"])
+				await browser.call("Input.dispatchKeyEvent", { type, key, windowsVirtualKeyCode: code, modifiers });
+		};
+		await press("k", 75, 2);
+		await pause(1000);
+		await browser.call("Input.insertText", { text: "New Pixi" });
+		await pause(1000);
+		await shoot(page, "command");
+		await press("Enter", 13);
+		await browser.wait('location.pathname.includes("/~thing/")');
+		await browser.wait('document.querySelector("[data-pixi-stage][data-pixi-drawn]") !== null');
+		assert.deepEqual(browser.errors, []);
+	} finally {
+		await page.close(context);
+	}
+});
