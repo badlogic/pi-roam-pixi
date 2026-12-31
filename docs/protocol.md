@@ -1,0 +1,57 @@
+# The body's protocol
+
+The body is one program on the computer it is seen on (`body/`). The plugin starts it over the machine's own connection,
+without arguments, and talks to it over its standard input and output. `body/src/wire.rs` is the body's side.
+
+## Frames
+
+Both ways, one after the other, numbers little endian:
+
+| Bytes | What |
+| --- | --- |
+| 4 | the length of what follows, 5 to 1,048,576 |
+| 1 | the kind |
+| 4 | the id: a request's own, chosen by the plugin, which its answer carries too; else 0 |
+| the rest | JSON |
+
+| Kind | From | Body |
+| --- | --- | --- |
+| 1 hello | body, once and first | `{ protocol: 1, version, system: "macos" \| "windows" \| "linux" }` |
+| 2 request | plugin | `{ do, … }` |
+| 3 answer | body | the answer |
+| 4 failure | body | `{ code, message }`, instead of an answer |
+| 5 event | body | `{ event, … }` |
+
+When its input ends, the body ends. Logs go to standard error.
+
+## Requests
+
+| `do` | Takes | Answers |
+| --- | --- | --- |
+| `ping` | | `{}` |
+| `look` | | `{ on, windows, hidden }`: the window he is on or `null`, those he sees from front to back, and whether he can be seen |
+| `say` | `text`, `hint` | `{}` at once. The bubble goes by itself; `hint` is what its empty field says |
+| `ask` | `ask` (an id), `text`, `buttons`, `hint` | `{}` at once. It stands until answered: `buttons`, or without any a field |
+| `unask` | `ask` | `{}` |
+| `go` | `window`: its number, its app's name, or a part of either name | `{ on }` once he is there |
+| `mood` | `mood`: `calm`, `happy`, `sad`, `angry`, `love`, `surprised`, `sleepy`; `seconds` | `{}` |
+| `busy` | `on` | `{}`: he looks as if he thinks |
+
+A window is `{ window, app, title, frame: [x, y, width, height] }`; `title` is empty where the system doesn't tell.
+
+| Failure | Means |
+| --- | --- |
+| `no_window` | no window of that name can be seen |
+| `covered` | it is there, but nothing of it he could stand on |
+| `lost` | it went away before he got there, or somebody picked him up |
+| `bad_request` | it can't be read |
+
+## Events
+
+| `event` | With | When |
+| --- | --- | --- |
+| `clicked` | | somebody clicked him; a field opens or closes, nothing is said yet |
+| `said` | `text` | somebody wrote to him |
+| `answered` | `ask`, and `button`, `text` or `closed: true` | a question was answered or closed |
+| `dropped` | `window` | somebody set him down on a window |
+| `thrown` | | somebody threw him |

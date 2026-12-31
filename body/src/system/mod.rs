@@ -1,0 +1,27 @@
+//! The part each system has of its own: `run(app)`, which never comes back. It owns the main thread and does this:
+//!
+//! 1. **Listens** with `wire::listen`, whose closure passes each message to the main thread and wakes it.
+//! 2. **Looks**: makes the `World` before every frame. Screens, windows of other programs from front to back that a person
+//!    can see on this desktop (no menus, tooltips, docks, nothing of his own, nothing see-through), the pointer. `hidden`
+//!    while the screen is locked or sleeps, or an app fills the screen he is on.
+//! 3. **Shows** what `App::frame` answers, `frame.next` seconds later or as soon as anything happened:
+//!    - `at`: his window, without a frame, over the others but under menus, never in front of anybody's keyboard, on every
+//!      desktop or space. Only moved, not drawn, while `parts` is none. None: hidden.
+//!    - `parts`: draws them. Nothing else draws, so at rest nothing does.
+//!    - `bubble`: made of the system's own text, field and buttons when its `id` is another than the one shown, placed by
+//!      `App::bubble_at` at every frame. `wanted`: it takes the keyboard, and gives it back to who had it once it goes.
+//! 4. **Passes on** what a person does: `touches` says whether his window takes the pointer at a place, then `press`, `drag`
+//!    and `release` in the world's places, also outside his window while the button is down; `typed`, `chosen`, `closed`
+//!    and `keep` for the bubble.
+//! 5. **Writes** `App::said` after every frame and every call, with `wire::tell`. When that fails, or the input ends, the
+//!    program ends: nobody wants him any more.
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::run;
+
+#[cfg(not(any(target_os = "macos", windows)))]
+mod still;
+#[cfg(not(any(target_os = "macos", windows)))]
+pub use still::run;

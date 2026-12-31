@@ -1,0 +1,475 @@
+//! What ties him together, the same on every system: what the plugin asks, what a person does to him, his bubble. A system
+//! asks for a `Frame`, shows it, and calls the methods below for what a person does.
+
+use serde_json::{Value, json};
+
+use crate::NAME;
+use crate::life::{Life, News};
+use crate::pose::{BASE, CANVAS, Part, parts};
+use crate::wire::{Request, Said};
+use crate::world::{Point, Rect, Window, World, point};
+
+/// What stands in his bubble.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bubble {
+    /// Another number, another bubble.
+    pub id: u32,
+    /// Empty: only a field to write in.
+    pub text: String,
+    /// What an empty field says; none: no field.
+    pub hint: Option<String>,
+    /// The first is the one Return presses while there is no field.
+    pub buttons: Vec<String>,
+    /// A person asked for it, so the keyboard goes there at once. A bubble of his own never takes it.
+    pub wanted: bool,
+    ask: Option<String>,
+    /// On his clock; none: it stays until somebody answers or closes it.
+    until: Option<f32>,
+}
+
+/// What a system shows until the next one.
+#[derive(Debug)]
+pub struct Frame<'a> {
+    /// The top left of his canvas, `CANVAS` of his own points each way; none: he isn't to be seen.
+    pub at: Option<Point>,
+    /// The world's units for one of his points here.
+    pub unit: f32,
+    /// To draw; none: the picture there is still right.
+    pub parts: Option<&'a [Part]>,
+    pub bubble: Option<&'a Bubble>,
+    /// Ask for the next one after so many seconds, or as soon as anything happens.
+    pub next: f32,
+}
+
+pub struct App {
+    life: Life,
+    /// Something he said, which goes by itself.
+    word: Option<Bubble>,
+    /// Questions that stand, the oldest first. They wait while he says something.
+    asks: Vec<Bubble>,
+    /// Requests that wait for him to get to a window.
+    going: Vec<(u32, u64)>,
+    /// The bubble is looked at or written in: it stays.
+    kept: bool,
+    hint: String,
+    said: Vec<Said>,
+    drawn: Vec<Part>,
+    here: bool,
+    last: u32,
+}
+
+/// How often a hidden him looks whether he can be seen again.
+const HIDDEN: f32 = 1.0;
+
+impl App {
+    pub fn new(seed: u32) -> App {
+        App {
+            life: Life::new(seed),
+            word: None,
+            asks: Vec::new(),
+            going: Vec::new(),
+            kept: false,
+            hint: format!("Write to {NAME}…"),
+            said: Vec::new(),
+            drawn: Vec::new(),
+            here: false,
+            last: 0,
+        }
+    }
+
+    /// `seconds` later, on the desktop as it is now.
+    pub fn frame(&mut self, seconds: f32, world: &World) -> Frame<'_> {
+        if world.hidden || world.screens.is_empty() {
+            self.drawn.clear();
+            return Frame { at: None, unit: self.life.unit, parts: None, bubble: None, next: HIDDEN };
+        }
+        if !self.here {
+            self.here = true;
+            self.life.enter(world);
+        }
+        self.life.talking = self.word.is_some() || !self.asks.is_empty();
+        self.life.step(seconds, world);
+        self.hear(world);
+        if !self.kept && self.word.as_ref().and_then(|b| b.until).is_some_and(|until| self.life.time > until) {
+            self.word = None;
+        }
+        let now = parts(&self.life);
+        let changed = now != self.drawn;
+        self.drawn = now;
+        let (feet, unit) = (self.life.feet, self.life.unit);
+        Frame {
+            at: Some(point(feet.x - CANVAS / 2.0 * unit, feet.y - BASE * unit)),
+            unit,
+            parts: changed.then_some(self.drawn.as_slice()),
+            bubble: self.word.as_ref().or(self.asks.first()),
+            next: self.life.pace(),
+        }
+    }
+
+    /// What to write to the plugin now.
+    pub fn said(&mut self) -> Vec<Said> {
+        std::mem::take(&mut self.said)
+    }
+
+    /// Where a bubble of this size goes, its top left: over him, else below, else beside, always on his screen.
+    pub fn bubble_at(&self, width: f32, height: f32, world: &World) -> Point {
+        let (body, gap) = (self.life.body(), 10.0 * self.life.unit);
+        let Some(screen) = world.screen(self.life.middle()) else { return point(body.x, body.y) };
+        let s = screen.work;
+        let mut x = self.life.feet.x - width / 2.0;
+        let mut y = body.y - gap - height;
+        if y < s.y + gap {
+            y = body.bottom() + gap;
+        }
+        if y + height > s.bottom() - gap {
+            y = (body.y + body.height / 2.0 - height / 2.0).min(s.bottom() - gap - height).max(s.y + gap);
+            x = if body.right() + gap + width < s.right() { body.right() + gap } else { body.x - gap - width };
+        }
+        point(x.min(s.right() - gap - width).max(s.x + gap), y)
+    }
+
+    // ---- a person
+
+    /// Whether the pointer is on him: only there does his window take it, everywhere else it goes to what lies below.
+    pub fn touches(&self, at: Point) -> bool {
+        self.life.touches(at)
+    }
+
+    pub fn press(&mut self, at: Point) {
+        self.life.press(at);
+    }
+
+    pub fn drag(&mut self, at: Point) {
+        self.life.drag(at);
+    }
+
+    pub fn release(&mut self, world: &World) {
+        self.life.release(world);
+    }
+
+    /// The bubble is looked at, or has something written in it, or no longer.
+    pub fn keep(&mut self, on: bool) {
+        self.kept = on;
+        // Then he gives it a moment more.
+        if let Some(Bubble { until: Some(until), .. }) = &mut self.word {
+            *until = until.max(self.life.time + 3.0);
+        }
+    }
+
+    /// Return in the field.
+    pub fn typed(&mut self, text: &str) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        self.life.notice();
+        let event = match self.take() {
+            Some(Bubble { ask: Some(ask), .. }) => json!({ "event": "answered", "ask": ask, "text": text }),
+            _ => json!({ "event": "said", "text": text }),
+        };
+        self.said.push(Said::Event(event));
+    }
+
+    /// Button `at` of the bubble.
+    pub fn chosen(&mut self, at: usize) {
+        self.life.notice();
+        let Some(Bubble { ask: Some(ask), buttons, .. }) = self.take() else { return };
+        if let Some(button) = buttons.get(at) {
+            self.said.push(Said::Event(json!({ "event": "answered", "ask": ask, "button": button })));
+        }
+    }
+
+    /// The bubble's cross, or Escape in it.
+    pub fn closed(&mut self) {
+        if let Some(Bubble { ask: Some(ask), .. }) = self.take() {
+            self.said.push(Said::Event(json!({ "event": "answered", "ask": ask, "closed": true })));
+        }
+    }
+
+    /// Takes the bubble that is shown away.
+    fn take(&mut self) -> Option<Bubble> {
+        self.kept = false;
+        self.word.take().or_else(|| (!self.asks.is_empty()).then(|| self.asks.remove(0)))
+    }
+
+    // ---- the plugin
+
+    /// Message `body` as request `id`.
+    pub fn asked(&mut self, id: u32, body: &[u8], world: &World) {
+        match serde_json::from_slice(body) {
+            Ok(request) => {
+                if let Some(answer) = self.does(id, request, world) {
+                    self.said.push(Said::Answer(id, answer));
+                }
+            }
+            Err(error) => self.said.push(Said::Failure(id, "bad_request", error.to_string())),
+        }
+    }
+
+    /// Does it; none: its answer comes later, or was a failure.
+    fn does(&mut self, id: u32, request: Request, world: &World) -> Option<Value> {
+        match request {
+            Request::Ping => {}
+            Request::Look => {
+                let on = self.window().and_then(|id| world.window(id)).map(about);
+                let windows: Vec<Value> = world.windows.iter().map(about).collect();
+                return Some(json!({ "on": on, "windows": windows, "hidden": world.hidden || world.screens.is_empty() }));
+            }
+            Request::Say { text, hint } => {
+                self.hint = hint.clone();
+                // As long as it takes to read, and then some.
+                let seconds = (text.chars().count() as f32 * 0.085).clamp(6.0, 60.0);
+                self.life.notice();
+                self.word = Some(self.bubble(text, Some(hint), Vec::new(), None, Some(self.life.time + seconds)));
+                self.kept = false;
+            }
+            Request::Ask { ask, text, buttons, hint } => {
+                self.hint = hint.clone();
+                self.life.notice();
+                self.life.wave();
+                let bubble = self.bubble(text, buttons.is_empty().then_some(hint), buttons, Some(ask.clone()), None);
+                self.asks.retain(|b| b.ask.as_ref() != Some(&ask));
+                self.asks.push(bubble);
+            }
+            Request::Unask { ask } => self.asks.retain(|b| b.ask.as_ref() != Some(&ask)),
+            Request::Go { window } => {
+                let Some(found) = world.find(&window) else {
+                    self.said.push(Said::Failure(id, "no_window", format!("there is no window {window:?} to be seen")));
+                    return None;
+                };
+                if !self.life.go(found.id, world, true) {
+                    self.said.push(Said::Failure(id, "covered", format!("{} is covered: there is no place to stand on it", found.app)));
+                    return None;
+                }
+                self.going.push((id, found.id));
+                return None;
+            }
+            Request::Mood { mood, seconds } => self.life.feel(mood, seconds.clamp(1.0, 600.0)),
+            Request::Busy { on } => {
+                self.life.busy = on;
+                self.life.notice();
+            }
+        }
+        Some(json!({}))
+    }
+
+    fn bubble(&mut self, text: String, hint: Option<String>, buttons: Vec<String>, ask: Option<String>, until: Option<f32>) -> Bubble {
+        self.last += 1;
+        Bubble { id: self.last, text, hint, buttons, wanted: false, ask, until }
+    }
+
+    fn window(&self) -> Option<u64> {
+        use crate::life::Place::{Cling, Top};
+        match self.life.place {
+            Top { window, .. } | Cling { window, .. } => Some(window),
+            _ => None,
+        }
+    }
+
+    /// What happened to him since the last frame.
+    fn hear(&mut self, world: &World) {
+        for news in self.life.news() {
+            match news {
+                News::Clicked => self.clicked(),
+                News::Thrown => self.said.push(Said::Event(json!({ "event": "thrown" }))),
+                News::Dropped { window } => {
+                    if let Some(window) = world.window(window) {
+                        self.said.push(Said::Event(json!({ "event": "dropped", "window": about(window) })));
+                    }
+                }
+                News::Arrived { window } => {
+                    let answer = json!({ "on": world.window(window).map(about) });
+                    self.settle(window, |id| Said::Answer(id, answer.clone()));
+                }
+                News::Lost { window } => self.settle(window, |id| Said::Failure(id, "lost", "the window went away, or somebody picked him up".into())),
+            }
+        }
+    }
+
+    fn settle(&mut self, window: u64, how: impl Fn(u32) -> Said) {
+        let (mine, rest) = self.going.iter().partition(|(_, to)| *to == window);
+        self.going = rest;
+        let mine: Vec<(u32, u64)> = mine;
+        self.said.extend(mine.into_iter().map(|(id, _)| how(id)));
+    }
+
+    /// A click opens what there is to write in, or closes that again.
+    fn clicked(&mut self) {
+        self.said.push(Said::Event(json!({ "event": "clicked" })));
+        let shown = self.word.as_ref().or(self.asks.first());
+        match shown {
+            Some(bubble) if bubble.wanted => self.closed(),
+            Some(_) => {
+                // The same words again, now with the keyboard.
+                self.last += 1;
+                let id = self.last;
+                let bubble = self.word.as_mut().or(self.asks.first_mut()).expect("shown");
+                (bubble.id, bubble.wanted) = (id, true);
+            }
+            None => {
+                let hint = self.hint.clone();
+                self.word = Some(Bubble { wanted: true, ..self.bubble(String::new(), Some(hint), Vec::new(), None, None) });
+            }
+        }
+    }
+}
+
+fn about(window: &Window) -> Value {
+    let Rect { x, y, width, height } = window.frame;
+    let frame = [x, y, width, height].map(f32::round);
+    json!({ "window": window.id, "app": window.app, "title": window.title, "frame": frame })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::life::STEP;
+    use crate::world::{Screen, rect};
+
+    fn desk() -> World {
+        World {
+            screens: vec![Screen { frame: rect(0.0, 0.0, 1440.0, 900.0), work: rect(0.0, 25.0, 1440.0, 835.0), unit: 1.0 }],
+            windows: vec![Window { id: 5, app: "Notes".into(), title: "Shopping".into(), frame: rect(200.0, 400.0, 500.0, 300.0) }],
+            pointer: point(-900.0, 0.0),
+            hidden: false,
+        }
+    }
+
+    fn ask(app: &mut App, id: u32, body: Value, world: &World) {
+        app.asked(id, body.to_string().as_bytes(), world);
+    }
+
+    /// Lives for `seconds` as a system would: a frame when the last one said, how many were drawn, and what he said.
+    fn run(app: &mut App, seconds: f32, world: &World) -> (usize, Vec<Said>) {
+        let (mut left, mut drawn, mut said) = (seconds, 0, Vec::new());
+        let mut wait = 0.0;
+        while left > 0.0 {
+            let frame = app.frame(wait, world);
+            drawn += usize::from(frame.parts.is_some());
+            wait = frame.next;
+            left -= wait;
+            said.extend(app.said());
+        }
+        (drawn, said)
+    }
+
+    fn settled(world: &World) -> App {
+        let mut app = App::new(3);
+        run(&mut app, 3.0, world);
+        app
+    }
+
+    fn click(app: &mut App, world: &World) -> Vec<Said> {
+        let at = app.life.middle();
+        app.press(at);
+        app.release(world);
+        run(app, STEP, world).1
+    }
+
+    #[test]
+    fn he_says_something_and_it_goes_by_itself() {
+        let world = desk();
+        let mut app = settled(&world);
+        ask(&mut app, 1, json!({ "do": "say", "text": "Hello.", "hint": "Reply…" }), &world);
+        let (_, said) = run(&mut app, 1.0, &world);
+        assert_eq!(said, [Said::Answer(1, json!({}))]);
+        assert_eq!(app.frame(0.0, &world).bubble.unwrap().text, "Hello.");
+        app.keep(true);
+        run(&mut app, 20.0, &world);
+        assert!(app.frame(0.0, &world).bubble.is_some(), "it went while somebody read it");
+        app.keep(false);
+        run(&mut app, 10.0, &world);
+        assert!(app.frame(0.0, &world).bubble.is_none());
+    }
+
+    #[test]
+    fn a_question_stands_until_it_is_answered_also_under_other_words() {
+        let world = desk();
+        let mut app = settled(&world);
+        ask(&mut app, 1, json!({ "do": "ask", "ask": "q1", "text": "Tea?", "buttons": ["Yes", "No"], "hint": "" }), &world);
+        ask(&mut app, 2, json!({ "do": "say", "text": "By the way.", "hint": "" }), &world);
+        run(&mut app, 1.0, &world);
+        assert_eq!(app.frame(0.0, &world).bubble.unwrap().text, "By the way.");
+        run(&mut app, 60.0, &world);
+        assert_eq!(app.frame(0.0, &world).bubble.unwrap().text, "Tea?");
+        app.chosen(1);
+        assert_eq!(app.said(), [Said::Event(json!({ "event": "answered", "ask": "q1", "button": "No" }))]);
+        assert!(app.frame(0.0, &world).bubble.is_none());
+    }
+
+    #[test]
+    fn a_question_taken_back_goes_and_a_closed_one_is_said() {
+        let world = desk();
+        let mut app = settled(&world);
+        for ask_id in ["q1", "q2"] {
+            ask(&mut app, 1, json!({ "do": "ask", "ask": ask_id, "text": ask_id, "buttons": [], "hint": "…" }), &world);
+        }
+        ask(&mut app, 2, json!({ "do": "unask", "ask": "q1" }), &world);
+        app.said();
+        assert_eq!(app.frame(0.0, &world).bubble.unwrap().text, "q2");
+        app.closed();
+        assert_eq!(app.said(), [Said::Event(json!({ "event": "answered", "ask": "q2", "closed": true }))]);
+    }
+
+    #[test]
+    fn a_click_opens_a_field_and_what_is_written_there_is_told() {
+        let world = desk();
+        let mut app = settled(&world);
+        assert_eq!(click(&mut app, &world), [Said::Event(json!({ "event": "clicked" }))]);
+        let bubble = app.frame(0.0, &world).bubble.unwrap().clone();
+        assert!(bubble.wanted && bubble.text.is_empty() && bubble.hint.is_some());
+        app.typed("  ");
+        app.typed(" what now? ");
+        assert_eq!(app.said(), [Said::Event(json!({ "event": "said", "text": "what now?" }))]);
+        click(&mut app, &world);
+        click(&mut app, &world);
+        assert!(app.frame(0.0, &world).bubble.is_none(), "the second click closes it");
+    }
+
+    #[test]
+    fn going_to_a_window_answers_on_arrival_or_says_why_not() {
+        let world = desk();
+        let mut app = settled(&world);
+        ask(&mut app, 4, json!({ "do": "go", "window": "notes" }), &world);
+        assert_eq!(app.said(), []);
+        let (_, said) = run(&mut app, 4.0, &world);
+        let window = json!({ "window": 5, "app": "Notes", "title": "Shopping", "frame": [200.0, 400.0, 500.0, 300.0] });
+        assert_eq!(said, [Said::Answer(4, json!({ "on": window }))]);
+        ask(&mut app, 5, json!({ "do": "go", "window": "Photoshop" }), &world);
+        assert!(matches!(&app.said()[..], [Said::Failure(5, "no_window", _)]));
+        ask(&mut app, 6, json!({ "do": "sing" }), &world);
+        assert!(matches!(&app.said()[..], [Said::Failure(6, "bad_request", _)]));
+    }
+
+    #[test]
+    fn at_rest_he_is_hardly_drawn_and_asleep_or_hidden_not_at_all() {
+        let mut world = desk();
+        world.windows.clear();
+        let mut app = settled(&world);
+        app.life.act = crate::life::Act::Sit { until: 1e9 };
+        app.life.feel(crate::wire::Mood::Calm, 0.0);
+        run(&mut app, 2.0, &world);
+        let (drawn, _) = run(&mut app, 60.0, &world);
+        assert!(drawn < 60 * 5, "{drawn} frames in a minute at rest");
+        app.life.act = crate::life::Act::Sleep;
+        run(&mut app, 3.0, &world);
+        assert_eq!(run(&mut app, 60.0, &world).0, 0);
+        world.hidden = true;
+        app.life.notice();
+        let frame = app.frame(1.0, &world);
+        assert!(frame.at.is_none() && frame.next >= 1.0);
+        world.hidden = false;
+        assert!(app.frame(1.0, &world).parts.is_some(), "seen again, he is drawn again");
+    }
+
+    #[test]
+    fn a_bubble_stays_on_his_screen() {
+        let world = desk();
+        let mut app = settled(&world);
+        for (x, y) in [(20.0, 860.0), (1420.0, 860.0), (700.0, 110.0), (1420.0, 300.0)] {
+            app.life.feet = point(x, y);
+            let at = app.bubble_at(320.0, 180.0, &world);
+            assert!(at.x >= 0.0 && at.x + 320.0 <= 1440.0 && at.y >= 25.0 && at.y + 180.0 <= 860.0, "{at:?} for {x}, {y}");
+        }
+    }
+}

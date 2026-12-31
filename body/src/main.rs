@@ -1,0 +1,14 @@
+//! The program the plugin starts on a machine. It takes no arguments: everything comes over standard input.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use desktop_creature::app::App;
+use desktop_creature::{system, wire};
+
+fn main() {
+    if wire::hello(&mut std::io::stdout().lock()).is_err() {
+        return;
+    }
+    let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |t| t.subsec_nanos());
+    system::run(App::new(seed));
+}
