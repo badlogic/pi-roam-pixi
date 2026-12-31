@@ -29,7 +29,7 @@ const SLEEPS: f32 = 0.5;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Place {
     Air,
-    /// In somebody's hand: from the pointer to his feet.
+    /// In somebody's hand: from the pointer to his feet, in his own points, as he may grow on another screen.
     Held { by: Point },
     Ground,
     /// On a window's top edge, this far from its left.
@@ -286,14 +286,14 @@ impl Life {
         }
         let far = (at.x - hold.from.x).hypot(at.y - hold.from.y);
         if !matches!(self.place, Place::Held { .. }) && far > CARRIES * self.unit {
-            let by = point(self.feet.x - hold.from.x, self.feet.y - hold.from.y);
+            let by = point((self.feet.x - hold.from.x) / self.unit, (self.feet.y - hold.from.y) / self.unit);
             self.give_up();
             self.place = Place::Held { by };
             self.act = Act::Rest;
             self.spin = 0.0;
         }
         if let Place::Held { by } = self.place {
-            self.feet = point(at.x + by.x, at.y + by.y);
+            self.feet = point(at.x + by.x * self.unit, at.y + by.y * self.unit);
         }
     }
 
@@ -896,6 +896,21 @@ mod tests {
         }
         assert_eq!(life.place, Place::Ground);
         assert!(life.angle.abs() < 0.01);
+    }
+
+    #[test]
+    fn carried_to_a_sharper_screen_he_stays_where_he_was_held() {
+        let mut world = desk(vec![]);
+        world.screens.push(Screen { frame: rect(1440.0, 0.0, 2880.0, 1800.0), work: rect(1440.0, 0.0, 2880.0, 1800.0), unit: 2.0 });
+        let mut life = standing(&world, 1200.0);
+        drag(&mut life, &world, point(900.0, -200.0), 60);
+        let at = point(2100.0, life.middle().y);
+        for _ in 0..3 {
+            life.step(STEP, &world);
+            life.drag(at);
+        }
+        assert_eq!(life.unit, 2.0);
+        assert!((life.middle().x - at.x).abs() < 1.0 && (life.middle().y - at.y).abs() < 6.0, "{:?} for {at:?}", life.middle());
     }
 
     #[test]
