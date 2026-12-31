@@ -1,7 +1,7 @@
 // What the tests use of `ws`, which comes with Pi Roam without its types.
 declare module "ws" {
 	type Socket = {
-		on(event: "message", heard: (data: Uint8Array) => void): void;
+		on(event: "message", heard: (data: Uint8Array, isBinary: boolean) => void): void;
 		send(data: string | Uint8Array): void;
 	};
 	export class WebSocketServer {

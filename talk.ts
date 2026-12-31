@@ -4,7 +4,6 @@
 // don't, "stop" stops (`voice/interruption.ts`). The body only hears and plays; the system there takes his own voice out of what
 // the microphone hears. The page's engine of that plugin (`voice/engine.ts`) is the model; what it does for a browser is left out.
 
-import type { Watchable } from "@earendil-works/pi-roam/v1";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { responses } from "./voice/answers.ts";
 import { ECHO_TAIL_MS, Interruption, type Sounded } from "./voice/interruption.ts";
@@ -19,7 +18,6 @@ export type Phase = "listening" | "hearing" | "thinking" | "speaking";
 export type TalkDeps = {
 	/** The room, open; its end ends the conversation. */
 	readonly socket: WebSocket;
-	readonly view: Watchable<unknown>;
 	readonly ears: Ears;
 	send(text: string, requestId: string): Promise<unknown>;
 	stop(): Promise<{ readonly restored: readonly string[] }>;
@@ -57,6 +55,8 @@ export class Talk {
 	/** Answers no longer read: finished, or talked over. */
 	readonly #done = new Set<string>();
 	#answers: readonly string[] = [];
+	/** The answers there are, by key. */
+	#keys: readonly string[] = [];
 	readonly #waiting: Sentence[] = [];
 	readonly #inRoom = new Map<string, string>();
 	/** What was said, and from when until when. */
@@ -140,9 +140,11 @@ export class Talk {
 
 	/** Stops what he says; the answers known so far are not read any further. */
 	cut(why: string): void {
+		// Also what is written just now and not yet a whole sentence.
+		for (const key of this.#keys) this.#done.add(key);
+		this.#chunkers.clear();
 		if (!this.#speaks()) return;
 		this.#deps.log(`speech cut: ${why}`);
-		for (const key of this.#chunkers.keys()) this.#done.add(key);
 		this.#waiting.length = 0;
 		this.#inRoom.clear();
 		const now = Date.now();
@@ -260,6 +262,7 @@ export class Talk {
 		};
 		const { entry: before, live } = this.#baseline;
 		const mine = answers.filter(({ key, entry }) => key !== live && (entry === undefined || entry > before));
+		this.#keys = mine.map(({ key }) => key);
 		this.#answers = mine.slice(-3).map(({ text }) => text);
 		for (const { key, text, done, closed } of mine) {
 			if (this.#done.has(key)) continue;

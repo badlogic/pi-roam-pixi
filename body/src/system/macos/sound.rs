@@ -1,4 +1,5 @@
-//! His voice on a Mac, through an audio queue: it takes any rate, follows the speaker somebody chooses, and needs no permission.
+//! His voice on a Mac, through an audio queue: it takes any rate, follows the speaker somebody chooses, and needs no permission. While
+//! somebody talks with him it goes through his ears (`ears.rs`), which then take it out of what the microphone hears.
 
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
@@ -6,7 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use crate::sound::{AHEAD, LETS_GO, Sound};
+use super::ears::{CLOSE, Ears, HUSH, OPEN};
+use crate::sound::{AHEAD, LETS_GO, Mic, Sound};
 
 #[repr(C)]
 struct Format {
@@ -65,6 +67,12 @@ struct Playing {
     last: Instant,
 }
 
+impl Playing {
+    fn plays(&self) -> bool {
+        self.left.load(Ordering::Relaxed) > 0
+    }
+}
+
 impl Drop for Playing {
     fn drop(&mut self) {
         // No piece is reported any more once this is back, so the count may go.
@@ -73,7 +81,13 @@ impl Drop for Playing {
 }
 
 #[derive(Default)]
-pub struct Speaker(Option<Playing>);
+pub struct Speaker {
+    queue: Option<Playing>,
+    ears: Option<Ears>,
+    listens: bool,
+    /// They could not be started.
+    failed: bool,
+}
 
 unsafe extern "C" fn done(left: *mut c_void, queue: Queue, buffer: *mut Buffer) {
     unsafe {
@@ -95,13 +109,16 @@ impl Speaker {
 
 impl Sound for Speaker {
     fn play(&mut self, rate: u32, samples: &[u8]) {
-        if self.0.as_ref().is_some_and(|p| p.rate != rate) {
-            self.0 = None;
+        if let Some(ears) = self.ears.as_mut().filter(|ears| !ears.is_gone()) {
+            return ears.play(rate, samples);
         }
-        if self.0.is_none() {
-            self.0 = Speaker::open(rate);
+        if self.queue.as_ref().is_some_and(|p| p.rate != rate) {
+            self.queue = None;
         }
-        let Some(playing) = &mut self.0 else { return };
+        if self.queue.is_none() {
+            self.queue = Speaker::open(rate);
+        }
+        let Some(playing) = &mut self.queue else { return };
         let size = samples.len() & !1;
         let mut buffer = null_mut();
         unsafe {
@@ -124,26 +141,56 @@ impl Sound for Speaker {
     }
 
     fn hush(&mut self) {
-        self.0 = None;
+        self.queue = None;
+        if let Some(ears) = &mut self.ears {
+            ears.order(HUSH);
+        }
     }
 
     fn plays(&self) -> bool {
-        self.0.as_ref().is_some_and(|p| p.left.load(Ordering::Relaxed) > 0)
+        self.queue.as_ref().is_some_and(Playing::plays) || self.ears.as_ref().is_some_and(Ears::plays)
     }
 
     fn tick(&mut self) {
-        let plays = self.plays();
-        let Some(playing) = &mut self.0 else { return };
+        // Closed, they are gone altogether, as soon as he said what he was saying.
+        if self.ears.as_ref().is_some_and(|ears| ears.is_gone() || !self.listens && !ears.plays()) {
+            self.failed = self.listens;
+            self.ears = None;
+        }
+        let plays = self.queue.as_ref().is_some_and(Playing::plays);
+        let Some(playing) = &mut self.queue else { return };
         let since = playing.last.elapsed().as_secs_f32();
         if !playing.started && (playing.ahead >= AHEAD || since >= AHEAD) {
             playing.started = unsafe { AudioQueueStart(playing.queue, null()) } == 0;
             if !playing.started {
-                self.0 = None;
+                self.queue = None;
             }
         } else if plays {
             playing.last = if playing.started { Instant::now() } else { playing.last };
         } else if since > LETS_GO {
-            self.0 = None;
+            self.queue = None;
+        }
+    }
+
+    fn listen(&mut self, on: bool) {
+        if self.listens == on {
+            return;
+        }
+        (self.listens, self.failed) = (on, false);
+        if on && self.ears.is_none() {
+            self.ears = Ears::start().inspect_err(|error| eprintln!("his ears did not start: {error}")).ok();
+            self.failed = self.ears.is_none();
+        }
+        if let Some(ears) = &mut self.ears {
+            ears.order(if on { OPEN } else { CLOSE });
+        }
+    }
+
+    fn mic(&self) -> Mic {
+        match &self.ears {
+            _ if !self.listens => Mic::Closed,
+            Some(ears) if !self.failed => ears.mic(),
+            _ => Mic::Missing,
         }
     }
 

@@ -27,9 +27,39 @@ export async function speechServer() {
 	fakeVoice.state = "ready";
 	fakeVoice.rooms.length = 0;
 	const said: string[] = [];
-	const heard = { said, cancels: 0, open: () => server.clients.size, close: () => server.close() };
+	let shared = 1;
+	const tell = (event: object) => {
+		for (const socket of server.clients) socket.send(JSON.stringify(event));
+	};
+	const heard = {
+		said,
+		cancels: 0,
+		/** Bytes of the microphone so far. */
+		listened: 0,
+		/** Somebody begins to speak, has said so much, and stops. */
+		begins: () => tell({ type: "speech_start" }),
+		says: (text: string) => tell({ type: "interim", text, ms: 1 }),
+		ends: (text: string) => {
+			tell({ type: "speech_end" });
+			tell({ type: "final", text, ms: 1 });
+		},
+		/** So many of the person are in the room; 2: the page of Pi, too. */
+		share: (connections: number) => {
+			shared = connections;
+			tell({ type: "member_updated", member: { id: fakeVoice.rooms.at(-1)?.person.id, connections } });
+		},
+		open: () => server.clients.size,
+		close: () => server.close(),
+	};
 	server.on("connection", (socket) => {
-		socket.on("message", (data) => {
+		socket.send(
+			JSON.stringify({ type: "welcome", you: { id: fakeVoice.rooms.at(-1)?.person.id, connections: shared } }),
+		);
+		socket.on("message", (data, isBinary) => {
+			if (isBinary) {
+				heard.listened += data.length;
+				return;
+			}
 			const command = JSON.parse(String(data)) as { type: string; id: string; text: string };
 			if (command.type === "cancel") heard.cancels++;
 			if (command.type !== "speak") return;

@@ -1,7 +1,9 @@
 //! macOS: a panel for his body, which Metal draws into (`metal.rs`), and one for his bubble
 //! (`bubble.rs`). Neither ever makes this program the one in front. Everything runs on the main thread.
 
+mod bar;
 mod bubble;
+mod ears;
 mod metal;
 mod sound;
 
@@ -28,6 +30,7 @@ use crate::app::{App, Bubble};
 use crate::form::CANVAS;
 use crate::wire::{self, Heard, REQUEST};
 use crate::world::{Point, Rect, Screen, Window, World, point, rect};
+use bar::{Key, Switches};
 use bubble::Shown;
 use metal::Metal;
 
@@ -51,6 +54,8 @@ struct Here {
     body: Retained<Panel>,
     hands: Retained<Hands>,
     bubble: Option<Shown>,
+    switches: Switches,
+    key: Key,
     before: Instant,
     screens_at: Option<Instant>,
     /// The main screen's height: AppKit counts up from its bottom, everything else down from its top.
@@ -92,6 +97,8 @@ pub fn run(app: App) -> ! {
             body,
             hands,
             bubble: None,
+            switches: Switches::new(mtm),
+            key: Key::default(),
             before: Instant::now(),
             screens_at: None,
             height: 0.0,
@@ -163,7 +170,9 @@ impl Here {
         if let Some(clay) = frame.clay {
             self.metal.paint(clay);
         }
-        let bubble = frame.bubble.cloned();
+        let (bubble, bar) = (frame.bubble.cloned(), frame.bar);
+        self.switches.show(bar, self.app.bar_at(&self.world), self.scale, self.height);
+        self.key.set(self.app.key());
         self.speak(mtm, bubble.as_ref());
         for said in self.app.said() {
             if wire::tell(&mut std::io::stdout().lock(), &said).is_err() {

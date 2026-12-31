@@ -1,7 +1,7 @@
 // His settings: whether he is out, how large he is, how much he says by himself. How he looks and talks is no setting: that is
 // his view's and the chat's.
 
-import { SegmentedControl, Stack, Text } from "@earendil-works/elanor-react";
+import { Input, SegmentedControl, Stack, Text } from "@earendil-works/elanor-react";
 import {
 	CheckRow,
 	ErrorLine,
@@ -14,7 +14,7 @@ import type { CreatureKind, Talk } from "./contract.ts";
 import { messages } from "./messages.ts";
 
 /** What they read. */
-export const SETTINGS_READS = ["out", "size", "talk"] as const;
+export const SETTINGS_READS = ["out", "size", "talk", "key"] as const;
 
 const SIZES = { small: 0.7, middle: 1, large: 1.5, huge: 2 } as const;
 const SIZE_NAMES = Object.keys(SIZES) as (keyof typeof SIZES)[];
@@ -23,7 +23,7 @@ const TALKS: readonly Talk[] = ["quiet", "normal", "chatty"];
 export function PixiSettings({ held, readOnly }: ThingSettingsProps<typeof CreatureKind, typeof SETTINGS_READS>) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
-	const { out, size, talk } = held.data;
+	const { out, size, talk, key } = held.data;
 	const edit = readOnly ? undefined : held.can.edit;
 	return (
 		<Stack gap="medium">
@@ -50,6 +50,22 @@ export function PixiSettings({ held, readOnly }: ThingSettingsProps<typeof Creat
 				onChoose={edit && ((name) => action.run((ctx) => edit.setUp({ talk: name }, ctx)))}
 				value={talk}
 			/>
+			<Stack gap="xSmall">
+				<Text>{t("key")}</Text>
+				<Input
+					aria-label={t("key")}
+					data-pixi-key=""
+					disabled={edit === undefined}
+					maxLength={1}
+					onValueChange={(next) => {
+						const letter = next.toUpperCase();
+						if (/^[A-Z]$/.test(letter)) void action.run((ctx) => edit!.setKey({ key: letter }, ctx));
+					}}
+					onFocus={(event) => event.currentTarget.select()}
+					value={key}
+				/>
+				<Text>{t("keyNote")}</Text>
+			</Stack>
 			<ErrorLine text={action.error} />
 		</Stack>
 	);

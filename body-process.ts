@@ -33,18 +33,25 @@ export class Body {
 	readonly #hello = Promise.withResolvers<void>();
 	readonly #ended = Promise.withResolvers<string>();
 	readonly #tell: (event: BodyEvent) => void;
+	readonly #hears: (samples: Uint8Array) => void;
 	#pipes: Pipes | undefined;
 	#last = 0;
 	#log = "";
 	#over = false;
 
-	private constructor(tell: (event: BodyEvent) => void) {
+	private constructor(tell: (event: BodyEvent) => void, hears: (samples: Uint8Array) => void) {
 		this.#tell = tell;
+		this.#hears = hears;
 	}
 
-	/** Starts the program at `path` on the machine behind `host`; `tell` hears what happens to him. */
-	static async start(host: MachineHost, path: string, tell: (event: BodyEvent) => void): Promise<Body> {
-		const body = new Body(tell);
+	/** Starts the program at `path` on the machine behind `host`; `tell` hears what happens to him, `hears` gets what his microphone hears. */
+	static async start(
+		host: MachineHost,
+		path: string,
+		tell: (event: BodyEvent) => void,
+		hears: (samples: Uint8Array) => void = () => {},
+	): Promise<Body> {
+		const body = new Body(tell, hears);
 		body.#hello.promise.catch(() => {});
 		const decoder = new Decoder((frame) => body.#take(frame));
 		body.#pipes = await open(host, path, {
@@ -126,6 +133,9 @@ export class Body {
 				return;
 			case KIND.failure:
 				this.#waiting.get(id)?.reject(new BodyRefused(body as { code: string; message: string }));
+				return;
+			case KIND.heard:
+				this.#hears(body as Uint8Array);
 				return;
 			case KIND.event:
 				this.#tell(body as BodyEvent);
