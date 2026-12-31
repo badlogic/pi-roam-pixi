@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
-use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, EM_GETLINECOUNT, ODS_FOCUS, WM_MOUSELEAVE};
+use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, EM_GETLINECOUNT, EM_SETSEL, ODS_FOCUS, WM_MOUSELEAVE};
 use windows::Win32::UI::HiDpi::SystemParametersInfoForDpi;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetFocus, GetKeyState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT,
@@ -301,7 +301,7 @@ impl Speech {
             let _ = SetFocus(Some(first));
             if let Some(field) = self.field {
                 // Behind what was begun.
-                SendMessageW(field, EM_SETSEL_, Some(WPARAM(i32::MAX as usize)), Some(LPARAM(i32::MAX as isize)));
+                SendMessageW(field, EM_SETSEL, Some(WPARAM(i32::MAX as usize)), Some(LPARAM(i32::MAX as isize)));
             }
         }
     }
@@ -323,7 +323,7 @@ impl Speech {
         let Some((unit, layout)) = INSIDE.with_borrow_mut(|inside| {
             let inside = inside.as_mut()?;
             let (unit, font) = (inside.unit, inside.look.font);
-            let text = if inside.text.is_empty() { SIZE::default() } else { measure(font, &inside.text, (WIDE * unit) as i32) };
+            let text = measure(font, &inside.text, (WIDE * unit) as i32);
             let line = measure(font, &[b'X'.into()], 1000).cy;
             let buttons: Vec<i32> = self.buttons.iter().map(|button| measure(font, &label(*button), 10_000).cx).collect();
             (inside.long, inside.line) = (text.cy, line.max(1));
@@ -371,9 +371,6 @@ impl Speech {
         picture
     }
 }
-
-/// `EM_SETSEL`, which the crate has with Windows' other controls only as a number.
-const EM_SETSEL_: u32 = 0xb1;
 
 /// The room the shell has around the bubble, for its shadow and tail.
 fn around(unit: f32) -> i32 {
@@ -469,6 +466,9 @@ fn setting(key: PCWSTR, name: PCWSTR) -> Option<u32> {
 const WORDS: DRAW_TEXT_FORMAT = DRAW_TEXT_FORMAT(DT_WORDBREAK.0 | DT_EDITCONTROL.0 | DT_NOPREFIX.0 | DT_EXPANDTABS.0);
 
 fn measure(font: HFONT, text: &[u16], wide: i32) -> SIZE {
+    if text.is_empty() {
+        return SIZE::default();
+    }
     let mut at = RECT { right: wide, ..Default::default() };
     unsafe {
         let dc = GetDC(None);
@@ -481,6 +481,10 @@ fn measure(font: HFONT, text: &[u16], wide: i32) -> SIZE {
 }
 
 fn write(dc: HDC, font: HFONT, colour: u32, text: &[u16], at: &RECT, how: DRAW_TEXT_FORMAT) {
+    // Windows reads the first letter also when it is told that there is none, and dies of it.
+    if text.is_empty() {
+        return;
+    }
     unsafe {
         let before = SelectObject(dc, font.into());
         SetBkMode(dc, TRANSPARENT);
@@ -761,6 +765,15 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn nothing_to_write_is_no_reason_to_die() {
+        let picture = Picture::new(50, 20);
+        let font = look(1.0).font;
+        write(picture.dc, font, 0, &[], &RECT { right: 50, bottom: 20, ..Default::default() }, WORDS);
+        assert_eq!(measure(font, &[], 100), SIZE::default());
+        assert!(measure(font, &[b'X'.into()], 100).cy > 8);
     }
 
     #[test]
