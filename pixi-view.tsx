@@ -101,6 +101,7 @@ export function PixiView({ held }: ThingViewProps<typeof CreatureKind, typeof RE
 					</SegmentedControl.Root>
 				)}
 			</Stack>
+			<Aloud held={held} />
 			{edit !== undefined && (
 				<>
 					<Text>{t("askHim")}</Text>
@@ -124,7 +125,6 @@ export function PixiView({ held }: ThingViewProps<typeof CreatureKind, typeof RE
 					/>
 				</>
 			)}
-			<Aloud held={held} />
 			<Stack align="center" direction="row" gap="auto" wrap="wrap">
 				<Text data-pixi-where={out ? where.kind : "away"}>{line}</Text>
 				{edit !== undefined && (
