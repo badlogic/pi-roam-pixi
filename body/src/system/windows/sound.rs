@@ -6,7 +6,8 @@ use std::time::Instant;
 use windows::Win32::Media::Audio::*;
 use windows::core::PSTR;
 
-use crate::sound::{AHEAD, LETS_GO, Sound};
+use super::ear::{self, Ear};
+use crate::sound::{AHEAD, LETS_GO, Mic, Sound};
 
 const HEAD: u32 = size_of::<WAVEHDR>() as u32;
 
@@ -45,11 +46,15 @@ impl Drop for Playing {
 }
 
 #[derive(Default)]
-pub struct Speaker(Option<Playing>);
+pub struct Speaker {
+    playing: Option<Playing>,
+    ear: Option<Ear>,
+}
 
 impl Speaker {
     fn open(rate: u32) -> Option<Playing> {
-        let format = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: rate, nAvgBytesPerSec: rate * 2, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
+        let format =
+            WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 1, nSamplesPerSec: rate, nAvgBytesPerSec: rate * 2, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
         let mut out = HWAVEOUT::default();
         let opened = unsafe { waveOutOpen(Some(&mut out), WAVE_MAPPER, &format, None, None, CALLBACK_NULL) };
         (opened == 0).then(|| {
@@ -62,13 +67,13 @@ impl Speaker {
 
 impl Sound for Speaker {
     fn play(&mut self, rate: u32, samples: &[u8]) {
-        if self.0.as_ref().is_some_and(|p| p.rate != rate) {
-            self.0 = None;
+        if self.playing.as_ref().is_some_and(|p| p.rate != rate) {
+            self.playing = None;
         }
-        if self.0.is_none() {
-            self.0 = Speaker::open(rate);
+        if self.playing.is_none() {
+            self.playing = Speaker::open(rate);
         }
-        let Some(playing) = &mut self.0 else { return };
+        let Some(playing) = &mut self.playing else { return };
         let mut samples = samples[..samples.len() & !1].to_vec();
         if samples.is_empty() {
             return;
@@ -86,16 +91,16 @@ impl Sound for Speaker {
     }
 
     fn hush(&mut self) {
-        self.0 = None;
+        self.playing = None;
     }
 
     fn plays(&self) -> bool {
-        self.0.as_ref().is_some_and(|p| p.pieces.iter().any(|p| unsafe { (&raw const p.head.dwFlags).read_volatile() } & WHDR_DONE == 0))
+        self.playing.as_ref().is_some_and(|p| p.pieces.iter().any(|p| unsafe { (&raw const p.head.dwFlags).read_volatile() } & WHDR_DONE == 0))
     }
 
     fn tick(&mut self) {
         let plays = self.plays();
-        let Some(playing) = &mut self.0 else { return };
+        let Some(playing) = &mut self.playing else { return };
         playing.sweep();
         let since = playing.last.elapsed().as_secs_f32();
         if !playing.started && (playing.ahead >= AHEAD || since >= AHEAD) {
@@ -104,7 +109,24 @@ impl Sound for Speaker {
         } else if plays {
             playing.last = if playing.started { Instant::now() } else { playing.last };
         } else if since > LETS_GO {
-            self.0 = None;
+            self.playing = None;
         }
+    }
+    fn is_recorded(&self) -> bool {
+        ear::is_recorded()
+    }
+
+    fn listen(&mut self, on: bool) {
+        match &self.ear {
+            Some(ear) if ear.is_wanted() == on => {}
+            // It stays to say when the microphone is closed.
+            Some(ear) if !on => ear.close(),
+            None if !on => {}
+            _ => self.ear = Some(Ear::open()),
+        }
+    }
+
+    fn mic(&self) -> Mic {
+        self.ear.as_ref().map_or(Mic::Closed, Ear::mic)
     }
 }

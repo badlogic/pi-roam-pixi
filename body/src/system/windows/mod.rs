@@ -6,8 +6,10 @@
 
 mod bubble;
 mod desk;
+mod ear;
 mod pixels;
 mod sound;
+mod switches;
 
 use std::cell::{Cell, RefCell};
 use std::io::stdout;
@@ -20,12 +22,15 @@ use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetCapture, ReleaseCapture, SetCapture, VK_LBUTTON};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, GetCapture, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, ReleaseCapture, SetCapture, UnregisterHotKey, VK_LBUTTON,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
 use crate::NAME;
 use crate::app::App;
+use crate::bar::Switch;
 use crate::clay::Clay;
 use crate::form::{BASE, CANVAS};
 use crate::life::{HEIGHT, STEP};
@@ -35,6 +40,7 @@ use crate::world::{Point, point};
 use bubble::Speech;
 use desk::Desk;
 use pixels::Picture;
+use switches::Switches;
 
 /// What a person did, or Windows.
 enum Did {
@@ -47,6 +53,10 @@ enum Did {
     Wrote,
     Chosen(usize),
     Closed,
+    /// A switch of the conversation, so many pixels from their top.
+    Switched(f32),
+    /// The key for the microphone.
+    Muted,
     /// Something about the desktop changed: look at once.
     Look,
 }
@@ -83,6 +93,8 @@ pub fn run(mut app: App) -> ! {
     unsafe { SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, None, Some(moves), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) };
     let mut desk = Desk::new(him.window);
     let mut speech = Speech::new();
+    let mut switches = Switches::new();
+    let mut key = None;
     let mut world = desk.look(Point::default());
     // Time he has not lived yet, below 0 where he is ahead.
     let (mut before, mut owed) = (Instant::now(), 0.0);
@@ -116,6 +128,12 @@ pub fn run(mut app: App) -> ! {
                 Did::Wrote => speech.wrote(),
                 Did::Chosen(at) => app.chosen(at),
                 Did::Closed => app.closed(),
+                Did::Switched(y) => {
+                    if let Some(switch) = switches.at(y) {
+                        app.switched(switch);
+                    }
+                }
+                Did::Muted => app.switched(Switch::Mic),
                 Did::Look => {}
             }
         }
@@ -123,7 +141,7 @@ pub fn run(mut app: App) -> ! {
         let steps = (owed / STEP).round();
         owed -= steps * STEP;
         let frame = app.frame(steps * STEP, &world);
-        let next = frame.next;
+        let (next, bar) = (frame.next, frame.bar);
         him.show(frame.at, frame.unit, frame.clay);
         let (most, scale) = world.screen(him.middle()).map_or((400.0, 1.0), |s| (s.work.height * 0.45, s.unit));
         let talks = frame.bubble.map(|bubble| speech.say(bubble, scale, most));
@@ -137,6 +155,11 @@ pub fn run(mut app: App) -> ! {
                 speech.hide();
                 kept = false;
             }
+        }
+        switches.show(bar, app.bar_at(&world));
+        if app.key() != key {
+            key = app.key();
+            listen_for(him.window, key);
         }
         let keeps = speech.is_used(world.pointer);
         if keeps != kept {
@@ -157,6 +180,20 @@ pub fn run(mut app: App) -> ! {
             wait_for_screen();
         } else {
             due += Duration::from_secs_f32(next);
+        }
+    }
+}
+
+/// Has Ctrl+Alt+Shift+`letter` heard wherever the keyboard is, instead of the letter before; none: no key any more.
+fn listen_for(window: HWND, letter: Option<char>) {
+    const KEY: i32 = 1;
+    unsafe {
+        let _ = UnregisterHotKey(Some(window), KEY);
+        if let Some(letter) = letter
+            && let Err(error) = RegisterHotKey(Some(window), KEY, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, letter.to_ascii_uppercase() as u32)
+        {
+            // Another program has it; the switch is still there.
+            eprintln!("no key for the microphone: {error}");
         }
     }
 }
@@ -327,6 +364,7 @@ unsafe extern "system" fn hears(window: HWND, message: u32, first: WPARAM, secon
             SetCursor(LoadCursorW(None, IDC_HAND).ok());
             return LRESULT(1);
         },
+        WM_HOTKEY => did(Did::Muted),
         WM_CLOSE => exit(0),
         WM_DPICHANGED => {}
         _ if desk::hear(message, first.0, second.0) => {
