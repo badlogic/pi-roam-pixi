@@ -82,7 +82,7 @@ it("tells of a window he was set down on, and a click alone wakes nobody", async
 	// `Life::middle` on his canvas.
 	const middle = [now[0] + 104, now[1] + 114];
 	await hand({ press: middle }, { release: true });
-	await shown(({ bubble }) => bubble?.hint === "Write to Pixi…", "a click opens the field");
+	await shown(({ bubble }) => bubble?.hint === "Message Pixi…", "a click opens the field");
 	await hand({ closed: true });
 	const target = [360, 560];
 	const way = Array.from({ length: 40 }, (_, i) => ({
