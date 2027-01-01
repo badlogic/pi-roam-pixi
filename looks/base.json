@@ -15,6 +15,11 @@
 		"left": { "arm": "blue", "shoulder": [8, 205, 0], "at": [-34, 430, 30], "turn": 58, "fingers": "fist", "bend": -62 },
 		"right": { "arm": "red", "shoulder": [412, 205, 0], "at": [490, 236, 74], "turn": 172, "fingers": "rest", "bend": -34, "flip": true }
 	},
+	"aside": {
+		"hand": "left",
+		"done": { "eyes": { "*": { "upper": 0, "lower": 0.34 } }, "brows": { "*": { "lean": 8, "lift": 26 } }, "hold": { "squash": 1.04 } },
+		"failed": { "eyes": { "*": { "upper": 0.22, "lower": 0 } }, "brows": { "*": { "lean": 24, "lift": 4 } }, "hold": { "gaze": [-0.55, 0.6], "roll": -4, "squash": 0.95 } }
+	},
 	"when": {
 		"listens": {
 			"hold": { "gaze": [-0.04, 0.06], "yaw": -7, "roll": 3, "bend": 0.04, "sway": [2.2, 2] },

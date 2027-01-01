@@ -57,6 +57,20 @@ pub enum Work {
     Wait,
 }
 
+/// How something he did on the side ended.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum End {
+    Done,
+    Failed,
+}
+
+/// Something he does on the side.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub struct Thing {
+    pub work: Work,
+}
+
 /// What the plugin asks of him.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(tag = "do", rename_all = "lowercase", rename_all_fields = "camelCase")]
@@ -87,6 +101,12 @@ pub enum Request {
     Phase { phase: Phase },
     /// Dictated words for the field, in place of the last that weren't `done`.
     Dictated { text: String, done: bool },
+    /// What he does on the side while he is free, all of it each time; `ended`: how the one that is missing now ended.
+    Aside {
+        now: Vec<Thing>,
+        #[serde(default)]
+        ended: Option<End>,
+    },
     /// Whether the session works on something, and what it does now; `answered`: it is done, and the answer is there.
     Busy {
         on: bool,

@@ -326,6 +326,23 @@ impl Clay {
         self.shadows.push(Shadow { at: [x, z], size: [size.0, size.1], dark });
     }
 
+    /// Where what is formed next begins, for `put`.
+    pub fn mark(&self) -> (usize, usize) {
+        (self.corners.len(), self.near.len())
+    }
+
+    /// Puts what was formed since `from`, around a middle of its own, at `to`: so large, and turned.
+    pub fn put(&mut self, from: (usize, usize), size: f32, turn: &Turn, to: V3) {
+        for corner in &mut self.corners[from.0..] {
+            corner.at = add(to, turned(turn, times(corner.at, size)));
+            corner.normal = turned(turn, corner.normal);
+        }
+        for (middle, near) in &mut self.near[from.1..] {
+            *middle = add(to, turned(turn, times(*middle, size)));
+            *near *= size;
+        }
+    }
+
     /// Block `which`, held as `body` says.
     pub fn block(&mut self, block: &Block, which: usize, colour: V3, body: &Body) {
         let shape = &block.kneaded[(self.boil as usize + which) % 3];

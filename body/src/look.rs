@@ -26,8 +26,32 @@ pub struct Look {
     pub hands: Named<Option<Hand>>,
     pub solids: Named<Option<Solid>>,
     pub when: Map<String, Value>,
+    /// How he does something on the side.
+    pub aside: AsideLook,
     /// What he does while the session works, one after the other (`mind.rs`).
     pub thinks: Named<Option<Beat>>,
+}
+
+/// How he does something on the side (`things.rs`): with which hand and where, and his face when it is over.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct AsideLook {
+    /// Which of his hands; none: what he does is done beside him by itself.
+    pub hand: Option<String>,
+    /// Where the thing is, in front of which place of the logo.
+    pub at: V3,
+    /// How the arm is bent for it, as in `hands`.
+    pub bend: f32,
+    pub elbow: V3,
+    /// What changes as one is done, and as one failed, as in `when`.
+    pub done: Map<String, Value>,
+    pub failed: Map<String, Value>,
+}
+
+impl Default for AsideLook {
+    fn default() -> AsideLook {
+        AsideLook { hand: None, at: [-142.0, 344.0, 70.0], bend: -34.0, elbow: [0.0, 0.0, 30.0], done: Map::new(), failed: Map::new() }
+    }
 }
 
 /// A moment of his thinking: what it changes, over the mood `think`.
@@ -489,6 +513,16 @@ pub fn at_beat(value: &Value, names: &[&str], name: &str) -> Result<Look, String
     read(&whole).map_err(|error| format!("thinks.{name}.change: {error}"))
 }
 
+/// The same as `when`, and over it his face as something on the side is over: `part` is `done` or `failed`.
+pub fn at_end(value: &Value, names: &[&str], part: &str) -> Result<Look, String> {
+    let mut whole = value.clone();
+    let changes = names.iter().filter_map(|name| value.get("when")?.get(name));
+    for change in changes.chain(value.get("aside").and_then(|a| a.get(part))) {
+        feel(&mut whole, change);
+    }
+    read(&whole).map_err(|error| format!("aside.{part}: {error}"))
+}
+
 /// Refuses numbers nothing here could mean: whatever has no bounds of its own is within these.
 fn sane(value: &Value, path: &str) -> Result<(), String> {
     let at = |key: &str| if path.is_empty() { key.to_string() } else { format!("{path}.{key}") };
@@ -512,6 +546,9 @@ pub fn read_all(value: &Value) -> Result<Look, String> {
             return Err(format!("when.{name}.clay: {clay}: the clay can't change with a mood, only at the top of the look"));
         }
         when(value, &[name])?;
+    }
+    for part in ["done", "failed"] {
+        at_end(value, &[], part)?;
     }
     for (name, beat) in &look.thinks {
         let Some(beat) = beat else { continue };
@@ -632,6 +669,12 @@ fn check(look: &Look) -> Result<(), String> {
     if let Some(gaze) = &hold.gaze {
         all("hold.gaze", gaze, -1.0, 1.0)?;
     }
+    if let Some(hand) = &look.aside.hand
+        && !look.hands.contains_key(hand)
+    {
+        return Err(format!("aside.hand: there is no hand {hand:?}; there are {}", look.hands.keys().cloned().collect::<Vec<_>>().join(", ")));
+    }
+    all("aside.at", &look.aside.at, -FAR, FAR)?;
     few("thinks", look.thinks.len(), BEATS)?;
     for (id, beat) in &look.thinks {
         let Some(beat) = beat else { continue };

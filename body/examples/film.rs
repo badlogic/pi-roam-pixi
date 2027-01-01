@@ -2,6 +2,7 @@
 //!   cargo run --release --example film -- LOOKS OUT.ppm beats NAMES        each beat of these looks in three pictures, three beats beside each other
 //!   cargo run --release --example film -- LOOKS OUT.ppm live NAMES FROM EVERY COLUMNS [WORK]
 //!   cargo run --release --example film -- LOOKS OUT.ppm aloud NAMES         a row for each look: listens, as he stirs, hears twice, speaks four times
+//!   cargo run --release --example film -- LOOKS OUT.ppm aside NAMES         two rows for each look: what he does on the side, and how that ends
 //!       the program itself, a row for each look: pictures from that second on; with FROM below 0 the answer comes at 0.
 //!       WORK: what the session does, or listens, hears, speaks
 //! Prints what each row shows, and for `live` how many pictures he took and what they cost.
@@ -11,13 +12,14 @@ use std::time::Instant;
 
 use desktop_creature::app::App;
 use desktop_creature::clay::Clay;
+use desktop_creature::aside::Shown;
 use desktop_creature::figure::{Doing, Face, Figure, loud, sentence};
-use desktop_creature::form::{Worn, afford};
-use desktop_creature::life::STEP;
+use desktop_creature::form::{BASE, CANVAS, Worn, afford};
+use desktop_creature::life::{HANGS, STEP};
 use desktop_creature::look::finish;
 use desktop_creature::paint::Painter;
 use desktop_creature::sound::Sound;
-use desktop_creature::wire::Work;
+use desktop_creature::wire::{End, Work};
 use desktop_creature::world::{Screen, World, rect};
 use serde_json::{Map, Value, json};
 
@@ -45,7 +47,11 @@ struct Sheet {
 
 impl Sheet {
     fn new(size: usize, columns: usize, rows: usize) -> Sheet {
-        let cut = CUT.map(|part| (part * size as f32) as usize);
+        Sheet::cut(size, columns, rows, CUT)
+    }
+
+    fn cut(size: usize, columns: usize, rows: usize, cut: [f32; 4]) -> Sheet {
+        let cut = cut.map(|part| (part * size as f32) as usize);
         Sheet { size, cut, wide: cut[2] * columns, pixels: vec![[243, 239, 230]; cut[2] * columns * cut[3] * rows] }
     }
 
@@ -90,7 +96,7 @@ fn main() {
         }
     }
     let number = |at: usize, or: f32| args.get(at).and_then(|n| n.parse().ok()).unwrap_or(or);
-    let mut painter = Painter::new(if args[2] == "live" { 1.0 } else { 1.4 });
+    let mut painter = Painter::new(if args[2] == "live" { 1.0 } else if args[2] == "aside" { 2.0 } else { 1.4 });
     // What a picture costs on a sharp screen.
     let mut sharp = Painter::new(2.0);
     let size = painter.size;
@@ -128,6 +134,53 @@ fn main() {
         println!();
         return sheet.save(&args[1]);
     }
+    if args[2] == "aside" {
+        let does = |all: &[Work], t: f32| {
+            let mut aside = Shown { t, at_it: 1.0, ..Shown::default() };
+            all.iter().enumerate().for_each(|(i, work)| aside.things[i] = Some(*work));
+            aside
+        };
+        let ends = |end: End, far: f32| Shown { end: Some((end, far)), at_it: 1.0, ..Shown::default() };
+        let calm = Figure::default();
+        let asleep = Figure { doing: Doing::Sleep, face: Face::Asleep, blink: 1.0, ..calm };
+        let (listens, speaks) = (Figure { face: Face::Listens, ..calm }, Figure { face: Face::Speaks, loud: 1.0, sentence: 2, ..calm });
+        let held = Figure { doing: Doing::Held, face: Face::Surprised, ..calm };
+        let three = [Work::Read, Work::Run, Work::Write];
+        let shown = [
+            (calm, does(&[Work::Read], 0.3)),
+            (calm, does(&[Work::Write], 2.2)),
+            (calm, does(&[Work::Run], 0.1)),
+            (calm, does(&[Work::Think], 0.5)),
+            (calm, does(&[Work::Wait], 0.2)),
+            (calm, does(&three, 0.3)),
+            (calm, Shown { many: 7, ..does(&three, 0.1) }),
+            (calm, ends(End::Done, 0.4)),
+            (calm, ends(End::Failed, 0.4)),
+            (listens, does(&[Work::Write], 1.0)),
+            (speaks, does(&[Work::Read], 1.6)),
+            (asleep, does(&[Work::Run], 0.1)),
+            (held, does(&[Work::Read], 1.4)),
+            (Figure { doing: Doing::Walk, side: 1.0, tip: 0.5, ..calm }, does(&[Work::Read], 1.4)),
+        ];
+        let across = shown.len() / 2;
+        let mut sheet = Sheet::cut(size, across, finished.len() * 2, [0.04, 0.22, 0.84, 0.62]);
+        let mut clay = Clay::default();
+        for (row, (name, look)) in finished.iter().enumerate() {
+            let Ok(mut worn) = Worn::new(look) else { continue };
+            let mut most = 0;
+            for (at, (figure, aside)) in shown.into_iter().enumerate() {
+                let figure = Figure { t: 0.45, aside, ..figure };
+                worn.pose_now(&figure);
+                let hand = (figure.doing == Doing::Held).then_some([CANVAS / 2.0, BASE - HANGS]);
+                worn.form(&figure, &mut clay, hand);
+                most = most.max(clay.order.len() / 3);
+                painter.paint(&clay);
+                sheet.put(&painter, at % across, row * 2 + at / across, 0);
+            }
+            println!("{row}: {name}: at most {most} triangles");
+        }
+        return sheet.save(&args[1]);
+    }
     if args[2] == "aloud" {
         let shown = [(Face::Listens, 0.0), (Face::Listens, 0.35), (Face::Hears, 0.1), (Face::Hears, 0.7), (Face::Speaks, 0.1), (Face::Speaks, 0.34), (Face::Speaks, 2.7), (Face::Speaks, 5.36)];
         let mut sheet = Sheet::new(size, shown.len(), finished.len());
@@ -157,9 +210,12 @@ fn main() {
         for _ in 0..180 {
             app.frame(STEP, &world);
         }
-        if ["listens", "hears", "speaks"].contains(&work) {
+        if ["listens", "hears", "speaks", "aside"].contains(&work) {
             ask(&mut app, json!({ "do": "talk", "can": true, "mode": "talk", "mic": true, "voice": true, "key": "m" }));
             ask(&mut app, json!({ "do": "phase", "phase": if work == "hears" { "hearing" } else { "listening" } }));
+            if work == "aside" {
+                ask(&mut app, json!({ "do": "aside", "now": [{ "work": "read" }], "ended": null }));
+            }
         } else {
             ask(&mut app, json!({ "do": "busy", "on": true, "work": work }));
         }

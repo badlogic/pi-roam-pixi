@@ -4,6 +4,7 @@
 pub const NAME: &str = "Pixi";
 
 pub mod app;
+pub mod aside;
 pub mod blocks;
 pub mod clay;
 pub mod composer;
@@ -19,5 +20,6 @@ pub mod paint;
 pub mod sound;
 pub mod space;
 pub mod system;
+pub mod things;
 pub mod wire;
 pub mod world;

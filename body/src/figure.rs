@@ -1,6 +1,7 @@
 //! What he does at a moment, in the few words a look and its parts understand. Taken from his life twelve times a second,
 //! as clay is animated, and held in between: he is drawn anew only when one of these numbers changed.
 
+use crate::aside::{Aside, Shown};
 use crate::life::{Act, Life, POSE, Place};
 use crate::mind::Mind;
 use crate::wire::{Mood, Work};
@@ -105,6 +106,8 @@ pub struct Figure {
     pub beat: Option<usize>,
     /// What the session does, as a sign over him.
     pub sign: Option<Work>,
+    /// What he does on the side.
+    pub aside: Shown,
 }
 
 /// Tumbling through the air or in somebody's hand he is drawn more often than a pose is held otherwise.
@@ -115,7 +118,7 @@ const SLOW: f32 = 1.0 / 6.0;
 impl Figure {
     /// Him now; none while the pose `last` is still held. `since`: when it was taken, on his clock.
     /// `plays`: whether the look moves by itself in that mood. `quick`: thinking, something of him moves fast now.
-    pub fn of(life: &Life, mind: &Mind, aloud: Aloud, last: &Figure, since: &mut f32, plays: impl Fn(Face) -> bool, quick: bool) -> Option<Figure> {
+    pub fn of(life: &Life, mind: &Mind, aloud: Aloud, aside: &Aside, last: &Figure, since: &mut f32, plays: impl Fn(Face) -> bool, quick: bool) -> Option<Figure> {
         // Said or heard now, that comes before what he thinks about; that he may be spoken to comes after all else.
         let talks = matches!(aloud, Aloud::Speaks | Aloud::Hears) && (life.mood == Mood::Calm || mind.is_on());
         let thinks = mind.is_on() && !talks;
@@ -197,6 +200,7 @@ impl Figure {
             angle: life.angle,
             beat: mind.beat().filter(|_| thinks),
             sign: mind.work.filter(|_| thinks),
+            aside: aside.at(life.time, life.lively),
         })
     }
 

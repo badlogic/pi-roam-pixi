@@ -7,6 +7,7 @@ use crate::NAME;
 use crate::composer::{Button, Composer, Mode};
 use crate::life::{Life, News, POSE, Place};
 use crate::clay::Clay;
+use crate::aside::Aside;
 use crate::figure::{Aloud, Figure};
 use crate::icons::Phase;
 use crate::light::Light;
@@ -128,6 +129,7 @@ pub struct App {
     said: Vec<Said>,
     worn: Option<Worn>,
     mind: Mind,
+    aside: Aside,
     aloud: Aloud,
     /// Until when he still speaks or hears, on his clock: a gap between two words is none.
     aloud_until: f32,
@@ -196,6 +198,7 @@ impl App {
             said: Vec::new(),
             worn: None,
             mind: Mind::default(),
+            aside: Aside::default(),
             aloud: Aloud::Nothing,
             aloud_until: 0.0,
             figure: Figure::default(),
@@ -238,6 +241,7 @@ impl App {
         let speaks = self.sound.plays();
         self.talk_aloud(speaks);
         self.think();
+        self.aside.step(self.life.time);
         self.tell_mic();
         if let (true, Some(Open { until: Some(until), .. })) = (speaks, &mut self.open) {
             // It stays as long as he says it, and a moment more.
@@ -262,7 +266,7 @@ impl App {
                 self.bubble.as_ref()
             },
             light,
-            next: self.life.pace().min(if settled { f32::MAX } else { POSE }).min(listens),
+            next: self.life.pace().min(if settled { f32::MAX } else { POSE }).min(listens).min(self.aside.next(self.life.time)),
         }
     }
 
@@ -323,7 +327,7 @@ impl App {
     /// Takes his next pose when it is time; whether there is another picture of him.
     fn pose(&mut self) -> bool {
         let Some(worn) = &mut self.worn else { return false };
-        let next = Figure::of(&self.life, &self.mind, self.aloud, &self.figure, &mut self.since, |face| worn.plays(face), worn.is_quick(&self.figure));
+        let next = Figure::of(&self.life, &self.mind, self.aloud, &self.aside, &self.figure, &mut self.since, |face| worn.plays(face), worn.is_quick(&self.figure));
         let another = next.is_some_and(|next| next != self.figure || !worn.settled());
         if another || self.drawn != self.life.unit {
             self.figure = next.unwrap_or(self.figure);
@@ -763,6 +767,10 @@ impl App {
             }
             Request::Phase { phase } => self.talk.phase = phase,
             Request::Dictated { text, done } => self.dictated(&text, done),
+            Request::Aside { now, ended } => {
+                let works: Vec<Work> = now.iter().map(|thing| thing.work).collect();
+                self.aside.set(&works, ended, self.life.time);
+            }
             Request::Busy { on, work, answered } => {
                 self.life.busy = on;
                 self.life.notice();

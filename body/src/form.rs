@@ -11,7 +11,8 @@ use crate::blocks::{Block, Blocks, blocks};
 use crate::clay::{Apart, Ball, Body, Clay, Hold, Roll};
 use crate::figure::{Doing, Face, Figure};
 use crate::life::{HANGS, HEIGHT};
-use crate::wire::Work;
+use crate::things::Things;
+use crate::wire::{End, Work};
 use crate::look::{self, Voice, Beat, Brow, Eye, EyeKind, Fingers, Hand, HandKind, Look, Move, Solid, SolidKind};
 use crate::space::{DEGREE, Turn, UPRIGHT, V3, add, between, both, cross, long, mix, pitch, roll, sub, times, turned, unit, yaw};
 
@@ -27,7 +28,7 @@ const EASES: f32 = 0.5;
 pub struct Worn {
     value: Value,
     /// What each mood and act makes of it, worked out when it first comes up.
-    poses: HashMap<(&'static str, &'static str, bool, bool, Option<usize>), Rc<Look>>,
+    poses: HashMap<(&'static str, &'static str, bool, bool, Option<usize>, Option<End>), Rc<Look>>,
     beats: Vec<(String, Beat)>,
     now: Look,
     settled: bool,
@@ -127,11 +128,14 @@ impl Worn {
         };
         let (wave, habit) = (figure.wave > 0.5, figure.habit > 0.5);
         let (value, beats) = (&self.value, &self.beats);
-        let made = self.poses.entry((feels, does, wave, habit, figure.beat)).or_insert_with(|| {
+        // Glad or sheepish he is only while he is awake and thinks of nothing else.
+        let end = figure.aside.end.map(|(end, _)| end).filter(|_| matches!(figure.face, Face::Calm | Face::Listens | Face::Hears | Face::Speaks));
+        let made = self.poses.entry((feels, does, wave, habit, figure.beat, end)).or_insert_with(|| {
             let names: Vec<&str> = [feels, does, if wave { "wave" } else { "" }, if habit { "habit" } else { "" }].into_iter().filter(|n| !n.is_empty()).collect();
             // Each was read when it was put on; two that don't go together leave him as he is.
             let beat = figure.beat.and_then(|i| beats.get(i)).map(|(name, _)| look::at_beat(value, &names, name));
-            Rc::new(beat.unwrap_or_else(|| look::when(value, &names)).or_else(|_| look::when(value, &[])).unwrap_or_default())
+            let over = end.map(|end| look::at_end(value, &names, if end == End::Done { "done" } else { "failed" }));
+            Rc::new(beat.or(over).unwrap_or_else(|| look::when(value, &names)).or_else(|_| look::when(value, &[])).unwrap_or_default())
         });
         made.clone()
     }
@@ -162,9 +166,12 @@ impl Worn {
         }
         clay.ground = (!floats).then_some(2.0);
         let mut places = Places { look, body: &body, hands: HashMap::new(), gaze: look.hold.gaze.unwrap_or_else(|| gaze(f)), f };
+        // Every look's things are as large to see.
+        let things = Things::new(&f.aside, &look.aside, floats, (HEIGHT / 560.0 / self.scale).clamp(1.0, 1.35));
         for (id, hand) in &look.hands {
             if let Some(hand) = hand {
-                let at = places.arm(hand, clay);
+                let held = things.as_ref().filter(|_| look.aside.hand.as_ref() == Some(id)).map(|things| things.held(hand));
+                let at = places.arm(held.as_ref().unwrap_or(hand), clay);
                 places.hands.insert(id, at);
             }
         }
@@ -179,6 +186,10 @@ impl Worn {
             places.solid(solid, clay);
         }
         mind(look, f, clay, self.scale);
+        if let Some(things) = things {
+            let hand = look.aside.hand.as_ref().and_then(|id| places.hands.get(id.as_str())).map(|(at, _)| *at);
+            things.form(look, hand, &body, clay);
+        }
 
         // What all of him does together: tumbling around his middle, tipping over the edge of a block as he walks, and in
         // somebody's hand hanging from exactly there.
