@@ -345,7 +345,8 @@ export type Shown = {
 		readonly thinks: boolean;
 		readonly hint: string | null;
 		readonly draft: string;
-		readonly buttons: string[];
+		readonly mode: string;
+		readonly buttons: readonly string[];
 	} | null;
 };
 

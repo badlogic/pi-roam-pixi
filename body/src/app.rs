@@ -192,7 +192,7 @@ impl App {
             bubble: None,
             going: Vec::new(),
             kept: false,
-            hint: format!("Write to {NAME}…"),
+            hint: format!("Message {NAME}…"),
             said: Vec::new(),
             worn: None,
             mind: Mind::default(),

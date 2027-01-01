@@ -28,8 +28,16 @@ it("comes out when the agent lets him, and what a person writes to him is answer
 		"the answer",
 	);
 	assert.match(JSON.stringify(entries.find(isPixis)!.model), /wrote to you through Pixi:.*what is wrong\?/);
-	const { bubble } = await shown((now) => now.bubble !== null, "the answer in his bubble");
-	assert.deepEqual(bubble, { text: "Fine. Line 13 is wrong.", hint: "Write to Pixi…", buttons: [] });
+	const { bubble } = await shown((now) => now.bubble?.thinks === false, "the answer in his bubble");
+	assert.deepEqual(bubble, {
+		mine: "what is wrong?",
+		text: "Fine. Line 13 is wrong.",
+		thinks: false,
+		hint: "Message Pixi…",
+		draft: "",
+		buttons: [],
+		mode: "write",
+	});
 });
 
 it("looks, goes to a window, asks, and the answer reaches the agent", async () => {
