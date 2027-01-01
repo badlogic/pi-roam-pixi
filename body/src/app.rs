@@ -711,7 +711,6 @@ impl App {
                 }
             }
             Request::Ask { ask, text, buttons, hint } => {
-                self.hint = hint.clone();
                 self.life.notice();
                 self.life.wave();
                 self.last += 1;
