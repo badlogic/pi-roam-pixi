@@ -66,7 +66,9 @@ fn main() {
         let figure = Figure { t: 0.45, ..Figure::default() };
         worn.pose_now(&figure);
         let start = Instant::now();
-        (0..200).for_each(|_| worn.form(&figure, &mut clay, None));
+        (0..200).for_each(|_| {
+            worn.form(&figure, &mut clay, None);
+        });
         let formed = start.elapsed().as_secs_f64() * 5.0;
         let start = Instant::now();
         (0..200).for_each(|_| sharp.paint(&clay));
