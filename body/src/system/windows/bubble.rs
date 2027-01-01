@@ -4,10 +4,13 @@
 
 use std::cell::{Cell, RefCell};
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::UI::Controls::{
-    DRAWITEMSTRUCT, EM_GETFIRSTVISIBLELINE, EM_GETLINECOUNT, EM_GETSEL, EM_LIMITTEXT, EM_LINESCROLL, EM_REPLACESEL, EM_SCROLLCARET, EM_SETSEL, ODS_FOCUS, TOOLTIPS_CLASS,
+    DRAWITEMSTRUCT, EM_GETFIRSTVISIBLELINE, EM_GETLINECOUNT, EM_GETSEL, EM_LIMITTEXT, EM_LINESCROLL, EM_REPLACESEL, EM_SCROLLCARET, EM_SETSEL, EM_UNDO, ODS_FOCUS, TOOLTIPS_CLASS,
     TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW, TTM_DELTOOLW, TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP, TTTOOLINFOW, WM_MOUSELEAVE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -17,6 +20,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
+use super::edits::{Edits, Written};
 use super::pixels::{Picture, Rounded, Shell, gdi};
 use super::sheet::{RIM, Sheet, State};
 use super::{Did, did, make};
@@ -30,16 +34,23 @@ const BLUR: f32 = 16.0;
 
 /// The most buttons a composer has. They are always there, hidden where there are fewer.
 const MOST: usize = 4;
+/// The most lines of what he does on the side; their buttons are always there, too.
+const ASIDES: usize = 4;
 
 /// What the parts of the inside are called in Windows' messages; a question's buttons count on from `FIRST`.
 const THE_FIELD: usize = 2;
 const THE_MINE: usize = 3;
 const THE_TEXT: usize = 4;
 const COMPOSER: usize = 5;
-const FIRST: usize = COMPOSER + MOST;
+const STOPS: usize = COMPOSER + MOST;
+const FIRST: usize = STOPS + ASIDES;
 
 thread_local! {
     static SHEET: RefCell<Option<Sheet>> = const { RefCell::new(None) };
+    /// What was written in the field.
+    static EDITS: RefCell<Edits> = RefCell::default();
+    /// It is another now than `EDITS` knows.
+    static CHANGED: Cell<bool> = const { Cell::new(false) };
     /// Who had the keyboard before the bubble.
     static BEFORE: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
     /// The button under the pointer, and the one pressed.
@@ -60,6 +71,7 @@ pub struct Speech {
     text: HWND,
     field: Option<HWND>,
     composer: Vec<HWND>,
+    stops: Vec<HWND>,
     buttons: Vec<HWND>,
     /// What stands in it, and how many pixels a point has; it stays when he is hidden for a while.
     now: Option<(Bubble, f32)>,
@@ -88,6 +100,7 @@ impl Speech {
             text: HWND::default(),
             field: None,
             composer: Vec::new(),
+            stops: Vec::new(),
             buttons: Vec::new(),
             now: None,
             shown: false,
@@ -116,9 +129,10 @@ impl Speech {
 
     /// Makes the field and the buttons anew, and puts everything in.
     fn make(&mut self, bubble: &Bubble, unit: f32, most: i32) {
-        self.composer.iter().for_each(|button| self.tell_tip(TTM_DELTOOLW, *button, ""));
+        const STOP: &str = "Stop this";
+        self.composer.iter().chain(&self.stops).for_each(|button| self.tell_tip(TTM_DELTOOLW, *button, ""));
         let texts = [self.mine, self.text].into_iter().filter(|text| !text.is_invalid());
-        for part in texts.chain(self.field.take()).chain(self.composer.drain(..)).chain(self.buttons.drain(..)) {
+        for part in texts.chain(self.field.take()).chain(self.composer.drain(..)).chain(self.stops.drain(..)).chain(self.buttons.drain(..)) {
             let _ = unsafe { DestroyWindow(part) };
         }
         let sheet = Sheet::new(unit);
@@ -138,6 +152,9 @@ impl Speech {
         };
         (self.mine, self.text) = (text(THE_MINE), text(THE_TEXT));
         self.buttons = bubble.buttons.iter().enumerate().map(|(at, words)| button(words, FIRST + at)).collect();
+        self.stops = (0..ASIDES).map(|at| button(STOP, STOPS + at)).collect();
+        self.stops.iter().for_each(|button| self.tell_tip(TTM_ADDTOOLW, *button, STOP));
+        EDITS.with_borrow_mut(|edits| edits.begin(lines_as_windows_has_them(&bubble.draft).to_vec()));
         if bubble.hint.is_some() {
             self.composer = (0..MOST).map(|at| button("", COMPOSER + at)).collect();
             let window = child(self.inside, w!("EDIT"), &bubble.draft, (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32, THE_FIELD, font);
@@ -155,8 +172,10 @@ impl Speech {
         let Some((now, _)) = self.now.as_mut().filter(|(now, _)| now != bubble) else { return };
         let drafted = std::mem::replace(now, bubble.clone()).drafted != bubble.drafted;
         if let (Some(field), true) = (self.field, drafted) {
+            let text = lines_as_windows_has_them(&bubble.draft);
+            EDITS.with_borrow_mut(|edits| if text.is_empty() { edits.begin(Vec::new()) } else { edits.filled(text.to_vec()) });
             // Windows tells nobody of it, as it does when somebody writes.
-            let _ = unsafe { SetWindowTextW(field, &lines_as_windows_has_them(&bubble.draft)) };
+            let _ = unsafe { SetWindowTextW(field, &text) };
             to_the_end(field);
         }
         self.fill();
@@ -164,26 +183,50 @@ impl Speech {
 
     /// Puts everything in that `now` says.
     fn fill(&mut self) {
-        let Some((Bubble { mine, text, thinks, hint, .. }, _)) = &self.now else { return };
+        let Some((Bubble { mine, text, thinks, hint, asides, .. }, _)) = &self.now else { return };
         let waits = *thinks && text.is_empty();
         let (mine, words) = (mine.trim_end(), if waits { "Thinking…" } else { text.trim_end() });
         let units = |text: &str| text.replace('\r', "").encode_utf16().collect::<Vec<u16>>();
         let (mine_now, words_now) = (units(mine), units(words));
+        // The last line counts what has no line of its own.
+        let stops = if asides.len() > ASIDES { ASIDES - 1 } else { asides.len() };
+        let mut lines: Vec<Vec<u16>> = asides[..stops].iter().map(|(_, line)| units(line)).collect();
+        if asides.len() > stops {
+            lines.push(units(&format!("and {} more", asides.len() - stops)));
+        }
         let before = SHEET.with_borrow_mut(|sheet| {
             let sheet = sheet.as_mut()?;
-            (sheet.waits, sheet.hint) = (waits, units(hint.as_deref().unwrap_or_default()));
+            (sheet.waits, sheet.hint, sheet.asides, sheet.stops) = (waits, units(hint.as_deref().unwrap_or_default()), lines, stops);
             Some((std::mem::replace(&mut sheet.mine, mine_now.clone()), std::mem::replace(&mut sheet.text, words_now.clone())))
         });
         let Some((mine_before, words_before)) = before else { return };
         if mine_before != mine_now {
             let _ = unsafe { SetWindowTextW(self.mine, &lines_as_windows_has_them(mine)) };
         }
+        // New words stay in view while he writes, unless somebody reads further up; another text begins at its top.
+        let mut follows = false;
         match words_now.strip_prefix(&words_before[..]).filter(|_| !words_before.is_empty()) {
-            Some(more) => say_more(self.text, &String::from_utf16_lossy(more)),
+            Some([]) => {}
+            Some(more) => {
+                follows = unseen(self.text).1 == 0;
+                say_more(self.text, &String::from_utf16_lossy(more));
+            }
             None => drop(unsafe { SetWindowTextW(self.text, &lines_as_windows_has_them(words)) }),
+        }
+        for (at, stop) in self.stops.iter().enumerate() {
+            unsafe {
+                if at >= stops && GetFocus() == *stop {
+                    let _ = SetFocus(self.field);
+                }
+                let _ = ShowWindow(*stop, if at < stops { SW_SHOWNA } else { SW_HIDE });
+            }
         }
         self.sign();
         self.arrange();
+        if follows {
+            unsafe { SendMessageW(self.text, EM_LINESCROLL, None, Some(LPARAM(unseen(self.text).1 as isize))) };
+            see_scrolled(self.text);
+        }
     }
 
     /// Gives the composer's buttons their signs and words; `Send` waits for something to send.
@@ -256,6 +299,9 @@ impl Speech {
         };
         self.buttons.iter().zip(&layout.buttons).for_each(|(button, at)| put(*button, at));
         self.composer.iter().zip(&layout.signs).for_each(|(button, at)| put(*button, at));
+        for (stop, line) in self.stops.iter().zip(&layout.asides) {
+            put(*stop, &RECT { left: line.right - (line.bottom - line.top), ..*line });
+        }
         put(self.mine, &layout.said);
         put(self.text, &layout.text);
         if let Some(field) = self.field {
@@ -283,6 +329,11 @@ impl Speech {
     /// Button `at` of the composer.
     pub fn button(&self, at: usize) -> Option<Button> {
         SHEET.with_borrow(|sheet| sheet.as_ref()?.signs.get(at).map(|sign| sign.0))
+    }
+
+    /// What the button beside line `at` of what he does on the side stops.
+    pub fn aside(&self, at: usize) -> Option<String> {
+        self.now.as_ref()?.0.asides.get(at).map(|(id, _)| id.clone())
     }
 
     /// Its size without the tail.
@@ -383,9 +434,10 @@ impl Speech {
             VK_RETURN if writes && shift => return false,
             VK_RETURN => {
                 let among = |buttons: &[HWND]| buttons.iter().position(|button| *button == on);
-                match (among(&self.composer), among(&self.buttons)) {
-                    (Some(at), _) => did(Did::Pressed(at)),
-                    (_, Some(at)) => did(Did::Chosen(at)),
+                match (among(&self.composer), among(&self.buttons), among(&self.stops)) {
+                    (Some(at), ..) => did(Did::Pressed(at)),
+                    (_, Some(at), _) => did(Did::Chosen(at)),
+                    (.., Some(at)) => did(Did::Stopped(at)),
                     _ if self.field.is_some() => did(Did::Typed),
                     _ => did(Did::Chosen(0)),
                 }
@@ -400,8 +452,8 @@ impl Speech {
 
     /// The keyboard to the next part, or the one before.
     fn step(&self, by: i32) {
-        let signs = SHEET.with_borrow(|sheet| sheet.as_ref().map_or(0, |sheet| sheet.signs.len()));
-        let all: Vec<HWND> = self.buttons.iter().chain(&self.field).chain(self.composer.iter().take(signs)).copied().collect();
+        let (signs, stops) = SHEET.with_borrow(|sheet| sheet.as_ref().map_or((0, 0), |sheet| (sheet.signs.len(), sheet.stops)));
+        let all: Vec<HWND> = self.buttons.iter().chain(&self.field).chain(self.composer.iter().take(signs)).chain(self.stops.iter().take(stops)).copied().collect();
         let on = unsafe { GetFocus() };
         if let Some(next) = all.iter().position(|part| *part == on).map_or(all.first(), |at| all.get((at as i32 + by).rem_euclid(all.len() as i32) as usize)) {
             let _ = unsafe { SetFocus(Some(*next)) };
@@ -478,11 +530,17 @@ fn lines_as_windows_has_them(text: &str) -> HSTRING {
     HSTRING::from(text.replace('\n', "\r\n"))
 }
 
+/// How many lines of a text are in view, and how many come after those.
+fn unseen(text: HWND) -> (i32, i32) {
+    let line = SHEET.with_borrow(|sheet| sheet.as_ref().map_or(1, |sheet| sheet.line));
+    let mut now = RECT::default();
+    let _ = unsafe { GetClientRect(text, &mut now) };
+    let first = unsafe { SendMessageW(text, EM_GETFIRSTVISIBLELINE, None, None) }.0 as i32;
+    (now.bottom / line, (lines(text) - first - now.bottom / line).max(0))
+}
+
 /// Adds to his words; what somebody selected in them, and where he is, stays.
 fn say_more(text: HWND, more: &str) {
-    if more.is_empty() {
-        return;
-    }
     let more = lines_as_windows_has_them(more);
     unsafe {
         let (from, to) = selected(text);
@@ -576,8 +634,12 @@ unsafe extern "system" fn inside(window: HWND, message: u32, first: WPARAM, seco
         // SAFETY: with this message Windows passes one of these.
         WM_DRAWITEM => draw_button(unsafe { &*(second.0 as *const DRAWITEMSTRUCT) }),
         WM_COMMAND => match (first.0 & 0xffff, (first.0 >> 16) as u32) {
-            (THE_FIELD, EN_CHANGE) => did(Did::Wrote),
+            (THE_FIELD, EN_CHANGE) => {
+                CHANGED.set(true);
+                did(Did::Wrote);
+            }
             (button, BN_CLICKED) if button >= FIRST => did(Did::Chosen(button - FIRST)),
+            (button, BN_CLICKED) if button >= STOPS => did(Did::Stopped(button - STOPS)),
             (button, BN_CLICKED) if button >= COMPOSER => did(Did::Pressed(button - COMPOSER)),
             _ => {}
         },
@@ -605,6 +667,7 @@ fn draw_button(item: &DRAWITEMSTRUCT) {
         let Some(sheet) = sheet else { return };
         match item.CtlID as usize {
             id if id >= FIRST => sheet.draw_answer(item.hDC, &item.rcItem, &words, id == FIRST, state),
+            id if id >= STOPS => sheet.draw_stop(item.hDC, &item.rcItem, state),
             id => sheet.draw_sign(item.hDC, &item.rcItem, id - COMPOSER, state),
         }
     });
@@ -638,17 +701,51 @@ fn comes_to_the_front(window: HWND) -> LRESULT {
     LRESULT(MA_ACTIVATE as isize)
 }
 
-/// A text that can only be read, and copied.
-unsafe extern "system" fn a_text(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> LRESULT {
+/// What the field and the texts that can only be read have in common, before Windows' own part; none: that goes on.
+fn either(window: HWND, message: u32, first: WPARAM) -> Option<LRESULT> {
     match message {
-        WM_MOUSEACTIVATE => return comes_to_the_front(window),
-        WM_MOUSEWHEEL => {
-            scroll(window, first);
-            return LRESULT(0);
+        WM_MOUSEACTIVATE => return Some(comes_to_the_front(window)),
+        // Its menu goes away with a click elsewhere only where the window has the keyboard.
+        WM_RBUTTONDOWN => unsafe {
+            let _ = SetForegroundWindow(GetAncestor(window, GA_ROOT));
+            let _ = SetFocus(Some(window));
+        },
+        // Ctrl+A, which Windows has only for a field of one line.
+        WM_CHAR if first.0 == 0x01 => {
+            unsafe { SendMessageW(window, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1))) };
+            return Some(LRESULT(0));
         }
         _ => {}
     }
-    let answer = unsafe { CallWindowProcW(FIELD_DOES.get(), window, message, first, second) };
+    None
+}
+
+/// Windows' own part of what its texts do. It keeps this thread for as long as a menu is open, and he lives on by a timer.
+fn windows_part(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> LRESULT {
+    unsafe {
+        let timer = if message == WM_CONTEXTMENU { SetTimer(None, 0, 15, Some(lives_on)) } else { 0 };
+        let answer = CallWindowProcW(FIELD_DOES.get(), window, message, first, second);
+        if timer != 0 {
+            let _ = KillTimer(None, timer);
+        }
+        answer
+    }
+}
+
+unsafe extern "system" fn lives_on(_: HWND, _: u32, _: usize, _: u32) {
+    super::live_under_a_menu();
+}
+
+/// A text that can only be read, and copied.
+unsafe extern "system" fn a_text(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> LRESULT {
+    if let Some(answer) = either(window, message, first) {
+        return answer;
+    }
+    if message == WM_MOUSEWHEEL {
+        scroll(window, first);
+        return LRESULT(0);
+    }
+    let answer = windows_part(window, message, first, second);
     match message {
         // Nobody writes here.
         WM_SETFOCUS => drop(unsafe { HideCaret(Some(window)) }),
@@ -664,20 +761,79 @@ unsafe extern "system" fn a_text(window: HWND, message: u32, first: WPARAM, seco
 fn take_word_away(field: HWND) {
     let (from, to) = selected(field);
     if from == to {
-        let mut units = vec![0; unsafe { GetWindowTextLengthW(field) } as usize + 1];
-        unsafe { GetWindowTextW(field, &mut units) };
+        let units = units_in(field);
         let is_space = |unit: &u16| char::from_u32(u32::from(*unit)).is_some_and(char::is_whitespace);
         let before = &units[..from.min(units.len())];
         let end = before.iter().rposition(|unit| !is_space(unit)).map_or(0, |last| last + 1);
         select(field, before[..end].iter().rposition(is_space).map_or(0, |space| space + 1), to);
     }
-    // 1: it can be undone.
-    unsafe { SendMessageW(field, EM_REPLACESEL, Some(WPARAM(1)), Some(LPARAM(w!("").0 as isize))) };
+    write_over(field, &HSTRING::new());
+}
+
+/// Puts `text` in the place of what is selected.
+fn write_over(field: HWND, text: &HSTRING) {
+    // 1: with this "Undo" stays in Windows' menu.
+    unsafe { SendMessageW(field, EM_REPLACESEL, Some(WPARAM(1)), Some(LPARAM(text.as_ptr() as isize))) };
+}
+
+fn units_in(field: HWND) -> Vec<u16> {
+    let mut units = vec![0; unsafe { GetWindowTextLengthW(field) } as usize + 1];
+    let length = unsafe { GetWindowTextW(field, &mut units) };
+    units.truncate(length.max(0) as usize);
+    units
+}
+
+/// The field as it was a step before, or after.
+fn turn_back(field: HWND, which: fn(&mut Edits) -> Option<&Written>) {
+    let Some(Written { text, cursor }) = EDITS.with_borrow_mut(|edits| which(edits).cloned()) else { return };
+    select(field, 0, i32::MAX as usize);
+    write_over(field, &HSTRING::from_wide(&text));
+    select(field, cursor, cursor);
+    unsafe { SendMessageW(field, EM_SCROLLCARET, None, None) };
+}
+
+/// The text on the clipboard, with line ends as Windows' field has them: from elsewhere they often come as one character, and it would
+/// show one long line.
+fn pasted(window: HWND) -> Option<HSTRING> {
+    unsafe {
+        OpenClipboard(Some(window)).ok()?;
+        let text = GetClipboardData(CF_UNICODETEXT.0.into()).ok().and_then(|data| {
+            let memory = HGLOBAL(data.0);
+            let units = GlobalLock(memory).cast::<u16>();
+            (!units.is_null()).then(|| {
+                let all = std::slice::from_raw_parts(units, GlobalSize(memory) / 2);
+                let text = String::from_utf16_lossy(all.split(|unit| *unit == 0).next().unwrap_or_default());
+                let _ = GlobalUnlock(memory);
+                text
+            })
+        });
+        let _ = CloseClipboard();
+        text.map(|text| lines_as_windows_has_them(&text.replace("\r\n", "\n").replace('\r', "\n")))
+    }
 }
 
 unsafe extern "system" fn a_field(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> LRESULT {
+    if let Some(answer) = either(window, message, first) {
+        return answer;
+    }
     match message {
-        WM_MOUSEACTIVATE => return comes_to_the_front(window),
+        // Ctrl+V and the menu's "Paste" come as this, too.
+        WM_PASTE => {
+            if let Some(text) = pasted(window) {
+                write_over(window, &text);
+            }
+            return LRESULT(0);
+        }
+        // Ctrl+Z, with Shift as Ctrl+Y; the menu's "Undo" comes as the message.
+        WM_CHAR if first.0 == 0x1a || first.0 == 0x19 => {
+            let forth = first.0 == 0x19 || unsafe { GetKeyState(VK_SHIFT.0.into()) } < 0;
+            turn_back(window, if forth { Edits::redo } else { Edits::undo });
+            return LRESULT(0);
+        }
+        WM_UNDO | EM_UNDO => {
+            turn_back(window, Edits::undo);
+            return LRESULT(1);
+        }
         // Ctrl+Backspace, for which Windows would write a box.
         WM_CHAR if first.0 == 0x7f => {
             take_word_away(window);
@@ -685,7 +841,11 @@ unsafe extern "system" fn a_field(window: HWND, message: u32, first: WPARAM, sec
         }
         _ => {}
     }
-    let answer = unsafe { CallWindowProcW(FIELD_DOES.get(), window, message, first, second) };
+    let answer = windows_part(window, message, first, second);
+    // Only now, for Windows may tell of several changes where somebody did one thing, as writing over what is selected.
+    if CHANGED.take() {
+        EDITS.with_borrow_mut(|edits| edits.wrote(Written { text: units_in(window), cursor: selected(window).1 }));
+    }
     if message == WM_PAINT && unsafe { GetWindowTextLengthW(window) } == 0 {
         SHEET.with_borrow(|sheet| sheet.iter().for_each(|sheet| sheet.draw_hint(window)));
     }

@@ -10,7 +10,7 @@ use windows::core::{PCWSTR, w};
 
 use super::pixels::{Picture, Rounded, gdi, mix};
 use crate::composer::Sign;
-use crate::icons::SIDE;
+use crate::icons::{Icon, SIDE};
 
 /// How far the inside stays off the bubble's edge: there it fits between the round corners.
 pub const RIM: f32 = 5.0;
@@ -38,6 +38,9 @@ const SPARE: f32 = 4.0;
 /// A button of the composer, and how far they stay from its edge.
 const ROUND: f32 = 30.0;
 const NEAR: f32 = 4.0;
+/// A line of what he does on the side, as high as its button is wide, and its words.
+const ASIDE: f32 = 22.0;
+const ASIDE_TEXT: f32 = 13.0;
 
 /// What is drawn, and what it takes to draw it between two calls of Windows'.
 pub struct Sheet {
@@ -50,6 +53,9 @@ pub struct Sheet {
     /// His words are none yet: he thinks.
     pub waits: bool,
     pub hint: Vec<u16>,
+    /// What he does on the side, a line each; `stops` of them have a button.
+    pub asides: Vec<Vec<u16>>,
+    pub stops: usize,
     /// The composer's buttons.
     pub signs: Vec<Sign>,
     /// Since the program began, in seconds: the composer's light moves with it.
@@ -72,6 +78,8 @@ impl Sheet {
             text: Vec::new(),
             waits: false,
             hint: Vec::new(),
+            asides: Vec::new(),
+            stops: 0,
             signs: Vec::new(),
             time: 0.0,
             lines: 0,
@@ -83,7 +91,7 @@ impl Sheet {
     pub fn wide(&self, has_field: bool, buttons: &[Vec<u16>]) -> (i32, i32, i32) {
         let px = |points: f32| (points * self.unit).round() as i32;
         let words = |text: &[u16], most: i32| measure(self.look.font, text, most - px(SPARE)).cx + px(SPARE);
-        let text = if has_field { px(WIDE) } else { words(&self.text, px(WIDE)).max(row(self.unit, &self.words(buttons))).min(px(WIDE)) };
+        let text = if has_field || !self.asides.is_empty() { px(WIDE) } else { words(&self.text, px(WIDE)).max(row(self.unit, &self.words(buttons))).min(px(WIDE)) };
         (words(&self.mine, px(MINE - 2.0 * INNER)), text, px(WIDE) - 2 * px(INNER))
     }
 
@@ -100,7 +108,7 @@ impl Sheet {
             if text.is_empty() { SIZE::default() } else { SIZE { cx: wide, cy: lines.min((most / self.line).max(1)) * self.line } }
         };
         let (mine, text) = (size(&self.mine, mine_wide, mine, most / 2), size(&self.text, wide, lines, most));
-        self.layout = layout(self.unit, mine, text, &self.words(buttons), writes.map(|lines| self.line * lines.clamp(1, LINES)), self.signs.len());
+        self.layout = layout(self.unit, mine, text, &self.words(buttons), self.asides.len(), writes.map(|lines| self.line * lines.clamp(1, LINES)), self.signs.len());
         self.lines = lines;
     }
 
@@ -119,6 +127,10 @@ impl Sheet {
         }
         if let Some(r) = &layout.mine {
             whole(r, 4.0 * unit).fill(&mut picture, look.box_);
+        }
+        for (at, (line, r)) in self.asides.iter().zip(&layout.asides).enumerate() {
+            let inner = RECT { right: if at < self.stops { r.right - (r.bottom - r.top) } else { r.right }, ..*r };
+            write(picture.dc, look.aside_font, look.pale, &shortened(look.aside_font, line, inner.right - inner.left), &inner, DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         }
         let t = &layout.text;
         let (high, seen) = ((t.bottom - t.top) as f32, (t.bottom - t.top) / self.line);
@@ -158,15 +170,21 @@ impl Sheet {
         if state.has_keyboard {
             outlined(&mut picture, r, 6.0 * unit, (1.5 * unit).max(1.0), look.ink, ground);
         }
-        let side = ((SIDE * unit).round() as usize).min(r.right as usize).min(r.bottom as usize);
-        let (left, top) = ((r.right as usize - side) / 2, (r.bottom as usize - side) / 2);
-        let (sign, width) = (icon.draw(side, tone.colour(look.is_dark), self.time), picture.width);
-        let pixels = picture.pixels();
-        for (i, over) in sign.into_iter().enumerate().filter(|(_, over)| over >> 24 > 0) {
-            let pixel = &mut pixels[(top + i / side) * width + left + i % side];
-            let part = |shift: u32| ((over >> shift & 0xff) + (*pixel >> shift & 0xff) * (255 - (over >> 24)) / 255).min(255) << shift;
-            *pixel = part(16) | part(8) | part(0);
+        put_icon(&mut picture, *icon, tone.colour(look.is_dark), *unit, self.time);
+        let _ = unsafe { BitBlt(dc, 0, 0, r.right, r.bottom, Some(picture.dc), 0, 0, SRCCOPY) };
+    }
+
+    /// Draws the button that stops something he does on the side.
+    pub fn draw_stop(&self, dc: HDC, r: &RECT, state: State) {
+        let Sheet { look, unit, .. } = self;
+        let mut picture = Picture::new(r.right as usize, r.bottom as usize);
+        picture.pixels().fill(look.ground);
+        let ground = state.on(look.ground, look);
+        whole(r, 5.0 * unit).fill(&mut picture, ground);
+        if state.has_keyboard {
+            outlined(&mut picture, r, 5.0 * unit, (1.5 * unit).max(1.0), look.ink, ground);
         }
+        put_icon(&mut picture, Icon::Stop, if look.is_dark { 0xa0a0a0 } else { 0x707070 }, *unit, 0.0);
         let _ = unsafe { BitBlt(dc, 0, 0, r.right, r.bottom, Some(picture.dc), 0, 0, SRCCOPY) };
     }
 
@@ -221,6 +239,8 @@ pub struct Layout {
     pub said: RECT,
     pub text: RECT,
     pub buttons: Vec<RECT>,
+    /// The lines of what he does on the side, and the buttons at their right ends.
+    pub asides: Vec<RECT>,
     /// The composer's grey box, where one writes in it, and its buttons.
     field: Option<RECT>,
     pub writes: RECT,
@@ -228,13 +248,13 @@ pub struct Layout {
 }
 
 /// Arranges an inside `unit` pixels to a point: what the person said and his words, both so large, a question's buttons with words
-/// so wide, and a composer with so many buttons whose text is so high.
-fn layout(unit: f32, mine: SIZE, text: SIZE, buttons: &[i32], field: Option<i32>, signs: usize) -> Layout {
+/// so wide, so many lines of what he does on the side, and a composer with so many buttons whose text is so high.
+fn layout(unit: f32, mine: SIZE, text: SIZE, buttons: &[i32], asides: usize, field: Option<i32>, signs: usize) -> Layout {
     let px = |points: f32| (points * unit).round() as i32;
     let (edge, gap, inner) = (px(PADDING - RIM), px(GAP), px(INNER));
     let wide: Vec<i32> = buttons.iter().map(|words| words + 2 * px(BESIDE)).collect();
     let (beside, row) = (px(APART), row(unit, buttons));
-    let full = if field.is_some() { px(WIDE) } else { text.cx.max(row).min(px(WIDE)) };
+    let full = if field.is_some() || asides > 0 { px(WIDE) } else { text.cx.max(row).min(px(WIDE)) };
     let right = edge + full;
     let mut at = Layout { width: right + edge, ..Default::default() };
     let mut y = edge;
@@ -262,6 +282,13 @@ fn layout(unit: f32, mine: SIZE, text: SIZE, buttons: &[i32], field: Option<i32>
     }
     if !wide.is_empty() {
         y += if stacked { gap - px(6.0) } else { px(BUTTON) + gap };
+    }
+    for _ in 0..asides {
+        at.asides.push(RECT { left: edge, top: y, right, bottom: y + px(ASIDE) });
+        y += px(ASIDE);
+    }
+    if asides > 0 {
+        y += gap - px(4.0);
     }
     if let Some(height) = field {
         let (near, round) = (px(NEAR), px(ROUND));
@@ -302,6 +329,7 @@ pub struct Look {
     pub box_brush: HBRUSH,
     pub font: HFONT,
     button_font: HFONT,
+    aside_font: HFONT,
     pub tip_font: HFONT,
 }
 
@@ -336,6 +364,7 @@ impl Look {
             box_brush: brush(box_),
             font: font(TEXT),
             button_font: font(BUTTON_TEXT),
+            aside_font: font(ASIDE_TEXT),
             tip_font: font(TIP),
         }
     }
@@ -343,7 +372,7 @@ impl Look {
 
 impl Drop for Look {
     fn drop(&mut self) {
-        for thing in [self.ground_brush.into(), self.box_brush.into(), self.font.into(), self.button_font.into(), self.tip_font.into()] {
+        for thing in [self.ground_brush.into(), self.box_brush.into(), self.font.into(), self.button_font.into(), self.aside_font.into(), self.tip_font.into()] {
             let _ = unsafe { DeleteObject(thing) };
         }
     }
@@ -387,6 +416,32 @@ fn write(dc: HDC, font: HFONT, colour: u32, text: &[u16], at: &RECT, how: DRAW_T
     }
 }
 
+/// As much of a line as fits, the middle left out: how long he has been at it stands at the end.
+fn shortened(font: HFONT, line: &[u16], wide: i32) -> Vec<u16> {
+    let width = |line: &[u16]| measure(font, line, 10_000).cx;
+    if width(line) <= wide {
+        return line.to_vec();
+    }
+    let with = |left: usize| {
+        let (head, tail) = (left.div_ceil(2), left / 2);
+        [&line[..head], &[0x2026], &line[line.len() - tail..]].concat()
+    };
+    (0..line.len()).rev().map(with).find(|line| width(line) <= wide).unwrap_or_default()
+}
+
+/// Lays a sign in the middle of a picture.
+fn put_icon(picture: &mut Picture, icon: Icon, colour: u32, unit: f32, time: f32) {
+    let (width, height) = (picture.width, picture.height);
+    let side = ((SIDE * unit).round() as usize).min(width).min(height);
+    let (left, top) = ((width - side) / 2, (height - side) / 2);
+    let pixels = picture.pixels();
+    for (i, over) in icon.draw(side, colour, time).into_iter().enumerate().filter(|(_, over)| over >> 24 > 0) {
+        let pixel = &mut pixels[(top + i / side) * width + left + i % side];
+        let part = |shift: u32| ((over >> shift & 0xff) + (*pixel >> shift & 0xff) * (255 - (over >> 24)) / 255).min(255) << shift;
+        *pixel = part(16) | part(8) | part(0);
+    }
+}
+
 fn whole(r: &RECT, radius: f32) -> Rounded {
     Rounded { sides: [r.left as f32, r.top as f32, r.right as f32, r.bottom as f32], radius }
 }
@@ -411,17 +466,17 @@ mod tests {
     fn everything_lies_inside_and_nothing_on_anything_else() {
         let none = SIZE::default();
         for unit in [1.0, 1.25, 2.25] {
-            for (mine, text, buttons, field, signs) in [
-                (none, size(200, 40), vec![], None, 0),
-                (none, none, vec![], Some(19), 3),
-                (size(90, 19), size(120, 19), vec![], Some(57), 4),
-                (size(90, 19), none, vec![], Some(19), 4),
-                (none, size(60, 19), vec![30, 20], None, 0),
-                (none, size(280, 80), vec![200, 180, 90], None, 0),
+            for (mine, text, buttons, asides, field, signs) in [
+                (none, size(200, 40), vec![], 0, None, 0),
+                (none, none, vec![], 1, Some(19), 3),
+                (size(90, 19), size(120, 19), vec![], 4, Some(57), 4),
+                (size(90, 19), none, vec![], 0, Some(19), 4),
+                (none, size(60, 19), vec![30, 20], 2, None, 0),
+                (none, size(280, 80), vec![200, 180, 90], 0, None, 0),
             ] {
-                let all = layout(unit, mine, text, &buttons, field, signs);
-                let mut parts: Vec<RECT> = all.buttons.iter().chain(&all.mine).chain(&all.field).copied().collect();
-                assert_eq!((all.buttons.len(), all.signs.len()), (buttons.len(), signs));
+                let all = layout(unit, mine, text, &buttons, asides, field, signs);
+                let mut parts: Vec<RECT> = all.buttons.iter().chain(&all.asides).chain(&all.mine).chain(&all.field).copied().collect();
+                assert_eq!((all.buttons.len(), all.asides.len(), all.signs.len()), (buttons.len(), asides, signs));
                 if text.cy > 0 {
                     parts.push(all.text);
                 }
@@ -446,11 +501,21 @@ mod tests {
 
     #[test]
     fn buttons_that_fit_stand_in_a_row_and_others_below_each_other() {
-        let tops = |buttons: &[i32]| layout(1.0, SIZE::default(), size(200, 20), buttons, None, 0).buttons.iter().map(|b| b.top).collect::<Vec<_>>();
+        let tops = |buttons: &[i32]| layout(1.0, SIZE::default(), size(200, 20), buttons, 0, None, 0).buttons.iter().map(|b| b.top).collect::<Vec<_>>();
         let row = tops(&[30, 40]);
         assert_eq!(row[0], row[1]);
         let stack = tops(&[200, 200]);
         assert!(stack[1] >= stack[0] + BUTTON as i32);
+    }
+
+    #[test]
+    fn a_line_too_long_loses_its_middle() {
+        let font = Look::new(1.0).aside_font;
+        let line: Vec<u16> = "Updating the accounting of the shop for last year, 12 min".encode_utf16().collect();
+        assert_eq!(shortened(font, &line, 10_000), line);
+        let short = String::from_utf16(&shortened(font, &line, 180)).unwrap();
+        assert!(short.starts_with("Updating") && short.contains('…') && short.ends_with("12 min"), "{short}");
+        assert!(shortened(font, &line, 1).is_empty());
     }
 
     #[test]

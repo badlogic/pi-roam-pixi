@@ -7,6 +7,7 @@
 mod bubble;
 mod desk;
 mod ear;
+mod edits;
 mod lamp;
 mod pixels;
 mod sheet;
@@ -15,7 +16,7 @@ mod sound;
 use std::cell::{Cell, RefCell};
 use std::io::stdout;
 use std::process::exit;
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -37,7 +38,7 @@ use crate::form::{BASE, CANVAS};
 use crate::life::{HEIGHT, STEP};
 use crate::paint::Painter;
 use crate::wire::{self, Heard, REQUEST, VOICE};
-use crate::world::{Point, point};
+use crate::world::{Point, World, point};
 use bubble::Speech;
 use desk::Desk;
 use lamp::Lamp;
@@ -55,6 +56,8 @@ enum Did {
     /// Of a question's buttons, and of the composer's, each from the left.
     Chosen(usize),
     Pressed(usize),
+    /// The button beside something he does on the side.
+    Stopped(usize),
     Closed,
     /// The key for the microphone.
     Muted,
@@ -77,10 +80,10 @@ pub fn sound() -> Box<dyn crate::sound::Sound> {
     Box::<sound::Speaker>::default()
 }
 
-pub fn run(mut app: App) -> ! {
+pub fn run(app: App) -> ! {
     // Places are pixels, whatever the scale of a screen.
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-    let mut him = Him::new();
+    let him = Him::new();
     let (send, heard) = channel();
     let wakes = him.window.0 as isize;
     wire::listen(move |message| {
@@ -92,88 +95,93 @@ pub fn run(mut app: App) -> ! {
         let _ = unsafe { PostMessageW(Some(HWND(wakes as _)), WM_APP, WPARAM(0), LPARAM(0)) };
     });
     unsafe { SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, None, Some(moves), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) };
-    let mut desk = Desk::new(him.window);
-    let mut speech = Speech::new();
-    let mut lamp = Lamp::new();
-    let began = Instant::now();
-    let mut key = None;
-    let mut world = desk.look(Point::default());
-    // Time he has not lived yet, below 0 where he is ahead.
-    let (mut before, mut owed) = (Instant::now(), 0.0);
-    let (mut due, mut kept) = (before, false);
+    HERE.set(Some(Here::new(app, him, heard)));
     loop {
-        take_messages(&speech);
-        let (now, happened, asked) = (Instant::now(), DID.take(), heard.try_iter().collect::<Vec<_>>());
-        if now < due && happened.is_empty() && asked.is_empty() {
-            wait(due - now);
-            continue;
+        take_messages();
+        let next = HERE.with_borrow_mut(|here| here.as_mut().map_or(Next::Screen, |here| here.turn(Under::Nothing)));
+        match next {
+            Next::Screen => wait_for_screen(),
+            Next::In(time) => wait(time),
         }
-        owed += (now - before).as_secs_f32();
-        before = now;
-        world = desk.look(if him.unit > 0.0 { him.middle() } else { world.screens.first().map_or(Point::default(), |s| point(s.frame.x, s.frame.y)) });
+    }
+}
+
+/// He, all that is shown of him, and the clocks he lives by.
+struct Here {
+    app: App,
+    heard: Receiver<Heard>,
+    him: Him,
+    desk: Desk,
+    speech: Speech,
+    lamp: Lamp,
+    world: World,
+    key: Option<char>,
+    began: Instant,
+    before: Instant,
+    due: Instant,
+    /// Time he has not lived yet, below 0 where he is ahead.
+    owed: f32,
+    kept: bool,
+}
+
+/// What Windows is at while he lives through a frame.
+#[derive(Clone, Copy, PartialEq)]
+enum Under {
+    Nothing,
+    /// A menu of the bubble is open: the bubble stays as it is, or the menu would stand on something that is gone.
+    Menu,
+}
+
+/// When his next frame is due.
+enum Next {
+    /// With the screen's next picture.
+    Screen,
+    In(Duration),
+}
+
+thread_local! {
+    static HERE: RefCell<Option<Here>> = const { RefCell::new(None) };
+}
+
+/// He lives on while Windows keeps this thread for a menu.
+fn live_under_a_menu() {
+    HERE.with(|here| {
+        if let Ok(mut here) = here.try_borrow_mut()
+            && let Some(here) = here.as_mut()
+        {
+            here.turn(Under::Menu);
+        }
+    });
+}
+
+impl Here {
+    fn new(app: App, him: Him, heard: Receiver<Heard>) -> Here {
+        let mut desk = Desk::new(him.window);
+        let (world, now) = (desk.look(Point::default()), Instant::now());
+        Here { app, heard, him, desk, speech: Speech::new(), lamp: Lamp::new(), world, key: None, began: now, before: now, due: now, owed: 0.0, kept: false }
+    }
+
+    /// Does what was asked and done meanwhile, and lives through a frame when it is time; says when the next one is.
+    fn turn(&mut self, under: Under) -> Next {
+        let (now, happened, asked) = (Instant::now(), DID.take(), self.heard.try_iter().collect::<Vec<_>>());
+        if now < self.due && happened.is_empty() && asked.is_empty() {
+            return Next::In(self.due - now);
+        }
+        self.owed += (now - self.before).as_secs_f32();
+        self.before = now;
+        let at = if self.him.unit > 0.0 { self.him.middle() } else { self.world.screens.first().map_or(Point::default(), |s| point(s.frame.x, s.frame.y)) };
+        self.world = self.desk.look(at);
         // First the person: words that are dictated go to the end of what he has written.
-        for what in happened {
-            match what {
-                Did::Press(at) => {
-                    him.grip = him.grip_at(at, &app);
-                    app.press(him.held(at));
-                }
-                Did::Drag(at) => app.drag(him.held(at)),
-                Did::Release => app.release(&world),
-                Did::Typed => app.typed(&speech.written()),
-                Did::Wrote => {
-                    app.wrote(&speech.written());
-                    speech.wrote();
-                }
-                Did::Chosen(at) => app.chosen(at),
-                Did::Pressed(at) => {
-                    if let Some(button) = speech.button(at) {
-                        app.pressed(button);
-                    }
-                }
-                Did::Closed => app.closed(),
-                Did::Muted => app.pressed(Button::Mic),
-                Did::Look => {}
-            }
-        }
+        happened.into_iter().for_each(|what| self.does(what));
         for message in asked {
             match message {
-                Heard::Message(REQUEST, id, body) => app.asked(id, &body, &world),
-                Heard::Message(VOICE, rate, samples) => app.speaks(rate, &samples),
+                Heard::Message(REQUEST, id, body) => self.app.asked(id, &body, &self.world),
+                Heard::Message(VOICE, rate, samples) => self.app.speaks(rate, &samples),
                 _ => {}
             }
         }
-        // Whole steps: a screen's pictures come a little early or late, and he would stand still for one and leap for another.
-        let steps = (owed / STEP).round();
-        owed -= steps * STEP;
-        let frame = app.frame(steps * STEP, &world);
-        let (next, light, time) = (frame.next, frame.light, began.elapsed().as_secs_f32());
-        him.show(frame.at, frame.unit, frame.clay);
-        let (most, scale) = world.screen(him.middle()).map_or((400.0, 1.0), |s| (s.work.height * 0.45, s.unit));
-        let talks = frame.bubble.map(|bubble| speech.say(bubble, scale, most));
-        match talks {
-            Some(new) => {
-                let (width, height) = speech.size();
-                speech.place(app.bubble_at(width, height, &world));
-                speech.shine(time);
-                kept &= !new;
-            }
-            None => {
-                speech.hide();
-                kept = false;
-            }
-        }
-        lamp.show(light, light.map(|light| app.light_at(light, &world)).unwrap_or_default(), time);
-        if app.key() != key {
-            key = app.key();
-            listen_for(him.window, key);
-        }
-        let keeps = speech.is_used(world.pointer);
-        if keeps != kept {
-            kept = keeps;
-            app.keep(keeps);
-        }
-        for said in app.said() {
+        let next = self.frame(under);
+        for said in self.app.said() {
             if wire::tell(&mut stdout().lock(), &said).is_err() {
                 exit(0);
             }
@@ -182,12 +190,81 @@ pub fn run(mut app: App) -> ! {
             // Its end was not told, as when its program died.
             MOVING.set(false);
         }
-        due = Instant::now();
-        if next < 2.0 * STEP || MOVING.get() && !world.hidden {
-            wait_for_screen();
-        } else {
-            due += Duration::from_secs_f32(next);
+        self.due = Instant::now();
+        if next < 2.0 * STEP || MOVING.get() && !self.world.hidden {
+            return Next::Screen;
         }
+        let time = Duration::from_secs_f32(next);
+        self.due += time;
+        Next::In(time)
+    }
+
+    fn does(&mut self, what: Did) {
+        let Here { app, him, speech, world, .. } = self;
+        match what {
+            Did::Press(at) => {
+                him.grip = him.grip_at(at, app);
+                app.press(him.held(at));
+            }
+            Did::Drag(at) => app.drag(him.held(at)),
+            Did::Release => app.release(world),
+            Did::Typed => app.typed(&speech.written()),
+            Did::Wrote => {
+                app.wrote(&speech.written());
+                speech.wrote();
+            }
+            Did::Chosen(at) => app.chosen(at),
+            Did::Pressed(at) => {
+                if let Some(button) = speech.button(at) {
+                    app.pressed(button);
+                }
+            }
+            Did::Stopped(at) => {
+                if let Some(id) = speech.aside(at) {
+                    app.stopped(&id);
+                }
+            }
+            Did::Closed => app.closed(),
+            Did::Muted => app.pressed(Button::Mic),
+            Did::Look => {}
+        }
+    }
+
+    /// Shows how he is now; answers after how many seconds he wants to be asked again.
+    fn frame(&mut self, under: Under) -> f32 {
+        let Here { app, him, speech, lamp, world, .. } = self;
+        // Whole steps: a screen's pictures come a little early or late, and he would stand still for one and leap for another.
+        let steps = (self.owed / STEP).round();
+        self.owed -= steps * STEP;
+        let frame = app.frame(steps * STEP, world);
+        let (next, light, time) = (frame.next, frame.light, self.began.elapsed().as_secs_f32());
+        him.show(frame.at, frame.unit, frame.clay);
+        if under == Under::Nothing {
+            let (most, scale) = world.screen(him.middle()).map_or((400.0, 1.0), |s| (s.work.height * 0.45, s.unit));
+            match frame.bubble.map(|bubble| speech.say(bubble, scale, most)) {
+                Some(new) => {
+                    let (width, height) = speech.size();
+                    speech.place(app.bubble_at(width, height, world));
+                    speech.shine(time);
+                    self.kept &= !new;
+                }
+                None => {
+                    speech.hide();
+                    self.kept = false;
+                }
+            }
+        }
+        lamp.show(light, light.map(|light| app.light_at(light, world)).unwrap_or_default(), time);
+        if app.key() != self.key {
+            self.key = app.key();
+            listen_for(him.window, self.key);
+        }
+        let keeps = under == Under::Menu || speech.is_used(world.pointer);
+        if keeps != self.kept {
+            self.kept = keeps;
+            app.keep(keeps);
+        }
+        next
     }
 }
 
@@ -205,12 +282,13 @@ fn listen_for(window: HWND, letter: Option<char>) {
     }
 }
 
-/// Hands every message to its window.
-fn take_messages(speech: &Speech) {
+/// Hands every message to its window. What a window does with it may take its time, as a menu does: nothing is held meanwhile.
+fn take_messages() {
     let mut message = MSG::default();
     unsafe {
         while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
-            if !speech.takes_key(&message) {
+            let taken = HERE.with_borrow(|here| here.as_ref().is_some_and(|here| here.speech.takes_key(&message)));
+            if !taken {
                 let _ = TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
