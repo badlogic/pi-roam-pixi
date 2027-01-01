@@ -42,8 +42,8 @@ export function messageOf(
 	}
 }
 
-/** The most of an answer that fits his bubble; Pi has the rest. */
-const BUBBLE_MAX = 700;
+/** The most of an answer in his bubble, which scrolls; Pi has the rest. */
+const BUBBLE_MAX = 6000;
 
 /** An answer as a speech bubble shows it: without Markdown's marks, and not longer than one reads there. */
 export function bubbleText(answer: string): string {

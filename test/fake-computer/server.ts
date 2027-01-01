@@ -22,6 +22,8 @@ import {
 	str,
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { switchesValue, toolSwitches } from "@earendil-works/pi-roam/v1/harness";
+import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 
 const TEXT_MAX = 100_000;
 const SCROLL_MAX = 10_000;
@@ -77,10 +79,14 @@ const AgentComputers = plugin("badlogic.mac-cu").remote("agent-computers", {
 	},
 });
 
+const ToolsKind = plugin("badlogic.mac-cu").thing("tools", toolSwitches(["tree"], "Computer use tools"));
+const Switches = plugin("badlogic.mac-cu").thingValue(ToolsKind, "switches", switchesValue(["tree"]));
+
 const fake = () =>
 	(globalThis as unknown as { fakeComputer: { asked: object[]; tree: object | undefined } }).fakeComputer;
 
 export default defineFacet((host) => {
+	serveToolSwitches(host, ToolsKind, ["tree"], Switches);
 	host.serve(
 		AgentComputers,
 		() => ({

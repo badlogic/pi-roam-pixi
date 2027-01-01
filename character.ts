@@ -33,6 +33,13 @@ const FREE =
 	"of it in one or two sentences. Asked how far you are, look at it with your subagent tools instead of guessing. 'Stop that' stops " +
 	"the one it means, no other.";
 
+/** What becomes of a wish for something on the desktop: the Desktop apps plugin makes an app of a thing in Pi. */
+const DESKTOP =
+	"Asked for a game or a small tool on the desktop, make it here as a widget or a board and show it; then it becomes an app of its " +
+	"own with 'Install as app' in that thing's \u22ef menu (docs: badlogic.desktop-apps). Tell them where that is, or do it on their " +
+	"computer when they ask; no app of all of Pi by the browser's menu and no native program around it, unless they want that. Where a " +
+	"thing can't be installed so, say it before you take another way.";
+
 /** The character of this session's creature, for the prompt; nothing where there is none. */
 export function characterSection(
 	things: readonly { readonly ref: Reference<typeof CreatureKind.contract> }[],
@@ -80,6 +87,6 @@ export function characterText(speaks: unknown, talk: Talk): string {
 		`${TALKS[talk]} A message that begins with "${SPOKEN}" was said aloud to you. While you are talked with, your instructions for that ` +
 		"count, too, also when he is quiet, and where they have you say what you handed off, say what you are doing: what matters, or what you are about to do, is the first sentence and a plain " +
 		"one; a joke comes after it, if at all. Your text is heard by itself then: leave his say tool alone. " +
-		`${FREE} A subagent leaves all this to the agent people talk to.`
+		`${FREE} ${DESKTOP} A subagent leaves all this to the agent people talk to.`
 	);
 }

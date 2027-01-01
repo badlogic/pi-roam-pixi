@@ -41,6 +41,8 @@ When its input ends, the body ends. Logs go to standard error.
 | `hush` | | `{}`: what he says aloud stops at once |
 | `show` | `mine`, `text`, `thinks`, `open` | `{}`: what the person said and his answer, or that one is on its way, stand in the bubble. `open`: it opens for them, as with `say` |
 | `talk` | `can`: whether there is speech to talk and dictate with, `mode`: `write` (nothing is on), `talk`, `dictate`, `mic`: the microphone is open, `voice`: his answers are heard, `key`: a letter | `{}`: it stands so. While one is on the key mutes the microphone, with Control, Option and Command on a Mac, Ctrl, Alt and Shift on Windows. `hidden`: he can't be seen |
+| `looks` | `on` | `{}`: whether he looks at a window he is set down on, and tells of it |
+| `aside` | `now`: a list of `{ id, work, name, seconds }`, `ended`: `done`, `failed` or left out | `{}`: all he does on the side now, each since so many seconds, and how what is no longer there ended |
 | `phase` | `phase`: `starting`, `listening`, `hearing`, `thinking`, `speaking` | `{}`: what goes on meanwhile, for his face and his light |
 | `dictated` | `text`, `done` | `{}`: words for the end of the field, in place of the last that weren't `done` |
 | `busy` | `on`, `work`: `think` (as if left out), `read`, `write`, `run`, `wait`; `answered` | `{}`: he thinks, under a sign for what the session does. Off with `answered` he is glad of the answer, then looks at the person; without it he only stops |
@@ -63,7 +65,8 @@ A window is `{ window, app, title, frame: [x, y, width, height] }`; `title` is e
 | `clicked` | | somebody clicked him; his bubble opens or closes |
 | `said` | `text` | somebody wrote to him |
 | `answered` | `ask`, and `button`, `text` or `closed: true` | a question was answered or closed |
-| `dropped` | `window` | somebody set him down on a window |
+| `dropped` | `window`, with `pid`, the process, and `at`, where in the window | somebody set him down on a window and left him there. Until the next `busy` he looks at it |
+| `stopped` | `id` | somebody stopped something he does on the side |
 | `thrown` | | somebody threw him |
 | `talk` | `mode`, `mic`, `voice` | somebody used the buttons in his bubble or the key, or it ended as nobody can see him. It is done already |
 | `mic` | `is`: `closed`, `asks`, `open`, `denied`, `missing` | what became of the microphone |

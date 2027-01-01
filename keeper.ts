@@ -32,6 +32,7 @@ import { MachineConnections, machineDenial, reachMachine } from "@earendil-works
 import { AgentKind, SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { bodyFile } from "./body-file.ts";
 import { Body, BodyRefused } from "./body-process.ts";
+import { COMPUTER_TOOLS } from "./computer-door.ts";
 import { type CreatureId, CreatureKind, Creatures, type Talk, type Whereabouts } from "./contract.ts";
 import { Conversation, type Ended, OFF, type Switches } from "./conversation.ts";
 import { Eyes } from "./eyes.ts";
@@ -102,6 +103,8 @@ type Out = {
 	lookedAt: { readonly window: number; readonly title: string; readonly at: number } | undefined;
 	/** Whether he looks at what he is set down on, and whose windows he doesn't read. */
 	readonly looks: () => { readonly looks: boolean; readonly unread: readonly string[] };
+	/** Whether the session's agents have the Computer use plugin's tools. */
+	readonly reads: () => boolean;
 	readonly machineId: MachineId;
 };
 
@@ -264,6 +267,7 @@ export class Keeper {
 			() => shown.speaks.value,
 			() => shown.key.value,
 			() => ({ looks: shown.looks.value, unread: shown.unread.value }),
+			() => Object.values(answers.value).some(({ kind, ticks }) => kind === COMPUTER_TOOLS && ticks.includes("use")),
 			creature,
 			String(await until(agent.main, (main) => main !== null, root)),
 			root,
@@ -355,6 +359,7 @@ export class Keeper {
 		speaks: () => boolean,
 		key: () => string,
 		looks: Out["looks"],
+		reads: Out["reads"],
 		creature: CreatureId,
 		conversation: string,
 		root: Ctx<PiRoamPrincipal>,
@@ -422,6 +427,7 @@ export class Keeper {
 			thrownAt: 0,
 			lookedAt: undefined,
 			looks,
+			reads,
 			machineId: machine,
 		};
 		return out;
@@ -474,10 +480,12 @@ export class Keeper {
 		if (isUnread(on, unread)) return says(PRIVATE);
 		try {
 			const since = Date.now();
-			const look = await this.#runtime().host.root(async (root) => {
-				const eyes = await root.get(Eyes, { session });
-				return eyes.read({ machine: out.machineId, app: String(on.pid), window: String(on.window) }, root);
-			}, this.#background());
+			const look = !out.reads()
+				? { why: "this session's agents don't have the Computer use plugin's tools" }
+				: await this.#runtime().host.root(async (root) => {
+						const eyes = await root.get(Eyes, { session });
+						return eyes.read({ machine: out.machineId, app: String(on.pid), window: String(on.window) }, root);
+					}, this.#background());
 			const text = lookText(on, out.machine, look);
 			if (text === undefined) return says(PRIVATE);
 			console.log(

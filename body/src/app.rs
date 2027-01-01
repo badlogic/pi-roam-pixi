@@ -378,7 +378,10 @@ impl App {
             Some(("typed", text)) => self.typed(text.as_str().unwrap()),
             Some(("chosen", at)) => self.chosen(at.as_u64().unwrap() as usize),
             Some(("closed", _)) => self.closed(),
-            Some(("stop", id)) => self.stopped(id.as_str().unwrap()),
+            Some(("stopAt", at)) => {
+                let (aside, _) = &self.aside[at.as_u64().unwrap() as usize];
+                self.stopped(&aside.id.clone());
+            }
             Some(("written", text)) => self.wrote(text.as_str().unwrap()),
             Some(("button", name)) => self.pressed(match name.as_str().unwrap() {
                 "talk" => Button::Talk,
@@ -394,6 +397,11 @@ impl App {
     /// Whether he is saying something aloud.
     pub fn is_heard(&self) -> bool {
         self.sound.plays()
+    }
+
+    /// What he does on the side, in lines; for tests.
+    pub fn on_the_side(&self) -> Vec<String> {
+        self.asides().into_iter().map(|(_, line)| line).collect()
     }
 
     /// How talking and dictating stand, for tests.

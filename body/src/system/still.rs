@@ -76,13 +76,14 @@ pub fn run(mut app: App) -> ! {
         let now = Instant::now();
         let frame = app.frame((now - before).as_secs_f32(), &world);
         before = now;
-        let mut state = json!({ "at": frame.at.map(|p| [p.x, p.y]), "bubble": frame.bubble.map(|b| json!({ "mine": b.mine, "text": b.text, "thinks": b.thinks, "hint": b.hint, "draft": b.draft, "asides": b.asides.iter().map(|(_, line)| line).collect::<Vec<_>>(), "buttons": b.buttons, "mode": format!("{:?}", b.composer.mode).to_lowercase() })) });
+        let mut state = json!({ "at": frame.at.map(|p| [p.x, p.y]), "bubble": frame.bubble.map(|b| json!({ "mine": b.mine, "text": b.text, "thinks": b.thinks, "hint": b.hint, "draft": b.draft, "buttons": b.buttons, "mode": format!("{:?}", b.composer.mode).to_lowercase() })) });
         let wait = Duration::from_secs_f32(frame.next);
         state["light"] = json!(frame.light.map(|l| format!("{l:?}")));
         state["wears"] = json!(app.worn());
         state["work"] = json!(app.work());
         state["face"] = json!(app.face());
         state["speaks"] = json!(app.is_heard());
+        state["asides"] = json!(app.on_the_side());
         state["talk"] = app.talk_now();
         flush(&mut app);
         match heard.recv_timeout(wait) {

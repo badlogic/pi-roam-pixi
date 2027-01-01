@@ -63,6 +63,9 @@ const Command = obj({
 	mayDisturb: opt(bool()),
 });
 
+/** The kind of that plugin's tools: whether a session's agents are given them says whether there is anything to ask. */
+export const COMPUTER_TOOLS = "badlogic.mac-cu.tools";
+
 /** Does one command on a machine the session's agents may work on, for the session's own worker alone. */
 export const AgentComputers = plugin("badlogic.mac-cu").remote("agent-computers", {
 	version: 1,

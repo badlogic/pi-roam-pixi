@@ -103,7 +103,10 @@ it("tells of a window he was set down on, and a click alone wakes nobody", async
 	);
 	const told = entries.filter(isPixis);
 	assert.equal(told.length, 1, "the click told nobody");
-	assert.match(JSON.stringify(told[0]!.model), /set Pixi down on a window.*Notes, titled/);
+	assert.match(
+		JSON.stringify(told[0]!.model),
+		/set Pixi down on a window.*Notes \(process 501\), titled.*was not read/,
+	);
 	await shown(({ bubble }) => bubble?.text.startsWith("A shopping list") === true, "the remark in his bubble");
 });
 

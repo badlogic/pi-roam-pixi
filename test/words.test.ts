@@ -21,6 +21,6 @@ it("shows an answer without Markdown, cut where one stops reading", () => {
 		bubbleText("## Fine\n**Line 13** is `wrong`, see [this](https://a.b/c)."),
 		"Fine\nLine 13 is wrong, see this (https://a.b/c).",
 	);
-	const long = bubbleText("word ".repeat(400));
-	assert.ok(long.length < 750 && long.endsWith("word… (the rest is in Pi)"), long.slice(-60));
+	const long = bubbleText("word ".repeat(1500));
+	assert.ok(long.length < 6050 && long.endsWith("word… (the rest is in Pi)"), long.slice(-60));
 });

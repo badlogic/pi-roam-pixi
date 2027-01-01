@@ -108,6 +108,17 @@ export class World {
 		return new World(server, owner, pi, folder);
 	}
 
+	/** The session's subagents, each with how its run stands. */
+	async subagents(session: WorkspaceId): Promise<[name: string, run: string][]> {
+		return this.server.host.root(async (ctx) => {
+			const things = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
+			const [row] = (await until(things.list, ({ rows }) => rows.length > 0, ctx)).rows;
+			const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, row!)! });
+			const { rows } = await until(agent.subagents, (list) => list.rows.length > 0, ctx);
+			return rows.map(({ name, run }) => [name, run.kind]);
+		}, context);
+	}
+
 	/** Ends it; what the server reported. */
 	async close(): Promise<readonly unknown[]> {
 		const { errors } = this.server;
@@ -339,6 +350,8 @@ export type Shown = {
 	/** How talking and dictating stand, and the light at him while his bubble is closed. */
 	readonly talk: { readonly mode: string; readonly mic: boolean; readonly voice: boolean; readonly phase: string };
 	readonly light: string | null;
+	/** What he does on the side, in lines. */
+	readonly asides: readonly string[];
 	readonly bubble: {
 		readonly mine: string;
 		readonly text: string;

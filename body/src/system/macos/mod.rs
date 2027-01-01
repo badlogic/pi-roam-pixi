@@ -137,7 +137,8 @@ pub fn pictures(folder: &str) {
     let write = Composer { can: true, ..Composer::default() };
     let talk = |phase| Composer { can: true, mode: Mode::Talk, phase, mic: true, voice: true };
     let (asked, answer) = ("What is on my calendar today?", "Two things: the dentist at three, and dinner with Steffi at seven.");
-    let states: [(&str, &str, &str, bool, &str, Composer); 12] = [
+    let long = &(1..40).map(|n| format!("{n}. A sentence of an answer that is longer than one wants to read.")).collect::<Vec<_>>().join("\n");
+    let states: [(&str, &str, &str, bool, &str, Composer); 13] = [
         ("open", "", "", false, "", write),
         ("writing", "", "", false, "What is on my calendar today?", write),
         ("answered", asked, answer, false, "", write),
@@ -147,6 +148,7 @@ pub fn pictures(folder: &str) {
         ("thinks", asked, "", true, "", talk(Phase::Thinking)),
         ("speaks", asked, answer, false, "", talk(Phase::Speaking)),
         ("mic-off", asked, answer, false, "", Composer { mic: false, ..talk(Phase::Listening) }),
+        ("long", asked, long, false, "", write),
         ("aside", "How big are my Downloads?", "I'm looking through your Downloads.", false, "", write),
         ("asides", "", "", false, "", talk(Phase::Listening)),
         ("voice-off", asked, answer, false, "", Composer { voice: false, ..talk(Phase::Listening) }),
