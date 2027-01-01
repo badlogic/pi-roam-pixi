@@ -54,6 +54,7 @@ import { messages } from "./messages.ts";
 import { NAME } from "./name.ts";
 import { AgentsCreature, CreatureState } from "./own.ts";
 import { ownDrawing } from "./own-files.ts";
+import { FRESH, inherited, KeptPersonality, rewritten, told, undone } from "./personality.ts";
 import { pixiPlugin } from "./plugin.ts";
 import { SAVED_MAX, SavedLooks, serveSaved } from "./saved.ts";
 import { findDoor, voiceStateAt } from "./voice-door.ts";
@@ -69,6 +70,7 @@ const KEPT = obj({
 	key: KeyLetter,
 	looks: bool(),
 	unread: Unread,
+	personality: KeptPersonality,
 	out: bool(),
 	where: Whereabouts,
 	wears: Wears,
@@ -77,14 +79,14 @@ const KEPT = obj({
 });
 
 /** What came later than the first version, as a new creature has it. */
-const NEWER = { speaks: false, key: "M", looks: true, unread: [...UNREAD] };
+const NEWER = { speaks: false, key: "M", looks: true, unread: [...UNREAD], personality: FRESH };
 
 /**
  * Whether a creature is out, where he is, how he looks, how he looked before (the last one last) and whose he is
  * (the person who made him; made by nobody's hand, he himself). Made, he comes out at once.
  */
 const State = pixiPlugin.thingValue(CreatureKind, "state", {
-	version: 5,
+	version: 6,
 	schema: KEPT,
 	empty: {
 		...NEWER,
@@ -96,10 +98,11 @@ const State = pixiPlugin.thingValue(CreatureKind, "state", {
 		before: [],
 		owner: "",
 	},
-	// Version 1 had no voice, version 2 no key; version 3 kept what was on; version 4 did not look at windows.
+	// Version 1 had no voice, version 2 no key; version 3 kept what was on; version 4 did not look at windows;
+	// until version 5 how he talks was his look's, and what people told him about it a change of the look.
 	migrate: (old) => {
 		const { conversing: _, ...kept } = old as Omit<Kept, keyof typeof NEWER> & { readonly conversing?: unknown };
-		return { ...NEWER, ...kept };
+		return { ...NEWER, personality: inherited(kept.wears.changes), ...kept };
 	},
 });
 
@@ -152,6 +155,24 @@ export default defineFacet((host) => {
 				unread: () => self.derive([state.value], ([now]) => now.unread),
 				setLooks: ({ looks, unread }, ctx) =>
 					state.update((now) => ({ ...now, looks: looks ?? now.looks, unread: unread ?? now.unread }), ctx),
+				personality: () => self.derive([state.value], ([now]) => told(now.personality)),
+				setPersonality: async ({ text, from }, ctx) => {
+					// Looked at in the update itself: two may write at once.
+					let isStale = false;
+					await state.update((now) => {
+						isStale = from !== undefined && from !== told(now.personality).text;
+						return isStale ? now : { ...now, personality: rewritten(now.personality, text ?? null) };
+					}, ctx);
+					return { isChanged: !isStale, text: told(state.value.value.personality).text };
+				},
+				backPersonality: async (_args, ctx) => {
+					await state.update((now) => {
+						const personality = undone(now.personality);
+						if (personality === undefined) throw invalid("args", "he has talked like this from the start");
+						return { ...now, personality };
+					}, ctx);
+					return { isChanged: true, text: told(state.value.value.personality).text };
+				},
 				setKey: ({ key }, ctx) => state.update((now) => ({ ...now, key }), ctx),
 				setOut: ({ out }, ctx) => state.update((now) => ({ ...now, out }), ctx),
 				change: async (change, ctx) => {

@@ -7,6 +7,7 @@ import {
 	type Ctx,
 	described,
 	forbidden,
+	int,
 	invalid,
 	lit,
 	nul,
@@ -44,6 +45,7 @@ import { changed, FIRST, finished, Json, LOOK_CHANGE, READY, Wears } from "./loo
 import { NAME } from "./name.ts";
 import { AgentsCreature, Desktops } from "./own.ts";
 import { lookGuide, ownDrawing } from "./own-files.ts";
+import { PERSONALITY_MAX, Personality } from "./personality.ts";
 import { pictureOf } from "./picture.ts";
 import { madeTogether } from "./pixi-session.ts";
 import { type Command, DeskWindow, Mood, TEXT_MAX } from "./protocol.ts";
@@ -70,7 +72,8 @@ export const PIXI_INSTRUCTIONS =
 	"ask answers at once: what they choose comes later as a message. He only shows and tells; to work inside an app use " +
 	"the computer use tools, if you have them. His look is data: look_read with `guide: true` says how to write one, " +
 	"look_change changes it, on the desktop at once, and answers a picture: look at it before you say it is done. Asked " +
-	"to talk another way (a pirate, shorter, no jokes), change `speaks` of his look: you follow it from your next answer on. Asked " +
+	"to talk another way (meaner, a pirate, no jokes), read his personality, write it anew as a whole with that in it, and say in a line " +
+	"what you changed; you follow it from your next answer on. Asked " +
 	"for something that isn't a ready look (a dog, a pirate), start from the nearest one, change it in a few steps, and " +
 	"save it once the person likes it. new_session makes a session with a " +
 	`${NAME} of its own.`;
@@ -284,6 +287,34 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 						await (await creature("edit", ctx)).setUp(setup, ctx);
 						const { size, talk } = await creature("read", ctx);
 						return { size: size.value, talk: talk.value };
+					}, context),
+				),
+		}),
+		defineTool({
+			name: toolName("personality-read"),
+			description:
+				"How he talks, and you with him: the whole text. `isDefault`: the one he came with; `before`: how many there are to go back to.",
+			parameters: obj({}),
+			structuredOutputSchema: obj({ text: str(), isDefault: bool(), before: int() }),
+			execute: async (_args, _api, context) =>
+				answered(await chord(async (ctx) => (await creature("read", ctx)).personality.value, context)),
+		}),
+		defineTool({
+			name: toolName("personality-write"),
+			description:
+				`Writes how he talks, whole (at most ${PERSONALITY_MAX} characters; what the person likes of it stays), when they ask for another ` +
+				"way: `why` in their words. `text` left out: the one he came with; `back: true`: the one before. Answers the text that counts now.",
+			parameters: obj({ text: opt(Personality), back: opt(bool()), why: str({ min: 1, max: 300 }) }),
+			structuredOutputSchema: obj({ text: str() }),
+			execute: async ({ text, back }, _api, context) =>
+				answered(
+					await chord(async (ctx) => {
+						const edit = await creature("edit", ctx);
+						const now =
+							back === true
+								? await edit.backPersonality({}, ctx)
+								: await edit.setPersonality({ ...(text !== undefined && { text }) }, ctx);
+						return { text: now.text };
 					}, context),
 				),
 		}),

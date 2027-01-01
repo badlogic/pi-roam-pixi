@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
+import { DEFAULT } from "../personality.ts";
 import { answerOf, hand, isPixis, script, shown, TOOLS, World } from "./world.ts";
 
 let world: World;
@@ -276,6 +277,36 @@ it("makes the agent talk as his look does and as much as he is set to; quiet, a 
 	await hand({ drag: [x - 200, y - 260] }, { release: true });
 	await new Promise((resolve) => setTimeout(resolve, 1500));
 	assert.equal((await settled("Hello.")).length, before, "nobody was told of the throw");
+});
+
+it("has a personality of its own that its person and its agent write, and no look changes", async () => {
+	const session = await world.session([
+		COME,
+		"Out.",
+		script(
+			`const { text } = await ${TOOLS}personality_read({}); return await ${TOOLS}personality_write({ text: text.slice(0, 20) + " And meaner.", why: "be meaner" })`,
+		),
+		"I'm meaner now.",
+	]);
+	await world.say(session, "Let Pixi out");
+	await world.where(session, ({ kind }) => kind === "here", "he is here");
+	await world.say(session, "Be meaner");
+	await world.entries(session, (all) => JSON.stringify(all.at(-1)?.model ?? "").includes("I'm meaner"), "the answer");
+	const now = () => world.read(session, async (read) => read.personality.value);
+	const meaner = `${DEFAULT.slice(0, 20)} And meaner.`;
+	assert.deepEqual(await now(), { text: meaner, isDefault: false, before: 1 });
+	await world.edit(session, (edit, ctx) => edit.change({ look: "monday" }, ctx));
+	assert.equal((await now()).text, meaner, "another look, the same manner");
+	const set = (change: { text?: string; from?: string }) =>
+		world.edit(session, (edit, ctx) => edit.setPersonality(change, ctx));
+	assert.deepEqual(await set({ text: "Kind.", from: DEFAULT }), { isChanged: false, text: meaner });
+	assert.deepEqual(await set({ text: "Kind.", from: meaner }), { isChanged: true, text: "Kind." });
+	assert.deepEqual(await world.edit(session, (edit, ctx) => edit.backPersonality({}, ctx)), {
+		isChanged: true,
+		text: meaner,
+	});
+	await set({});
+	assert.deepEqual(await now(), { text: DEFAULT, isDefault: true, before: 2 });
 });
 
 it("offers a person's saved looks to every Pixi of theirs, also to one an agent made, until they are deleted", async () => {

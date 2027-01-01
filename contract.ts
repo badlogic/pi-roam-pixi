@@ -22,6 +22,7 @@ import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { LookChange, SavedLook, Wears } from "./looks.ts";
 import { messages } from "./messages.ts";
 import { NAME } from "./name.ts";
+import { Personality } from "./personality.ts";
 import { pixiPlugin } from "./plugin.ts";
 
 /**
@@ -162,7 +163,7 @@ const CreatureKindV4 = CreatureKindV3.evolve((e) =>
 export const Unread = arr(str({ min: 1, max: 80 }), { max: 100 });
 
 /** The creature who looks at the window he is set down on. */
-export const CreatureKind = CreatureKindV4.evolve((e) =>
+const CreatureKindV5 = CreatureKindV4.evolve((e) =>
 	e
 		.addState("looks", bool())
 		.addState("unread", Unread)
@@ -185,6 +186,56 @@ export const CreatureKind = CreatureKindV4.evolve((e) =>
 		})
 		.changeTick("edit", {
 			gives: ["read", "setOut", "setUp", "change", "back", "save", "forget", "setSpeaks", "setKey", "setLooks"],
+		}),
+);
+
+/** What a change of his personality answers: whether it was made, and the text that counts now. */
+export const PersonalityChange = obj({ isChanged: bool(), text: Personality });
+
+/** The creature with a personality of his own, apart from his look. */
+export const CreatureKind = CreatureKindV5.evolve((e) =>
+	e
+		/** The text that counts now, whether it is the one he came with, and how many there are to go back to. */
+		.addState("personality", obj({ text: Personality, isDefault: bool(), before: int() }))
+		/**
+		 * Writes it whole; without `text` the one he came with again. `from`: the text it was written from; where another counts by now
+		 * nothing is changed.
+		 */
+		.addMethod("setPersonality", obj({ text: opt(Personality), from: opt(Personality) }), PersonalityChange)
+		/** The text before again; refused where there is none. */
+		.addMethod("backPersonality", obj({}), PersonalityChange)
+		.changeTick("read", {
+			gives: [
+				"out",
+				"where",
+				"wears",
+				"saved",
+				"before",
+				"size",
+				"talk",
+				"speaks",
+				"voiceState",
+				"key",
+				"looks",
+				"unread",
+				"personality",
+			],
+		})
+		.changeTick("edit", {
+			gives: [
+				"read",
+				"setOut",
+				"setUp",
+				"change",
+				"back",
+				"save",
+				"forget",
+				"setSpeaks",
+				"setKey",
+				"setLooks",
+				"setPersonality",
+				"backPersonality",
+			],
 		}),
 );
 
@@ -218,6 +269,8 @@ export const PIXI_SWITCHES = [
 	"look-back",
 	"look-forget",
 	"set-up",
+	"personality-read",
+	"personality-write",
 	"new-session",
 ] as const;
 

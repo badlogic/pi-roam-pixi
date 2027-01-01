@@ -76,6 +76,8 @@ export default defineFacet((_host, self) => {
 			"look-back": { label: messages.message("toolLookBack") },
 			"look-forget": { label: messages.message("toolLookForget") },
 			"set-up": { label: messages.message("toolSetUp") },
+			"personality-read": { label: messages.message("toolPersonalityRead") },
+			"personality-write": { label: messages.message("toolPersonalityWrite") },
 			"new-session": { label: messages.message("toolMake") },
 		},
 	});

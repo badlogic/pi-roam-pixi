@@ -257,8 +257,8 @@ export class World {
 	}
 
 	/** Lets the creature of `session` out, or takes him in, as the owner. */
-	setOut(session: SessionId, out: boolean): Promise<void> {
-		return this.edit(session, (edit, ctx) => edit.setOut({ out }, ctx));
+	async setOut(session: SessionId, out: boolean): Promise<void> {
+		await this.edit(session, (edit, ctx) => edit.setOut({ out }, ctx));
 	}
 
 	/** What `read` finds on the creature of `session`, as the owner sees him. */
@@ -279,9 +279,9 @@ export class World {
 	}
 
 	/** Does something to the creature of `session` as the owner. */
-	edit(session: SessionId, act: (edit: Edit, ctx: Ctx<PiRoamPrincipal>) => Promise<unknown>): Promise<void> {
+	edit<T>(session: SessionId, act: (edit: Edit, ctx: Ctx<PiRoamPrincipal>) => Promise<T>): Promise<T> {
 		return this.as(async (ctx) => {
-			await act(await editOf(session, ctx), ctx);
+			return act(await editOf(session, ctx), ctx);
 		});
 	}
 

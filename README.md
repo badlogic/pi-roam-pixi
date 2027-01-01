@@ -17,6 +17,9 @@ comes back. Any other session gets one with **+**, New…, or when the agent is 
 Beside the chat you see him alive: try his moods, choose a look, another one's eyes, hands or extras, colours, keep one under
 a name. For everything else ask the agent: a hat, a dog, your grandma.
 
+**How he talks** is a text of his own, his personality: read it, change it as you like, or tell him ("be meaner", "no jokes"). He comes snarky.
+It stays with him whatever he looks like; the text before and the one he came with are a step away.
+
 - **Click** him: his bubble opens. Return sends, Shift+Return makes a line, Escape or another click closes it.
 - **Set him down on a window** and he looks at it: he reads what it shows and says in a sentence or two what he makes of it.
 - **Throw** him.
@@ -83,7 +86,8 @@ does he.
 | `work.ts` | what he shows of the session's work, and what its subagents do as what he does on the side |
 | `pixi-view.tsx`, `stage.tsx` | his view: him alive, and what there is to choose |
 | `new-session.tsx`, `desktop-choice.ts`, `desktops.ts` | New Pixi session, and which computer it works on |
-| `character.ts` | how the agent talks where he lives, from his look and his settings |
+| `personality.ts` | how he talks: a text of his own, the one he comes with, and going back |
+| `character.ts` | what the agent reads of who it is where he lives: his personality, and beside it only what is no matter of taste |
 | `looks/`, `looks.ts` | the ready looks, one JSON file each, and how a changed one is put together ([docs/looks.md](docs/looks.md)) |
 | `body/src/life.rs` | how he moves |
 | `body/src/look.rs`, `form.rs` | a look read and checked, and made of clay at one moment |
