@@ -210,14 +210,15 @@ fn main() {
         for _ in 0..180 {
             app.frame(STEP, &world);
         }
-        if ["listens", "hears", "speaks", "aside"].contains(&work) {
+        if ["listens", "hears", "speaks", "listens+aside"].contains(&work) {
             ask(&mut app, json!({ "do": "talk", "can": true, "mode": "talk", "mic": true, "voice": true, "key": "m" }));
             ask(&mut app, json!({ "do": "phase", "phase": if work == "hears" { "hearing" } else { "listening" } }));
-            if work == "aside" {
-                ask(&mut app, json!({ "do": "aside", "now": [{ "work": "read" }], "ended": null }));
-            }
-        } else {
-            ask(&mut app, json!({ "do": "busy", "on": true, "work": work }));
+        }
+        match work {
+            "aside" | "listens+aside" => ask(&mut app, json!({ "do": "aside", "now": [{ "work": "read" }], "ended": null })),
+            "aside3" => ask(&mut app, json!({ "do": "aside", "now": [{ "work": "read" }, { "work": "run" }, { "work": "write" }], "ended": null })),
+            "listens" | "hears" | "speaks" | "free" => {}
+            _ => ask(&mut app, json!({ "do": "busy", "on": true, "work": work })),
         }
         let home = app.frame(0.0, &world).at.map_or(0.0, |at| at.x);
         let (mut column, mut time, mut told, mut last) = (0, from.min(0.0) - if from < 0.0 { 8.0 } else { 0.0 }, false, String::new());
