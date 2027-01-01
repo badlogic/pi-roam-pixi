@@ -86,6 +86,7 @@ does he.
 | `ears/` | Pixi.app: his microphone on a Mac |
 | `work.ts` | what he shows of the session's work, and what its subagents do as what he does on the side |
 | `pixi-view.tsx`, `stage.tsx` | his page: him alive, with what he says above him |
+| `use-voice.ts`, `speech-note.tsx` | on it: whether he can talk here, and the way to change that |
 | `place.tsx`, `shelf.tsx`, `manner.tsx` | on it: where he is, the looks there are, how he talks |
 | `chat.ts`, `ask.tsx` | asking him there, on a phone: Pi's own message field, and his answer |
 | `new-session.tsx`, `desktop-choice.ts`, `desktops.ts` | New Pixi session, and which computer it works on |

@@ -439,6 +439,7 @@ export function answerOf(entries: readonly EntryRecord[]): unknown {
 
 /** What he shows: his place, his look, his bubble. */
 export type Shown = {
+	readonly face: string;
 	readonly at: readonly [number, number] | null;
 	readonly wears: string | null;
 	readonly work: string | null;

@@ -213,7 +213,7 @@ it(
 			);
 			assert.equal(offline, "true", "one that doesn't answer can't be chosen");
 			await browser.wait(
-				`document.querySelector("[data-pixi-voice=unset]")?.textContent.includes("an Admin of Global sets speech up")`,
+				`document.querySelector("[data-pixi-voice=unset]")?.textContent.includes("speech isn't set up")`,
 			);
 			await shoot(page, "stuck");
 			await browser.click('[data-pixi-computer="This device"]');

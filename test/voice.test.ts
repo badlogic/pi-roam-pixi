@@ -104,11 +104,11 @@ it("reads aloud what he is told to and what he answers, until the light, a new w
 });
 
 for (const [state, voice, words] of [
-	["no plugin", "missing", "I can't talk: I need the Voice mode plugin for it"],
-	["an old plugin", "missing", "I can't talk yet: the Voice mode plugin is too old for me"],
-	["unasked", "unset", "I can't talk yet: speech isn't set up on this Pi"],
-	["failed", "unset", "I can't talk yet: speech isn't set up on this Pi, or it doesn't run."],
-	["downloading", "going", "I can't talk yet: speech is still being set up"],
+	["no plugin", "missing", "I can't talk: the voice plugin is missing or turned off."],
+	["an old plugin", "missing", "I can't talk: your voice plugin is too old for me."],
+	["unasked", "unset", "I can't talk yet: speech isn't set up on this Pi."],
+	["failed", "unset", "I can't talk yet: speech isn't set up on this Pi."],
+	["downloading", "going", "I can't talk yet: speech is still downloading."],
 ] as const)
 	it(`writes only with speech like this: ${state}; he opens no microphone, and says what it takes`, async () => {
 		resetVoice();
@@ -121,9 +121,15 @@ for (const [state, voice, words] of [
 			});
 			await hand({ typed: "hi" });
 			await shown(({ bubble }) => bubble?.text === "Fine.", "his answer in the bubble");
+			// What he thinks about goes first.
+			await shown(({ face }) => face !== "think", "he is through with it");
 			for (const button of ["talk", "dictate"]) {
 				await hand({ button });
-				await shown(({ bubble }) => bubble?.text.startsWith(words) === true, "what it takes");
+				await shown(
+					({ bubble, face }) => bubble?.text === words && face === "sad",
+					"what is missing, each time one presses",
+				);
+				await shown(({ face }) => face !== "sad", "and is himself again");
 				const { talk } = await shown(() => true, "");
 				assert.deepEqual(
 					[talk.mode, talk.mic, fakeVoice.talks.length, fakeVoice.rooms.length],
@@ -264,10 +270,10 @@ it("ends with its button, and with everything that takes him away", async () => 
 });
 
 for (const [why, words] of [
-	["page", "Somebody talks or dictates in Pi"],
-	["mayNot", "You may no longer write to this session"],
-	["taken", "Somebody else talks with this agent"],
-	["gone", "The speech service went away"],
+	["page", "I stopped: somebody is talking in Pi."],
+	["mayNot", "I stopped: you may no longer write here."],
+	["taken", "Somebody else is talking with this agent."],
+	["gone", "I lost my voice."],
 	["failed", "That didn't work"],
 ] as const)
 	it(`says why a talk can't begin, or ended by itself: ${why}`, async () => {
@@ -321,9 +327,13 @@ it("goes on with the new door where the Voice mode plugin is replaced in the mid
 		talk.start.ended("replaced");
 		await pause(700);
 		assert.equal((await now()).mode, "talk", "nobody ended it");
-		fakeVoice.hasTalk = true;
-		await until(() => fakeVoice.talks.length === 2, "the new door is asked");
-		const next = fakeVoice.talks[1]!;
+		// Back, it isn't ready at once.
+		Object.assign(fakeVoice, { hasTalk: true, begins: "missing" });
+		await until(() => fakeVoice.talks.length >= 3, "the new door is asked, more than once");
+		assert.equal((await now()).mode, "talk", "and nobody is told of it");
+		fakeVoice.begins = "talk";
+		await until(() => fakeVoice.talks.at(-1)!.calls.length > 0, "it runs the talk");
+		const next = fakeVoice.talks.at(-1)!;
 		await until(() => next.calls.some(([name, on]) => name === "mute" && on === true), "muted he stays");
 		await hand({ mic: 640 });
 		await until(() => next.heard === 640, "and is heard by it");
@@ -354,7 +364,7 @@ it("writes what is dictated into his field, also with the bubble closed, and sen
 			await until(() => speech.open() === 1, "on again");
 			setPage(true);
 			await shown(
-				({ bubble }) => bubble?.text.startsWith("Somebody talks or dictates in Pi") === true,
+				({ bubble }) => bubble?.text.startsWith("I stopped: somebody is talking in Pi.") === true,
 				"the page goes first",
 			);
 			await until(() => speech.open() === 0, "and he leaves");

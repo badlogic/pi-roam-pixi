@@ -22,6 +22,7 @@ import { messages } from "./messages.ts";
 import styles from "./pixi.module.css";
 import { Place } from "./place.tsx";
 import { nameOf, Shelf } from "./shelf.tsx";
+import { SpeechNote } from "./speech-note.tsx";
 import { Stage } from "./stage.tsx";
 import { useVoice } from "./use-voice.ts";
 
@@ -90,11 +91,7 @@ export function PixiView({ held, workspace }: ThingViewProps<typeof CreatureKind
 						)}
 					</div>
 					<Place held={held} session={session} />
-					{voice !== undefined && voice !== "ready" && (
-						<p className={styles.hint} data-pixi-voice={voice}>
-							{t(voice)}
-						</p>
-					)}
+					{voice !== undefined && voice !== "ready" && <SpeechNote state={voice} workspace={workspace} />}
 				</div>
 				<div className={styles.rest}>
 					{edit !== undefined && <Shelf held={held} />}

@@ -166,8 +166,8 @@ export class Conversation {
 		this.#end("failed");
 	}
 
-	/** Has the Voice mode plugin run a talk, until this round is over. */
-	#begin(ctx: Ctx<PiRoamPrincipal>): void {
+	/** Has the Voice mode plugin run a talk, until this round is over. Until `patient` it may still be coming back (`#again`). */
+	#begin(ctx: Ctx<PiRoamPrincipal>, patient = 0): void {
 		const round = ++this.#round;
 		const during = new AbortController();
 		this.#during = during;
@@ -175,8 +175,10 @@ export class Conversation {
 		const { door, session, whose, ears, part, shows, exchange, send } = this.#deps;
 		const ended = (why: TalkEnd): void => {
 			if (isOver()) return;
-			if (why === "missing") void this.#endMissing(round, ctx).catch((error) => this.#failed(round, error, ctx));
-			else if (why === "replaced") void this.#again(round, ctx);
+			if (why === "replaced") void this.#again(round, Date.now() + REPLACED_MS, ctx);
+			else if (why === "missing" && Date.now() < patient) void this.#again(round, patient, ctx);
+			else if (why === "missing")
+				void this.#endMissing(round, ctx).catch((error) => this.#failed(round, error, ctx));
 			else this.#end(why);
 		};
 		void part(async (own) => {
@@ -203,15 +205,15 @@ export class Conversation {
 		}, during.signal).catch((error) => !during.signal.aborted && this.#failed(round, error, ctx));
 	}
 
-	/** The Voice mode plugin is being replaced: nobody ended the talk, so it begins anew with the next one's door. */
-	async #again(round: number, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+	/** The Voice mode plugin is being replaced: nobody ended the talk, so it begins anew with the next one's door, tried until `patient`. */
+	async #again(round: number, patient: number, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
 		this.#talk = undefined;
 		this.#during?.abort();
 		this.#deps.shows("starting");
-		for (let waited = 0; waited < REPLACED_MS; waited += AGAIN_MS) {
+		while (Date.now() < patient) {
 			await sleep(AGAIN_MS, ctx).catch(() => {});
 			if (round !== this.#round || ctx.abortSignal?.aborted === true) return;
-			if (this.#deps.door()?.talk !== undefined) return this.#begin(ctx);
+			if (this.#deps.door()?.talk !== undefined) return this.#begin(ctx, patient);
 		}
 		await this.#endMissing(round, ctx).catch((error) => this.#failed(round, error, ctx));
 	}

@@ -71,22 +71,22 @@ const CANNOT_MS = 30_000;
 /** What his empty field says. */
 const HINT = `Message ${NAME}…`;
 
-/** What he says when a conversation ended by itself. */
+/** For how long he is sorry that he can't talk, in seconds. */
+const SORRY_S = 2;
+
+/** What he says when a conversation ended by itself or can't begin: one short sentence; how to change it stands on his page. */
 const WHY: Readonly<Record<Ended, string>> = {
-	page: "Somebody talks or dictates in Pi, so I stopped here. When that is off, click me and turn it on again.",
-	missing:
-		"I can't talk: I need the Voice mode plugin for it, and it isn't here or is turned off. In Global's Settings, under Plugins, turn it on or add git:github.com/badlogic/pi-roam-voice. You can always write to me.",
-	outdated:
-		"I can't talk yet: the Voice mode plugin is too old for me, I need 0.4.3 or newer. Update it in Global's Settings, under Plugins. You can always write to me.",
-	going: "I can't talk yet: speech is still being set up on this Pi. Try again in a few minutes, and write to me meanwhile.",
-	unset: "I can't talk yet: speech isn't set up on this Pi, or it doesn't run. An Admin of Global sees to that in Global's Settings, under Speech service. You can always write to me.",
-	taken: "Somebody else talks with this agent just now. Try again when they are done.",
-	gone: "The speech service went away. Try again in a moment.",
-	denied:
-		"I'm not allowed to hear you: this computer's privacy settings have a switch for me at Microphone. You can always write to me.",
-	microphone: "I can't find a microphone here. You can always write to me.",
-	mayNot: "You may no longer write to this session, so I stopped here.",
-	failed: "That didn't work. Try again, or write to me.",
+	page: "I stopped: somebody is talking in Pi.",
+	missing: "I can't talk: the voice plugin is missing or turned off.",
+	outdated: "I can't talk: your voice plugin is too old for me.",
+	going: "I can't talk yet: speech is still downloading.",
+	unset: "I can't talk yet: speech isn't set up on this Pi.",
+	taken: "Somebody else is talking with this agent.",
+	gone: "I lost my voice. Try again in a moment.",
+	denied: "I can't hear you: allow Pixi the microphone in this computer's privacy settings.",
+	microphone: "I can't find a microphone here.",
+	mayNot: "I stopped: you may no longer write here.",
+	failed: "That didn't work. Try again.",
 };
 
 /** The most of his voice in one frame, in bytes: a whole number of samples, far below what his body takes at once. */
@@ -150,7 +150,11 @@ export class Keeper {
 					// His body only asks: it opens no microphone where nobody would hear it.
 					const door = this.#door();
 					const state = isOutdated(door) ? "outdated" : await voiceStateAt(door, out.place, root);
-					if (state !== "ready") return out.body.tell({ do: "say", text: WHY[state], hint: HINT });
+					if (state !== "ready") {
+						// Pressed again, the same words stand there already: that he minds shows each time.
+						out.body.tell({ do: "mood", mood: "sad", seconds: SORRY_S });
+						return out.body.tell({ do: "say", text: WHY[state], hint: HINT });
+					}
 					out.can = true;
 				}
 				out.conversation.set(switches, isHis, root);
