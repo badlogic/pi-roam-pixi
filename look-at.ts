@@ -82,6 +82,7 @@ export function lookText(on: DroppedOn, machine: string, look: Look): string | u
 		`<${mark}>\n${text}\n</${mark}>`,
 		...(isSparse ? [`It says next to nothing of itself. ${picture}`] : []),
 		...(isElsewhere && !isSparse ? [`Of a long text only the beginning came, not the part in view. ${picture}`] : []),
+		...(text.includes('selected here: "') ? ["What is selected there is most likely what they mean."] : []),
 		"Tell them in one or two sentences what you make of it: of an error the likely cause and an offer to help, of a text its gist, " +
 			"else what is worth a word. Change nothing, click nothing, look nothing up now.",
 		ANSWER,

@@ -42,6 +42,33 @@ it("makes few lines of a window: what matters first, in the order one reads it, 
 	assert.equal(outlineOf([WINDOW, log], [10, 10]).isElsewhere, true);
 });
 
+it("reads of a long text the part in view, or a terminal's end, and what is selected, where that is told", () => {
+	const long = { role: "TextArea", at: [0, -1800, 480, 2100], value: "Last login", valueLength: 4250 } as const;
+	const text = (more: Partial<Seen>, other: Seen[] = []) =>
+		outlineOf([WINDOW, { ...long, ...more }, ...other], [10, 10]);
+	const seen = text({ inView: "error TS2532: possibly undefined", inViewFrom: 3900, selected: "TS2532" });
+	assert.equal(
+		seen.text,
+		'text (the part in view, from 3900 of 4250 characters): error TS2532: possibly undefined\nselected here: "TS2532"',
+	);
+	assert.equal(seen.isElsewhere, false);
+	assert.match(text({ end: "Found 1 error." }).text, /^text \(its end of 4250 characters\): Found 1 error\.$/);
+	assert.deepEqual(
+		[text({ end: "x" }).isElsewhere, text({ inViewUnknown: true }).isElsewhere, text({}).isElsewhere],
+		[false, true, true],
+	);
+	const page = text({}, [{ role: "WebArea", at: [0, 0, 480, 320], selected: "the bridge closes on Monday" }]);
+	assert.match(page.text, /selected here: "the bridge closes on Monday"/);
+	const secret: Seen = {
+		role: "TextField",
+		at: [0, 0, 9, 9],
+		label: "Password",
+		states: ["password"],
+		selected: "geheim",
+	};
+	assert.doesNotMatch(text({}, [secret]).text, /geheim/);
+});
+
 it("leaves alone what is private, and marks what it read as no orders", () => {
 	for (const [app, title] of [
 		["1Password", "Login"],

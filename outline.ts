@@ -10,6 +10,14 @@ export type Seen = {
 	readonly value?: string;
 	/** How long the value is where only its beginning came. */
 	readonly valueLength?: number;
+	/** Of a long text, from Computer use 0.6 on: the part in view and where it begins; else its end; else that nobody knows. */
+	readonly inView?: string;
+	readonly inViewFrom?: number;
+	readonly end?: string;
+	readonly inViewUnknown?: boolean;
+	/** What is selected in it. */
+	readonly selected?: string;
+	readonly selectedLength?: number;
 	readonly states?: readonly string[];
 };
 
@@ -26,8 +34,10 @@ export type Outline = {
 
 /** About 1,500 tokens. */
 export const OUTLINE_MAX = 5_200;
-/** The most of one text. */
+/** The most of one text, of the part of a long one that is in view, and of what is selected. */
 const LINE_MAX = 700;
+const VIEW_MAX = 2_000;
+const SELECTED_MAX = 1_000;
 /** With fewer letters than that a window said next to nothing. */
 const SPARSE = 60;
 
@@ -102,7 +112,9 @@ export function outlineOf(elements: readonly Seen[], near: readonly [number, num
 		const [x = 0, y = 0, width = 0, height = 0] = at;
 		// Far longer than what came, and begun above the window: what is in view is another part of it.
 		const isCut = valueLength !== undefined && valueLength > value.length;
-		if (isCut && y < -20) isElsewhere = true;
+		// Before 0.6 it is only to be guessed.
+		const isKnown = element.inView !== undefined || element.end !== undefined;
+		if (isCut && !isKnown && (element.inViewUnknown === true || y < -20)) isElsewhere = true;
 		const middle = [clamp(near[0], x, x + width), clamp(near[1], y, y + height)] as const;
 		const isIn = dialogs.some(
 			([dx = 0, dy = 0, dw = 0, dh = 0]) =>
@@ -110,13 +122,20 @@ export function outlineOf(elements: readonly Seen[], near: readonly [number, num
 		);
 		const score =
 			(WRONG.test(said) ? 60 : 0) +
+			(element.selected ? 70 : 0) +
 			(isIn ? 50 : 0) +
 			(states.includes("focused") || (states.includes("selected") && role !== "RadioButton" && role !== "Tab")
 				? 25
 				: 0) +
 			(TEXTS.has(role) ? 40 : FIELDS.has(role) ? 35 : role === "Link" ? 15 : role === "Button" ? 12 : 5) -
 			30 * Math.min(Math.hypot(near[0] - middle[0], near[1] - middle[1]) / far, 1);
-		lines.push({ text: said, x, y, score, letters: TEXTS.has(role) ? said.length : 0 });
+		lines.push({
+			text: said,
+			x,
+			y,
+			score,
+			letters: TEXTS.has(role) || element.selected || element.inView || element.end ? said.length : 0,
+		});
 	}
 	const rows = joined(lines);
 	let room = OUTLINE_MAX;
@@ -139,14 +158,31 @@ export function outlineOf(elements: readonly Seen[], near: readonly [number, num
 }
 
 /** What an element says; nothing of one that only holds others. */
-function wordsOf({ role, label = "", value = "", valueLength, states = [] }: Seen): string | undefined {
+function wordsOf(element: Seen): string | undefined {
+	const { role, label = "", states = [], selected = "" } = element;
+	const name = NAMES[role];
+	if (states.includes("password")) return `${name ?? role} "${short(label, 80)}" (a password: not read)`;
+	const said = ownWordsOf(element);
+	const chosen = tidy(selected);
+	if (chosen === "") return said;
+	// What somebody selected is what they have in mind.
+	const marked = `selected here: "${short(chosen, SELECTED_MAX)}"`;
+	return said === undefined ? marked : `${said}\n${marked}`;
+}
+
+function ownWordsOf({ role, label = "", value = "", states = [], ...element }: Seen): string | undefined {
 	if (SILENT.has(role)) return undefined;
 	const name = NAMES[role];
 	const marks = states.filter((state) => state === "focused" || state === "selected" || state === "disabled");
 	const mark = marks.length > 0 ? ` (${marks.join(", ")})` : "";
-	if (states.includes("password")) return `${name ?? role} "${short(label, 80)}" (a password: not read)`;
-	const more =
-		valueLength !== undefined && valueLength > value.length ? ` … (the beginning of ${valueLength} characters)` : "";
+	const { valueLength, inView, inViewFrom, end } = element;
+	const whole = valueLength === undefined ? "" : ` of ${valueLength} characters`;
+	if (inView !== undefined) {
+		const from = inViewFrom === undefined || whole === "" ? "" : `, from ${inViewFrom}${whole}`;
+		return `text${mark} (the part in view${from}): ${short(tidy(inView), VIEW_MAX)}`;
+	}
+	if (end !== undefined) return `text${mark} (its end${whole}): ${short(tidy(end), VIEW_MAX)}`;
+	const more = valueLength !== undefined && valueLength > value.length ? ` … (the beginning${whole})` : "";
 	const text = tidy(value);
 	if (role === "StaticText" || role === "Cell")
 		return text === "" && label === "" ? undefined : short(text || tidy(label), LINE_MAX) + more;
