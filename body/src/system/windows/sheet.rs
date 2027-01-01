@@ -1,5 +1,5 @@
-//! What his bubble looks like inside: where everything goes, its colours and fonts, and the drawing of all that is no field of
-//! Windows' own. The numbers are those of the Mac's (`macos/bubble.rs`), in his own points.
+//! What his bubble looks like inside: where everything goes, its colours and fonts, and the drawing of all that is no text or
+//! field of Windows' own. The numbers are those of the Mac's (`macos/bubble.rs`), in his own points.
 
 use windows::Win32::Foundation::{HWND, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::*;
@@ -29,6 +29,12 @@ const LINES: i32 = 5;
 /// A question's button: its height, and the room beside its words.
 const BUTTON: f32 = 27.0;
 const BESIDE: f32 = 13.0;
+/// Between two of them, its words, and the words of a tip.
+const APART: f32 = 8.0;
+const BUTTON_TEXT: f32 = 13.0;
+const TIP: f32 = 12.0;
+/// Windows' own text breaks its lines a hair earlier than it measures them.
+const SPARE: f32 = 4.0;
 /// A button of the composer, and how far they stay from its edge.
 const ROUND: f32 = 30.0;
 const NEAR: f32 = 4.0;
@@ -48,16 +54,17 @@ pub struct Sheet {
     pub signs: Vec<Sign>,
     /// Since the program began, in seconds: the composer's light moves with it.
     pub time: f32,
-    /// The height of all his words, of one line, and how far they are scrolled.
-    long: i32,
-    line: i32,
-    scrolled: i32,
+    /// The height of a line, how many his words have, and which is the first to be seen.
+    pub line: i32,
+    lines: i32,
+    first: i32,
 }
 
 impl Sheet {
     pub fn new(unit: f32) -> Sheet {
         let look = Look::new(unit);
         Sheet {
+            line: measure(look.font, &[b'X'.into()], 1000).cy.max(1),
             look,
             unit,
             layout: Layout::default(),
@@ -67,49 +74,42 @@ impl Sheet {
             hint: Vec::new(),
             signs: Vec::new(),
             time: 0.0,
-            long: 0,
-            line: 1,
-            scrolled: 0,
+            lines: 0,
+            first: 0,
         }
     }
 
-    /// Finds a place for everything: a field of `lines` lines if there is one, a question's buttons with these words. His words are
-    /// at most `most` pixels high, then they scroll; what the person said half of that, then it is cut.
-    pub fn arrange(&mut self, lines: Option<i32>, buttons: &[Vec<u16>], most: i32) {
+    /// How wide the person's words are, his, and the field's: how many lines each has depends on that. `buttons`: a question's.
+    pub fn wide(&self, has_field: bool, buttons: &[Vec<u16>]) -> (i32, i32, i32) {
         let px = |points: f32| (points * self.unit).round() as i32;
-        let font = self.look.font;
-        self.line = measure(font, &[b'X'.into()], 1000).cy.max(1);
-        let whole = |size: SIZE, most: i32| SIZE { cx: size.cx, cy: size.cy.min((most / self.line).max(1) * self.line) };
-        let mine = whole(measure(font, &self.mine, px(MINE - 2.0 * INNER)), most / 2);
-        let text = measure(font, &self.text, px(WIDE));
-        self.long = text.cy;
-        let words: Vec<i32> = buttons.iter().map(|words| measure(font, words, 10_000).cx).collect();
-        self.layout = layout(self.unit, mine, whole(text, most), &words, lines.map(|lines| self.line * lines.clamp(1, LINES)), self.signs.len());
-        self.scrolled = self.scrolled.clamp(0, self.hidden());
+        let words = |text: &[u16], most: i32| measure(self.look.font, text, most - px(SPARE)).cx + px(SPARE);
+        let text = if has_field { px(WIDE) } else { words(&self.text, px(WIDE)).max(row(self.unit, &self.words(buttons))).min(px(WIDE)) };
+        (words(&self.mine, px(MINE - 2.0 * INNER)), text, px(WIDE) - 2 * px(INNER))
     }
 
-    /// How wide the text in the field gets.
-    pub fn writes_wide(&self) -> i32 {
-        let px = |points: f32| (points * self.unit).round() as i32;
-        px(WIDE) - 2 * px(INNER)
+    /// How wide the words of a question's buttons are.
+    fn words(&self, buttons: &[Vec<u16>]) -> Vec<i32> {
+        buttons.iter().map(|words| measure(self.look.button_font, words, 10_000).cx).collect()
     }
 
-    /// From the top again: they are other words, not more of the same.
-    pub fn rewind(&mut self) {
-        self.scrolled = 0;
+    /// Finds a place for everything: what the person said and his words in so many lines, a field of `writes` lines if there is one, a
+    /// question's buttons with these words. His words are at most `most` pixels high, what the person said half of that.
+    pub fn arrange(&mut self, mine: i32, lines: i32, writes: Option<i32>, buttons: &[Vec<u16>], most: i32) {
+        let (mine_wide, wide, _) = self.wide(writes.is_some(), buttons);
+        let size = |text: &[u16], wide: i32, lines: i32, most: i32| {
+            if text.is_empty() { SIZE::default() } else { SIZE { cx: wide, cy: lines.min((most / self.line).max(1)) * self.line } }
+        };
+        let (mine, text) = (size(&self.mine, mine_wide, mine, most / 2), size(&self.text, wide, lines, most));
+        self.layout = layout(self.unit, mine, text, &self.words(buttons), writes.map(|lines| self.line * lines.clamp(1, LINES)), self.signs.len());
+        self.lines = lines;
     }
 
-    /// The wheel turned by so much, 120 for a notch.
-    pub fn scroll(&mut self, turned: i32) {
-        self.scrolled = (self.scrolled - turned * 3 / 120 * self.line).clamp(0, self.hidden());
+    /// His words begin with line `first`.
+    pub fn scrolled_to(&mut self, first: i32) {
+        self.first = first;
     }
 
-    /// How much of his words is not to be seen at once.
-    fn hidden(&self) -> i32 {
-        (self.long - (self.layout.text.bottom - self.layout.text.top)).max(0)
-    }
-
-    /// Draws everything but the field and the buttons.
+    /// Draws everything but the texts, the field and the buttons.
     pub fn draw(&self, dc: HDC) {
         let Sheet { look, unit, layout, .. } = self;
         let mut picture = Picture::new(layout.width as usize, layout.height as usize);
@@ -119,23 +119,15 @@ impl Sheet {
         }
         if let Some(r) = &layout.mine {
             whole(r, 4.0 * unit).fill(&mut picture, look.box_);
-            let (beside, above) = ((INNER * unit).round() as i32, (ABOVE * unit).round() as i32);
-            let inner = RECT { left: r.left + beside, top: r.top + above, right: r.right - beside, bottom: r.bottom - above };
-            write(picture.dc, look.font, look.ink, &self.mine, &inner, WORDS | DT_END_ELLIPSIS);
         }
         let t = &layout.text;
-        let high = t.bottom - t.top;
-        if self.hidden() > 0 {
-            let bar = |part: i32| t.top as f32 + (high * part / self.long) as f32;
+        let (high, seen) = ((t.bottom - t.top) as f32, (t.bottom - t.top) / self.line);
+        if seen > 0 && self.lines > seen {
+            let bar = |line: i32| t.top as f32 + high * line.min(self.lines) as f32 / self.lines as f32;
             let left = layout.width as f32 - 6.0 * unit;
-            Rounded { sides: [left, bar(self.scrolled), left + 3.0 * unit, bar(self.scrolled + high)], radius: 1.5 * unit }.fill(&mut picture, mix(look.ground, look.ink, 0.3));
+            Rounded { sides: [left, bar(self.first), left + 3.0 * unit, bar(self.first + seen)], radius: 1.5 * unit }.fill(&mut picture, mix(look.ground, look.ink, 0.3));
         }
-        unsafe {
-            IntersectClipRect(picture.dc, t.left, t.top, t.right, t.bottom);
-            let at = RECT { top: t.top - self.scrolled, bottom: t.top - self.scrolled + self.long, ..*t };
-            write(picture.dc, look.font, if self.waits { look.pale } else { look.ink }, &self.text, &at, WORDS);
-            let _ = BitBlt(dc, 0, 0, layout.width, layout.height, Some(picture.dc), 0, 0, SRCCOPY);
-        }
+        let _ = unsafe { BitBlt(dc, 0, 0, layout.width, layout.height, Some(picture.dc), 0, 0, SRCCOPY) };
     }
 
     /// Draws a question's button; the first is the one Return presses.
@@ -151,7 +143,7 @@ impl Sheet {
             Rounded { sides: [inner, inner, r.right as f32 - inner, r.bottom as f32 - inner], radius: 6.0 * unit }.fill(&mut picture, colour);
         }
         let bright = [16, 8, 0].iter().zip([0.30, 0.59, 0.11]).map(|(shift, part)| (colour >> shift & 0xff) as f32 * part).sum::<f32>() > 150.0;
-        write(picture.dc, look.font, if bright { 0x111111 } else { 0xffffff }, words, r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        write(picture.dc, look.button_font, if bright { 0x111111 } else { 0xffffff }, words, r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         let _ = unsafe { BitBlt(dc, 0, 0, r.right, r.bottom, Some(picture.dc), 0, 0, SRCCOPY) };
     }
 
@@ -225,7 +217,9 @@ pub struct Layout {
     pub height: i32,
     /// The grey box with what the person said.
     mine: Option<RECT>,
-    text: RECT,
+    /// Where it stands in there, and his words.
+    pub said: RECT,
+    pub text: RECT,
     pub buttons: Vec<RECT>,
     /// The composer's grey box, where one writes in it, and its buttons.
     field: Option<RECT>,
@@ -239,15 +233,16 @@ fn layout(unit: f32, mine: SIZE, text: SIZE, buttons: &[i32], field: Option<i32>
     let px = |points: f32| (points * unit).round() as i32;
     let (edge, gap, inner) = (px(PADDING - RIM), px(GAP), px(INNER));
     let wide: Vec<i32> = buttons.iter().map(|words| words + 2 * px(BESIDE)).collect();
-    let beside = px(8.0);
-    let row = wide.iter().sum::<i32>() + beside * (wide.len() as i32 - 1).max(0);
+    let (beside, row) = (px(APART), row(unit, buttons));
     let full = if field.is_some() { px(WIDE) } else { text.cx.max(row).min(px(WIDE)) };
     let right = edge + full;
     let mut at = Layout { width: right + edge, ..Default::default() };
     let mut y = edge;
     if mine.cy > 0 {
         let bottom = y + mine.cy + 2 * px(ABOVE);
-        at.mine = Some(RECT { left: right - mine.cx - 2 * inner, top: y, right, bottom });
+        let left = right - mine.cx - 2 * inner;
+        at.mine = Some(RECT { left, top: y, right, bottom });
+        at.said = RECT { left: left + inner, top: y + px(ABOVE), right: right - inner, bottom: bottom - px(ABOVE) };
         y = bottom + gap;
     }
     if text.cy > 0 {
@@ -281,13 +276,19 @@ fn layout(unit: f32, mine: SIZE, text: SIZE, buttons: &[i32], field: Option<i32>
     at
 }
 
+/// How wide a question's buttons are side by side, with words so wide.
+fn row(unit: f32, words: &[i32]) -> i32 {
+    let px = |points: f32| (points * unit).round() as i32;
+    words.iter().map(|words| words + 2 * px(BESIDE)).sum::<i32>() + px(APART) * (words.len() as i32 - 1).max(0)
+}
+
 // ---- colours, fonts, text
 
 pub struct Look {
     pub is_dark: bool,
     pub ground: u32,
     pub ink: u32,
-    pale: u32,
+    pub pale: u32,
     /// The bubble's own edge, and how dark its shadow is.
     pub edge: u32,
     pub shadow: f32,
@@ -296,9 +297,12 @@ pub struct Look {
     line: u32,
     button: u32,
     accent: u32,
-    /// The box's colour for the field.
-    pub brush: HBRUSH,
+    /// Both colours for Windows' own texts and field.
+    pub ground_brush: HBRUSH,
+    pub box_brush: HBRUSH,
     pub font: HFONT,
+    button_font: HFONT,
+    pub tip_font: HFONT,
 }
 
 impl Look {
@@ -309,19 +313,37 @@ impl Look {
         let mut about = NONCLIENTMETRICSW { cbSize: size_of::<NONCLIENTMETRICSW>() as u32, ..Default::default() };
         // At a scale of 1, but as large as somebody set all text to be.
         let _ = unsafe { SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS.0, about.cbSize, Some((&raw mut about).cast()), 0, 96) };
-        let mut text = about.lfMessageFont;
-        let normal = if text.lfHeight == 0 { 12.0 } else { text.lfHeight.abs() as f32 };
-        text.lfHeight = -(TEXT * unit * normal / 12.0).round() as i32;
+        let normal = if about.lfMessageFont.lfHeight == 0 { 12.0 } else { about.lfMessageFont.lfHeight.abs() as f32 };
+        let font = |size: f32| {
+            let about = LOGFONTW { lfHeight: -(size * unit * normal / 12.0).round() as i32, ..about.lfMessageFont };
+            unsafe { CreateFontIndirectW(&about) }
+        };
         let [ground, ink, pale, edge, box_, line, button] =
             if is_dark { [0x1e1e1e, 0xececec, 0xa6a6a6, 0x484848, 0x3d3d3d, 0x484848, 0x3d3d3d] } else { [0xffffff, 0x111111, 0x5f5f5f, 0xd4d4d4, 0xeeeeee, 0xe0e0e0, 0xe6e6e6] };
-        let (brush, font) = unsafe { (CreateSolidBrush(gdi(box_)), CreateFontIndirectW(&text)) };
-        Look { is_dark, ground, ink, pale, edge, shadow: if is_dark { 0.42 } else { 0.22 }, box_, line, button, accent, brush, font }
+        let brush = |colour| unsafe { CreateSolidBrush(gdi(colour)) };
+        Look {
+            is_dark,
+            ground,
+            ink,
+            pale,
+            edge,
+            shadow: if is_dark { 0.42 } else { 0.22 },
+            box_,
+            line,
+            button,
+            accent,
+            ground_brush: brush(ground),
+            box_brush: brush(box_),
+            font: font(TEXT),
+            button_font: font(BUTTON_TEXT),
+            tip_font: font(TIP),
+        }
     }
 }
 
 impl Drop for Look {
     fn drop(&mut self) {
-        for thing in [self.brush.into(), self.font.into()] {
+        for thing in [self.ground_brush.into(), self.box_brush.into(), self.font.into(), self.button_font.into(), self.tip_font.into()] {
             let _ = unsafe { DeleteObject(thing) };
         }
     }
@@ -440,20 +462,23 @@ mod tests {
     }
 
     #[test]
-    fn long_words_scroll_by_whole_lines_and_what_the_person_said_is_cut() {
+    fn long_words_are_shown_in_whole_lines_and_what_the_person_said_gets_half_as_many() {
         let mut sheet = Sheet::new(1.0);
         sheet.text = "word ".repeat(2000).encode_utf16().collect();
         sheet.mine = sheet.text.clone();
-        sheet.arrange(Some(1), &[], 300);
-        let (text, mine) = (sheet.layout.text, sheet.layout.mine.unwrap());
-        assert!(text.bottom - text.top <= 300 && (text.bottom - text.top) % sheet.line == 0);
-        assert!(mine.bottom - mine.top <= 150 + 14);
-        sheet.scroll(-120);
-        assert_eq!(sheet.scrolled, 3 * sheet.line);
-        sheet.scroll(-120_000);
-        assert_eq!(sheet.scrolled, sheet.hidden());
-        sheet.text.truncate(20);
-        sheet.arrange(Some(1), &[], 300);
-        assert_eq!(sheet.scrolled, 0);
+        sheet.arrange(40, 200, Some(1), &[], 300);
+        let (text, said) = (sheet.layout.text, sheet.layout.said);
+        assert!((200..=300).contains(&(text.bottom - text.top)) && (text.bottom - text.top) % sheet.line == 0);
+        assert!((100..=150).contains(&(said.bottom - said.top)) && (said.bottom - said.top) % sheet.line == 0);
+    }
+
+    #[test]
+    fn a_question_is_as_wide_as_its_words_or_its_buttons() {
+        let mut sheet = Sheet::new(1.0);
+        let units = |words: &str| words.encode_utf16().collect::<Vec<u16>>();
+        sheet.text = units("Tea?");
+        let (_, narrow, _) = sheet.wide(false, &[units("Yes")]);
+        let (_, wide, _) = sheet.wide(false, &[units("Yes, a large one"), units("No")]);
+        assert!(narrow < wide && wide < 280 && sheet.wide(true, &[]).1 == 280, "{narrow} {wide}");
     }
 }

@@ -7,8 +7,8 @@ use std::cell::{Cell, RefCell};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::Controls::{
-    DRAWITEMSTRUCT, EM_GETLINECOUNT, EM_SCROLLCARET, EM_SETSEL, ODS_FOCUS, TOOLTIPS_CLASS, TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW, TTM_DELTOOLW, TTM_UPDATETIPTEXTW,
-    TTS_ALWAYSTIP, TTTOOLINFOW, WM_MOUSELEAVE,
+    DRAWITEMSTRUCT, EM_GETFIRSTVISIBLELINE, EM_GETLINECOUNT, EM_GETSEL, EM_LIMITTEXT, EM_LINESCROLL, EM_REPLACESEL, EM_SCROLLCARET, EM_SETSEL, ODS_FOCUS, TOOLTIPS_CLASS,
+    TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW, TTM_DELTOOLW, TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP, TTTOOLINFOW, WM_MOUSELEAVE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetFocus, GetKeyState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT,
@@ -33,7 +33,9 @@ const MOST: usize = 4;
 
 /// What the parts of the inside are called in Windows' messages; a question's buttons count on from `FIRST`.
 const THE_FIELD: usize = 2;
-const COMPOSER: usize = 3;
+const THE_MINE: usize = 3;
+const THE_TEXT: usize = 4;
+const COMPOSER: usize = 5;
 const FIRST: usize = COMPOSER + MOST;
 
 thread_local! {
@@ -43,7 +45,7 @@ thread_local! {
     /// The button under the pointer, and the one pressed.
     static HOT: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
     static PRESSED: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
-    /// What Windows' own field and buttons do.
+    /// What Windows' own texts, field and buttons do.
     static FIELD_DOES: Cell<WNDPROC> = const { Cell::new(None) };
     static BUTTON_DOES: Cell<WNDPROC> = const { Cell::new(None) };
 }
@@ -53,6 +55,9 @@ pub struct Speech {
     inside: HWND,
     /// Says what a button of the composer is for when the pointer rests on it.
     tip: HWND,
+    /// What the person said, and his words: one can select and copy them.
+    mine: HWND,
+    text: HWND,
     field: Option<HWND>,
     composer: Vec<HWND>,
     buttons: Vec<HWND>,
@@ -75,7 +80,22 @@ impl Speech {
         // Also while another program is in front, as it is here.
         let style = WS_POPUP | WINDOW_STYLE(TTS_ALWAYSTIP);
         let tip = unsafe { CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, TOOLTIPS_CLASS, None, style, 0, 0, 0, 0, Some(inside), None, None, None) }.unwrap_or_default();
-        Speech { shell, inside, tip, field: None, composer: Vec::new(), buttons: Vec::new(), now: None, shown: false, wants: false, lines: 1, most: 0, at: None }
+        Speech {
+            shell,
+            inside,
+            tip,
+            mine: HWND::default(),
+            text: HWND::default(),
+            field: None,
+            composer: Vec::new(),
+            buttons: Vec::new(),
+            now: None,
+            shown: false,
+            wants: false,
+            lines: 1,
+            most: 0,
+            at: None,
+        }
     }
 
     /// Makes it say what `bubble` says, `unit` pixels to a point, its text at most `most` pixels high. True: it is a new one.
@@ -97,11 +117,12 @@ impl Speech {
     /// Makes the field and the buttons anew, and puts everything in.
     fn make(&mut self, bubble: &Bubble, unit: f32, most: i32) {
         self.composer.iter().for_each(|button| self.tell_tip(TTM_DELTOOLW, *button, ""));
-        for part in self.field.take().into_iter().chain(self.composer.drain(..)).chain(self.buttons.drain(..)) {
+        let texts = [self.mine, self.text].into_iter().filter(|text| !text.is_invalid());
+        for part in texts.chain(self.field.take()).chain(self.composer.drain(..)).chain(self.buttons.drain(..)) {
             let _ = unsafe { DestroyWindow(part) };
         }
         let sheet = Sheet::new(unit);
-        let (font, wide) = (sheet.look.font, sheet.writes_wide());
+        let (font, tip_font) = (sheet.look.font, sheet.look.tip_font);
         // The fonts of the one before go with it, after the parts that used them.
         SHEET.set(Some(sheet));
         let button = |words: &str, id: usize| {
@@ -109,17 +130,22 @@ impl Speech {
             BUTTON_DOES.set(take_over(window, a_button));
             window
         };
+        let text = |id: usize| {
+            let window = child(self.inside, w!("EDIT"), "", (ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY) as u32, id, font);
+            FIELD_DOES.set(take_over(window, a_text));
+            unsafe { SendMessageW(window, EM_LIMITTEXT, None, None) };
+            window
+        };
+        (self.mine, self.text) = (text(THE_MINE), text(THE_TEXT));
         self.buttons = bubble.buttons.iter().enumerate().map(|(at, words)| button(words, FIRST + at)).collect();
         if bubble.hint.is_some() {
             self.composer = (0..MOST).map(|at| button("", COMPOSER + at)).collect();
             let window = child(self.inside, w!("EDIT"), &bubble.draft, (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32, THE_FIELD, font);
             FIELD_DOES.set(take_over(window, a_field));
-            // How many lines its text has depends on that; lower than a line it counts them wrong.
-            let _ = unsafe { SetWindowPos(window, None, 0, 0, wide, wide, SWP_NOZORDER | SWP_NOACTIVATE) };
             self.field = Some(window);
             self.composer.iter().for_each(|button| self.tell_tip(TTM_ADDTOOLW, *button, ""));
         }
-        unsafe { SendMessageW(self.tip, WM_SETFONT, Some(WPARAM(font.0 as usize)), None) };
+        unsafe { SendMessageW(self.tip, WM_SETFONT, Some(WPARAM(tip_font.0 as usize)), None) };
         (self.most, self.now, self.at) = (most, Some((bubble.clone(), unit)), None);
         self.fill();
     }
@@ -140,15 +166,22 @@ impl Speech {
     fn fill(&mut self) {
         let Some((Bubble { mine, text, thinks, hint, .. }, _)) = &self.now else { return };
         let waits = *thinks && text.is_empty();
+        let (mine, words) = (mine.trim_end(), if waits { "Thinking…" } else { text.trim_end() });
         let units = |text: &str| text.replace('\r', "").encode_utf16().collect::<Vec<u16>>();
-        let words = units(if waits { "Thinking…" } else { text });
-        SHEET.with_borrow_mut(|sheet| {
-            let Some(sheet) = sheet else { return };
-            if !words.starts_with(&sheet.text) {
-                sheet.rewind();
-            }
-            (sheet.mine, sheet.text, sheet.waits, sheet.hint) = (units(mine), words, waits, units(hint.as_deref().unwrap_or_default()));
+        let (mine_now, words_now) = (units(mine), units(words));
+        let before = SHEET.with_borrow_mut(|sheet| {
+            let sheet = sheet.as_mut()?;
+            (sheet.waits, sheet.hint) = (waits, units(hint.as_deref().unwrap_or_default()));
+            Some((std::mem::replace(&mut sheet.mine, mine_now.clone()), std::mem::replace(&mut sheet.text, words_now.clone())))
         });
+        let Some((mine_before, words_before)) = before else { return };
+        if mine_before != mine_now {
+            let _ = unsafe { SetWindowTextW(self.mine, &lines_as_windows_has_them(mine)) };
+        }
+        match words_now.strip_prefix(&words_before[..]).filter(|_| !words_before.is_empty()) {
+            Some(more) => say_more(self.text, &String::from_utf16_lossy(more)),
+            None => drop(unsafe { SetWindowTextW(self.text, &lines_as_windows_has_them(words)) }),
+        }
         self.sign();
         self.arrange();
     }
@@ -197,12 +230,24 @@ impl Speech {
 
     /// Puts everything in its place.
     fn arrange(&mut self) {
-        self.lines = self.field.map_or(1, lines);
         let words: Vec<Vec<u16>> = self.buttons.iter().map(|button| label(*button)).collect();
+        let wide = SHEET.with_borrow(|sheet| sheet.as_ref().map(|sheet| (sheet.wide(self.field.is_some(), &words), sheet.line)));
+        let Some(((mine, text, writes), line)) = wide else { return };
+        // How many lines a text has depends on its width; where it is lower than one Windows counts them wrong.
+        let counted = |window: HWND, wide: i32| unsafe {
+            let mut now = RECT::default();
+            let _ = GetClientRect(window, &mut now);
+            if now.right != wide || now.bottom < line {
+                let _ = SetWindowPos(window, None, 0, 0, wide, now.bottom.max(wide), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+            }
+            lines(window)
+        };
+        let (mine, text) = (counted(self.mine, mine), counted(self.text, text));
+        self.lines = self.field.map_or(1, |field| counted(field, writes));
         let arranged = SHEET.with_borrow_mut(|sheet| {
             let sheet = sheet.as_mut()?;
             let before = (sheet.layout.width, sheet.layout.height);
-            sheet.arrange(self.field.map(|_| self.lines), &words, self.most);
+            sheet.arrange(mine, text, self.field.map(|_| self.lines), &words, self.most);
             Some((before, sheet.layout.clone()))
         });
         let Some((before, layout)) = arranged else { return };
@@ -211,9 +256,12 @@ impl Speech {
         };
         self.buttons.iter().zip(&layout.buttons).for_each(|(button, at)| put(*button, at));
         self.composer.iter().zip(&layout.signs).for_each(|(button, at)| put(*button, at));
+        put(self.mine, &layout.said);
+        put(self.text, &layout.text);
         if let Some(field) = self.field {
             put(field, &layout.writes);
         }
+        see_scrolled(self.text);
         if before != (layout.width, layout.height) {
             self.at = None;
         }
@@ -430,8 +478,44 @@ fn lines_as_windows_has_them(text: &str) -> HSTRING {
     HSTRING::from(text.replace('\n', "\r\n"))
 }
 
+/// Adds to his words; what somebody selected in them, and where he is, stays.
+fn say_more(text: HWND, more: &str) {
+    if more.is_empty() {
+        return;
+    }
+    let more = lines_as_windows_has_them(more);
+    unsafe {
+        let (from, to) = selected(text);
+        let first = SendMessageW(text, EM_GETFIRSTVISIBLELINE, None, None).0;
+        SendMessageW(text, WM_SETREDRAW, Some(WPARAM(0)), None);
+        select(text, i32::MAX as usize, i32::MAX as usize);
+        SendMessageW(text, EM_REPLACESEL, None, Some(LPARAM(more.as_ptr() as isize)));
+        select(text, from, to);
+        let now = SendMessageW(text, EM_GETFIRSTVISIBLELINE, None, None).0;
+        SendMessageW(text, EM_LINESCROLL, None, Some(LPARAM(first - now)));
+        SendMessageW(text, WM_SETREDRAW, Some(WPARAM(1)), None);
+        let _ = InvalidateRect(Some(text), None, true);
+    }
+}
+
+fn selected(text: HWND) -> (usize, usize) {
+    let (mut from, mut to) = (0u32, 0u32);
+    unsafe { SendMessageW(text, EM_GETSEL, Some(WPARAM(&raw mut from as usize)), Some(LPARAM(&raw mut to as isize))) };
+    (from as usize, to as usize)
+}
+
+fn select(text: HWND, from: usize, to: usize) {
+    unsafe { SendMessageW(text, EM_SETSEL, Some(WPARAM(from)), Some(LPARAM(to as isize))) };
+}
+
+/// Has the bar beside his words show where they are.
+fn see_scrolled(text: HWND) {
+    let first = unsafe { SendMessageW(text, EM_GETFIRSTVISIBLELINE, None, None) }.0 as i32;
+    SHEET.with_borrow_mut(|sheet| sheet.iter_mut().for_each(|sheet| sheet.scrolled_to(first)));
+}
+
 fn to_the_end(field: HWND) {
-    unsafe { SendMessageW(field, EM_SETSEL, Some(WPARAM(i32::MAX as usize)), Some(LPARAM(i32::MAX as isize))) };
+    select(field, i32::MAX as usize, i32::MAX as usize);
     to_the_caret(field);
 }
 
@@ -474,15 +558,18 @@ unsafe extern "system" fn inside(window: HWND, message: u32, first: WPARAM, seco
         WM_ERASEBKGND => return LRESULT(1),
         // A click on a button, on words or beside them leaves the keyboard where it is.
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
-        WM_CTLCOLOREDIT => {
+        // The field, and what can only be read.
+        WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC => {
+            let is_his = unsafe { GetDlgCtrlID(HWND(second.0 as _)) } as usize == THE_TEXT;
             let brush = SHEET.with_borrow(|sheet| {
-                let look = &sheet.as_ref()?.look;
+                let Sheet { look, waits, .. } = sheet.as_ref()?;
+                let (ground, brush) = if is_his { (look.ground, look.ground_brush) } else { (look.box_, look.box_brush) };
                 let dc = HDC(first.0 as _);
                 unsafe {
-                    SetTextColor(dc, gdi(look.ink));
-                    SetBkColor(dc, gdi(look.box_));
+                    SetTextColor(dc, gdi(if is_his && *waits { look.pale } else { look.ink }));
+                    SetBkColor(dc, gdi(ground));
                 }
-                Some(look.brush)
+                Some(brush)
             });
             return LRESULT(brush.map_or(0, |brush| brush.0 as isize));
         }
@@ -494,9 +581,11 @@ unsafe extern "system" fn inside(window: HWND, message: u32, first: WPARAM, seco
             (button, BN_CLICKED) if button >= COMPOSER => did(Did::Pressed(button - COMPOSER)),
             _ => {}
         },
+        // Beside his words.
         WM_MOUSEWHEEL => {
-            SHEET.with_borrow_mut(|sheet| sheet.iter_mut().for_each(|sheet| sheet.scroll(i32::from((first.0 >> 16) as i16))));
-            let _ = unsafe { InvalidateRect(Some(window), None, false) };
+            if let Ok(text) = unsafe { GetDlgItem(Some(window), THE_TEXT as i32) } {
+                scroll(text, first);
+            }
         }
         WM_DPICHANGED => {}
         _ => return unsafe { DefWindowProcW(window, message, first, second) },
@@ -521,20 +610,79 @@ fn draw_button(item: &DRAWITEMSTRUCT) {
     });
 }
 
+/// The wheel turned over a text, as `WM_MOUSEWHEEL` says it.
+fn scroll(text: HWND, turned: WPARAM) {
+    let lines = -i32::from((turned.0 >> 16) as i16) * 3 / 120;
+    unsafe { SendMessageW(text, EM_LINESCROLL, None, Some(LPARAM(lines as isize))) };
+    moved(text);
+}
+
+/// A text may begin with another line now: his has a bar beside it.
+fn moved(text: HWND) {
+    unsafe {
+        if GetDlgCtrlID(text) as usize == THE_TEXT {
+            see_scrolled(text);
+            let _ = InvalidateRect(GetParent(text).ok(), None, false);
+        }
+    }
+}
+
+/// Who clicks here wants to write, or to select something: Windows brings the bubble to the front with the click itself.
+fn comes_to_the_front(window: HWND) -> LRESULT {
+    unsafe {
+        let (front, top) = (GetForegroundWindow(), GetAncestor(window, GA_ROOT));
+        if front != top {
+            BEFORE.set(front);
+        }
+    }
+    LRESULT(MA_ACTIVATE as isize)
+}
+
+/// A text that can only be read, and copied.
+unsafe extern "system" fn a_text(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> LRESULT {
+    match message {
+        WM_MOUSEACTIVATE => return comes_to_the_front(window),
+        WM_MOUSEWHEEL => {
+            scroll(window, first);
+            return LRESULT(0);
+        }
+        _ => {}
+    }
+    let answer = unsafe { CallWindowProcW(FIELD_DOES.get(), window, message, first, second) };
+    match message {
+        // Nobody writes here.
+        WM_SETFOCUS => drop(unsafe { HideCaret(Some(window)) }),
+        // Somebody selects more than is to be seen.
+        WM_MOUSEMOVE if first.0 & 1 != 0 => moved(window),
+        WM_TIMER | WM_KEYDOWN => moved(window),
+        _ => {}
+    }
+    answer
+}
+
+/// Takes away the word before the cursor, or what is selected.
+fn take_word_away(field: HWND) {
+    let (from, to) = selected(field);
+    if from == to {
+        let mut units = vec![0; unsafe { GetWindowTextLengthW(field) } as usize + 1];
+        unsafe { GetWindowTextW(field, &mut units) };
+        let is_space = |unit: &u16| char::from_u32(u32::from(*unit)).is_some_and(char::is_whitespace);
+        let before = &units[..from.min(units.len())];
+        let end = before.iter().rposition(|unit| !is_space(unit)).map_or(0, |last| last + 1);
+        select(field, before[..end].iter().rposition(is_space).map_or(0, |space| space + 1), to);
+    }
+    // 1: it can be undone.
+    unsafe { SendMessageW(field, EM_REPLACESEL, Some(WPARAM(1)), Some(LPARAM(w!("").0 as isize))) };
+}
+
 unsafe extern "system" fn a_field(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> LRESULT {
     match message {
-        // Whoever clicks here wants to write. Windows brings the bubble to the front with the click itself.
-        WM_MOUSEACTIVATE => {
-            unsafe {
-                let (front, top) = (GetForegroundWindow(), GetAncestor(window, GA_ROOT));
-                if front != top {
-                    BEFORE.set(front);
-                }
-            }
-            return LRESULT(MA_ACTIVATE as isize);
+        WM_MOUSEACTIVATE => return comes_to_the_front(window),
+        // Ctrl+Backspace, for which Windows would write a box.
+        WM_CHAR if first.0 == 0x7f => {
+            take_word_away(window);
+            return LRESULT(0);
         }
-        // Ctrl+Backspace, which would write a box.
-        WM_CHAR if first.0 == 0x7f => return LRESULT(0),
         _ => {}
     }
     let answer = unsafe { CallWindowProcW(FIELD_DOES.get(), window, message, first, second) };
