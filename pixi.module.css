@@ -1,135 +1,251 @@
-.view {
-	box-sizing: border-box;
-	width: 100%;
-	max-width: 40rem;
-	margin-inline: auto;
-	padding: var(--semantic-dimension-space-padding-medium);
+.page {
+	inline-size: 100%;
+	container: pixi / inline-size;
 }
-/* He stays where he is while what there is to choose scrolls away below him. */
-.top {
-	position: sticky;
-	top: 0;
+.view {
+	--wall: light-dark(
+		color-mix(in oklab, var(--pixi-yellow) 16%, var(--semantic-color-background-canvas)),
+		color-mix(in oklab, var(--pixi-yellow) 7%, var(--semantic-color-background-canvas))
+	);
+	--floor: light-dark(
+		color-mix(in oklab, var(--pixi-yellow) 30%, var(--semantic-color-background-canvas)),
+		color-mix(in oklab, var(--pixi-yellow) 15%, var(--semantic-color-background-canvas))
+	);
+
+	display: grid;
+	--tall: clamp(11rem, 30vh, 20rem);
+
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-block-end: var(--semantic-dimension-space-padding-x-large);
+}
+.him {
+	min-inline-size: 0;
+}
+.scene {
+	position: relative;
+	overflow: hidden;
+	background: linear-gradient(to top, var(--floor) calc(var(--tall) * 0.28), var(--wall) 0);
+	border-radius: var(--semantic-dimension-radius-medium);
+}
+/* What he says stands above him, as on the desktop: the picture grows for it. */
+.said {
+	display: flex;
+	justify-content: center;
+	padding-inline: var(--semantic-dimension-space-padding-xxx-large);
+}
+.bubble {
+	position: relative;
 	z-index: 1;
-	padding-bottom: var(--semantic-dimension-space-gap-small);
+	max-inline-size: 26rem;
+	margin-block: var(--semantic-dimension-space-padding-large) calc(-0.12 * var(--tall));
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-medium);
+	font: var(--semantic-typography-ui-primary);
 	background: var(--semantic-color-background-canvas);
+	border-radius: 14px;
+}
+.bubble::after {
+	position: absolute;
+	inset-block-start: calc(100% - 7px);
+	inset-inline-start: calc(50% - 7px);
+	inline-size: 14px;
+	block-size: 14px;
+	content: "";
+	background: inherit;
+	transform: rotate(45deg);
+}
+.bubble[data-quiet] {
+	color: var(--semantic-color-text-secondary);
+}
+.bubble:not([data-quiet]) {
+	padding-inline-end: var(--semantic-dimension-space-padding-xxx-large);
+}
+.words {
+	max-block-size: min(9.5rem, 24vh);
+	overflow-y: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+}
+.close {
+	position: absolute;
+	inset-block-start: 4px;
+	inset-inline-end: 4px;
 }
 .stage {
+	position: relative;
 	display: block;
-	width: min(100%, 20rem, 34vh);
-	aspect-ratio: 1;
-	/* Above him and below him there is room for his hops. */
-	margin: -8% auto -10%;
+	inline-size: 100%;
+	block-size: var(--tall);
+	padding: 0;
+	overflow: hidden;
 	cursor: pointer;
+	background: none;
+	border: 0;
 	-webkit-tap-highlight-color: transparent;
 }
-.choices {
-	width: 100%;
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+.stage:focus-visible,
+.tile:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-halo));
+}
+/* The picture's edges are his room to hop: some of it is cut off here. */
+.picture {
+	position: absolute;
+	inset-block-start: -26%;
+	inset-inline-start: 50%;
+	block-size: 156%;
+	aspect-ratio: 1;
+	transform: translateX(-50%);
+}
+.mood {
+	position: absolute;
+	inset-block-end: var(--semantic-dimension-space-padding-small);
+	inset-inline: 0;
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-primary);
+	text-align: center;
+}
+.undo {
+	position: absolute;
+	inset-block-start: var(--semantic-dimension-space-padding-small);
+	inset-inline-end: var(--semantic-dimension-space-padding-small);
+}
+.place {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-small);
+	align-items: center;
+	justify-content: center;
+	padding-block-start: var(--semantic-dimension-space-padding-x-small);
+	font: var(--semantic-typography-ui-primary);
+	text-align: center;
+}
+.quiet {
+	color: var(--semantic-color-text-secondary);
+}
+.moves {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+.rest {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	min-inline-size: 0;
+}
+.shelf {
+	display: flex;
+	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-small);
 }
-.choice {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	min-width: 0;
-	padding: 0 4px 8px;
+.tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(4.25rem, 1fr));
+	gap: 2px;
+}
+.tile {
+	position: relative;
+	aspect-ratio: 1;
+	min-inline-size: 0;
+	padding: 0;
 	overflow: hidden;
-	font: inherit;
-	color: var(--semantic-color-text-primary);
 	cursor: pointer;
 	background: none;
-	border: 1px solid var(--semantic-color-border-primary);
-	border-radius: 12px;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-medium);
+	-webkit-tap-highlight-color: transparent;
 }
-.choice:hover {
-	background: rgb(128 128 128 / 10%);
+@media (hover: hover) {
+	.tile:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
 }
-.choice[aria-pressed="true"] {
-	border-color: currentcolor;
-	box-shadow: inset 0 0 0 1px currentcolor;
+.tile[aria-pressed="true"] {
+	background: var(--floor);
+	box-shadow: inset 0 0 0 2px var(--pixi-red);
 }
-.choice:disabled {
-	cursor: default;
-	opacity: 0.6;
-}
-.name {
-	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+/* The same in forced colours, where no shadow is drawn. */
+@media (forced-colors: active) {
+	.tile[aria-pressed="true"] {
+		border: 2px solid Highlight;
+	}
 }
 .portrait {
-	/* The picture's edges are his room to move: cut off here. */
-	width: 150%;
-	max-width: 10.5rem;
-	aspect-ratio: 1;
-	margin: -22% 0 -26%;
+	position: absolute;
+	inset-block-start: -36%;
+	inset-inline-start: -33%;
+	inline-size: 166%;
+	block-size: 166%;
 	pointer-events: none;
 }
-.colour {
-	width: 44px;
-	height: 44px;
-	padding: 4px;
-	cursor: pointer;
-	background: none;
-	border: 1px solid var(--semantic-color-border-primary);
-	border-radius: 12px;
-}
-.dots {
+.line {
 	display: flex;
-	gap: 6px;
-	justify-content: center;
-	padding: 12px 0 8px;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-small);
+	align-items: center;
+	min-block-size: var(--semantic-dimension-size-medium);
+	font: var(--semantic-typography-ui-primary);
 }
-.dot {
-	width: 20px;
-	height: 20px;
-	border-radius: 6px;
+.line:has(> .grow:empty:only-child) {
+	display: none;
 }
-.save {
+.grow {
 	flex: 1;
-	min-width: 8rem;
+	min-inline-size: 6rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
-.middle {
-	justify-content: center;
-}
-.tabs {
-	flex-shrink: 0;
-	align-self: center;
-	max-width: 100%;
-	overflow-x: auto;
-}
-.own {
-	position: relative;
-	display: grid;
-}
-.forget {
-	position: absolute;
-	top: 2px;
-	right: 2px;
-}
-.asked {
-	position: absolute;
-	inset: 1px;
+.manner {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
-	align-items: center;
-	justify-content: center;
-	padding: 4px;
-	text-align: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+.label {
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: var(--semantic-font-weight-ui-selected);
+	color: var(--semantic-color-text-secondary);
+}
+/* As tall as the text; a browser that can't has it scroll. */
+.text {
+	box-sizing: border-box;
+	inline-size: 100%;
+	min-block-size: 6rem;
+	resize: none;
+	field-sizing: content;
+}
+@supports not (field-sizing: content) {
+	.text {
+		block-size: 18rem;
+	}
+}
+/* Asking him stays in reach while the page scrolls below it. */
+.dock {
+	position: sticky;
+	inset-block-end: 0;
+	z-index: 2;
 	background: var(--semantic-color-background-canvas);
-	border-radius: 12px;
+	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
 }
-/* Scrolled to, as with the Tab key, it stops below what stays at the top. */
-.aloud {
-	scroll-margin-top: 30rem;
+/* A phone's view is drawn to its edges. */
+.view[data-narrow] .scene {
+	border-radius: 0;
 }
-.aloud * {
-	scroll-margin-top: 30rem;
+.view[data-narrow] :is(.place, .rest) {
+	padding-inline: var(--semantic-dimension-space-padding-medium);
 }
+@container pixi (min-width: 38rem) {
+	.view {
+		--tall: clamp(12rem, min(44vh, 38cqi), 26rem);
 
-.where {
-	text-align: center;
+		grid-template-columns: minmax(15rem, 2fr) minmax(0, 3fr);
+		gap: var(--semantic-dimension-space-gap-x-large);
+		max-inline-size: 62rem;
+		margin-inline: auto;
+	}
+	.him {
+		position: sticky;
+		top: 0;
+		align-self: start;
+	}
 }

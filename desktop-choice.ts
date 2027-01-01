@@ -27,14 +27,22 @@ export type Where =
 export function whereTo(rows: readonly Static<typeof MachineRow>[], { usual, systems }: Static<typeof Looked>): Where {
 	// One nobody could look at yet may well have a desktop: Pi says itself when it can't be reached.
 	if (usual !== "none") return { kind: "usual" };
-	const desktops = rows.filter(mayWork).flatMap(({ machine, name }): Desktop[] => {
+	const desktops = desktopsOf(rows, { systems });
+	const [first, ...others] = desktops;
+	if (first === undefined) return { kind: "none" };
+	return others.length === 0 && !first.isOffline ? { kind: "one", desktop: first } : { kind: "ask", desktops };
+}
+
+/** The computers among `rows` he can be seen on. */
+export function desktopsOf(
+	rows: readonly Static<typeof MachineRow>[],
+	{ systems }: Pick<Static<typeof Looked>, "systems">,
+): Desktop[] {
+	return rows.filter(mayWork).flatMap(({ machine, name }) => {
 		const found = systems.find((one) => one.machine === machine);
 		if (found === undefined || found.system === "none" || found.system === "unknown") return [];
 		return [{ machine, name, system: found.system, isOffline: found.isOffline }];
 	});
-	const [first, ...others] = desktops;
-	if (first === undefined) return { kind: "none" };
-	return others.length === 0 && !first.isOffline ? { kind: "one", desktop: first } : { kind: "ask", desktops };
 }
 
 /** Whether whoever makes the session may use that machine and its own agent may work there. */

@@ -12,12 +12,30 @@ import styles from "./pixi.module.css";
 const POSE_MS = 1000 / 12;
 /** Left alone so long he holds still, but for a blink. */
 const RESTS_MS = 20_000;
-const WAVES_MS = 1600;
 /** The most pixels each way: more is not seen and costs a phone. */
 const SIDE_MAX = 640;
 
-/** Him in `look`, in `pose`; `label` for those who can't see him. */
-export function Stage({ look, pose, label }: { readonly look: LookData; readonly pose: Pose; readonly label: string }) {
+/** The moods a press goes through, and how long one is shown. */
+const MOODS = ["happy", "love", "surprised", "think", "sad", "angry", "sleepy", "sleep", "held"] as const;
+const MOOD_MS = 6000;
+
+/** Him in `look`; pressed, he shows another mood. `label` for those who can't see him. */
+export function Stage(props: {
+	readonly look: LookData;
+	readonly label: string;
+	readonly say: (mood: (typeof MOODS)[number]) => string;
+	/** What he does while nobody asks for a mood. */
+	readonly does: Pose;
+}) {
+	const { look, label, say, does } = props;
+	const [mood, setMood] = useState<number>();
+	const turn = useRef(-1);
+	const pose: Pose = mood === undefined ? does : MOODS[mood]!;
+	useEffect(() => {
+		if (mood === undefined) return;
+		const timer = setTimeout(() => setMood(undefined), MOOD_MS);
+		return () => clearTimeout(timer);
+	}, [mood]);
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const [drawing, setDrawing] = useState<Drawing>();
 	const isShown = usePaneShown();
@@ -26,7 +44,6 @@ export function Stage({ look, pose, label }: { readonly look: LookData; readonly
 		y: 0,
 		to: [0, 0],
 		wakesUntil: 0,
-		wavesUntil: 0,
 		blinkAt: 0,
 		fresh: true,
 		isDressed: false,
@@ -66,9 +83,8 @@ export function Stage({ look, pose, label }: { readonly look: LookData; readonly
 		const isStill = matchMedia("(prefers-reduced-motion: reduce)").matches;
 		const side = Math.min(Math.round(element.clientWidth * devicePixelRatio), SIDE_MAX);
 		if (side === 0) return;
-		const shows = time < him.wavesUntil ? "wave" : pose;
 		const moment = {
-			pose: shows,
+			pose,
 			t: isStill ? 0.45 : time / 1000,
 			look: [him.x, him.y] as const,
 			blink: isBlinking && !isStill ? 1 : 0,
@@ -77,7 +93,7 @@ export function Stage({ look, pose, label }: { readonly look: LookData; readonly
 		him.fresh = false;
 		if (element.width !== side) element.width = element.height = side;
 		element.getContext("2d")?.putImageData(new ImageData(pixels, side, side), 0, 0);
-		element.dataset.pixiDrawn = shows;
+		element.dataset.pixiDrawn = pose;
 	});
 	useEffect(() => {
 		if (!isShown) return;
@@ -97,17 +113,21 @@ export function Stage({ look, pose, label }: { readonly look: LookData; readonly
 		};
 	}, [isShown]);
 	return (
-		<canvas
+		<button
 			aria-label={label}
 			className={styles.stage}
-			data-pixi-stage=""
+			data-pixi-stage-press=""
 			onClick={() => {
-				now.current.wakesUntil = performance.now() + RESTS_MS;
-				now.current.wavesUntil = performance.now() + WAVES_MS;
+				turn.current = (turn.current + 1) % MOODS.length;
+				setMood(turn.current);
 			}}
-			ref={canvas}
-			role="img"
-		/>
+			type="button"
+		>
+			<canvas aria-hidden="true" className={styles.picture} data-pixi-stage="" ref={canvas} />
+			<span aria-live="polite" className={styles.mood}>
+				{mood === undefined ? "" : say(MOODS[mood]!)}
+			</span>
+		</button>
 	);
 }
 
