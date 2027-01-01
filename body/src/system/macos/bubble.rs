@@ -34,8 +34,11 @@ const INNER: CGFloat = 10.0;
 /// What the person said is no wider than that.
 const MINE: CGFloat = 240.0;
 
-/// The most buttons a composer has.
+/// The most buttons a composer has, and the most lines of what he does on the side.
 const MOST: usize = 4;
+const ASIDES: usize = 4;
+/// The height of such a line, and its button's square.
+const ASIDE: CGFloat = 22.0;
 
 /// The bubble on the screen.
 pub struct Shown {
@@ -52,6 +55,8 @@ pub struct Shown {
     /// The composer's: always the same few, hidden where there are fewer.
     composer: Vec<Retained<NSButton>>,
     signs: Vec<Sign>,
+    /// What he does on the side: always the same few lines with their buttons, hidden where there are fewer.
+    asides: Vec<(Retained<NSTextField>, Retained<NSButton>)>,
     dark: bool,
     now: Bubble,
 }
@@ -117,6 +122,23 @@ impl Shown {
             })
             .collect();
 
+        let asides = (0..ASIDES)
+            .map(|at| {
+                let line = NSTextField::labelWithString(&NSString::new(), mtm);
+                line.setFont(Some(&NSFont::systemFontOfSize(13.0)));
+                line.setTextColor(Some(&NSColor::secondaryLabelColor()));
+                line.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
+                back.addSubview(&line);
+                let stop = button("", sel!(stops:));
+                stop.setTag(at as isize);
+                stop.setImage(picture(Icon::Stop, if dark { 0xa0a0a0 } else { 0x707070 }, 0.0).as_deref());
+                let title = NSString::from_str("Stop this");
+                stop.setToolTip(Some(&title));
+                stop.setAccessibilityLabel(Some(&title));
+                (line, stop)
+            })
+            .collect();
+
         let panel = Panel::new(mtm, NSSize::new(WIDE, WIDE), LEVEL + 1);
         panel.setHasShadow(true);
         panel.setBecomesKeyOnlyIfNeeded(true);
@@ -125,7 +147,7 @@ impl Shown {
         let options = NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::ActiveAlways | NSTrackingAreaOptions::InVisibleRect;
         let area = unsafe { NSTrackingArea::initWithRect_options_owner_userInfo(NSTrackingArea::alloc(), NSRect::ZERO, options, Some(target), None) };
         back.addTrackingArea(&area);
-        let mut shown = Shown { id: bubble.id, panel, field, hovered: false, size: NSSize::ZERO, back, mine, label: words, buttons, composer, signs: Vec::new(), dark, now: bubble.clone() };
+        let mut shown = Shown { id: bubble.id, panel, field, hovered: false, size: NSSize::ZERO, back, mine, label: words, buttons, composer, signs: Vec::new(), asides, dark, now: bubble.clone() };
         shown.fill();
         shown
     }
@@ -172,8 +194,25 @@ impl Shown {
         if let (Some(field), Some(hint)) = (&self.field, hint) {
             field.setPlaceholderString(Some(&NSString::from_str(hint)));
         }
+        let all = &self.now.asides;
+        for (at, (line, stop)) in self.asides.iter().enumerate() {
+            let text = match all.get(at) {
+                // The last line counts what has no line of its own.
+                Some(_) if at + 1 == ASIDES && all.len() > ASIDES => format!("and {} more", all.len() - at),
+                Some((_, text)) => text.clone(),
+                None => String::new(),
+            };
+            line.setHidden(text.is_empty());
+            stop.setHidden(text.is_empty() || at + 1 == ASIDES && all.len() > ASIDES);
+            line.setStringValue(&NSString::from_str(&text));
+        }
         self.sign();
         self.lay_out();
+    }
+
+    /// What the button at `tag` beside a line stops.
+    pub fn aside(&self, tag: isize) -> Option<String> {
+        self.now.asides.get(usize::try_from(tag).ok()?).map(|(id, _)| id.clone())
     }
 
     /// Gives the composer's buttons their signs; `Send` waits for something to send.
@@ -214,7 +253,7 @@ impl Shown {
         let words: Vec<CGFloat> = self.buttons.iter().map(|b| (b.intrinsicContentSize().width + BESIDE * 2.0).ceil()).collect();
         let row = words.iter().sum::<CGFloat>() + 8.0 * (words.len().max(1) - 1) as CGFloat;
         let text = (!self.label.isHidden()).then(|| tall(&self.label, WIDE, TEXT_LINES));
-        let wide = if self.field.is_some() { WIDE } else { text.map_or(0.0, |t| t.width).max(row).min(WIDE) };
+        let wide = if self.field.is_some() || !self.now.asides.is_empty() { WIDE } else { text.map_or(0.0, |t| t.width).max(row).min(WIDE) };
         let mut boxes = Vec::new();
 
         if let Some(mine) = Some(&self.mine).filter(|mine| !mine.isHidden()) {
@@ -239,6 +278,15 @@ impl Shown {
             } else {
                 x += own + 8.0;
             }
+        }
+        for (line, stop) in self.asides.iter().filter(|(line, _)| !line.isHidden()) {
+            let room = if stop.isHidden() { 0.0 } else { ASIDE };
+            line.setFrame(place(left - 2.0, top + 2.0, wide - room, ASIDE - 4.0));
+            stop.setFrame(place(left + wide - ASIDE, top, ASIDE, ASIDE));
+            top += ASIDE;
+        }
+        if !self.now.asides.is_empty() {
+            top += GAP - 4.0;
         }
         if let Some(field) = &self.field {
             let height = tall(field, wide - INNER * 2.0, FIELD_LINES).height;

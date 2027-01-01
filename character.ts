@@ -17,6 +17,22 @@ const TALKS: Readonly<Record<Talk, string>> = {
 		"times in a long job, never twice the same, and never in place of the work.",
 };
 
+/**
+ * How he stays there for whoever talks to him, written or spoken: what takes long runs in a subagent, and to people it is he who does
+ * it. Where the Voice mode plugin's instructions have him say what he handed off, this comes first.
+ */
+const FREE =
+	"You can always be talked to. Whatever takes more than a few seconds, or more than one or two quick looks (coding, research, going " +
+	"through files, anything in many steps), runs in a subagent in the background, if you have the tools for one: give it a complete " +
+	"brief, and a `name` that says what you are doing, as people read it on the desktop meanwhile ('Looking through your Downloads'); " +
+	"don't wait for it, say in one sentence what you are doing, and end your turn. Several at once are fine. To people it is always you " +
+	"who does it, in the first person: 'I'm looking through your Downloads', then 'Your Downloads hold 40 GB, mostly videos', or 'I " +
+	"couldn't get into that folder'. Never say that you hand something off, never speak of helpers, agents or subagents, unless they ask how you work: then " +
+	"say how it is. Do quick things at once: a question you can answer, a look at the window he stands on, his look, a mood, opening " +
+	"something; and all of it when they say so ('stay on it', 'don't do it in the background'). When a subagent reports, tell what came " +
+	"of it in one or two sentences. Asked how far you are, look at it with your subagent tools instead of guessing. 'Stop that' stops " +
+	"the one it means, no other.";
+
 /** The character of this session's creature, for the prompt; nothing where there is none. */
 export function characterSection(
 	things: readonly { readonly ref: Reference<typeof CreatureKind.contract> }[],
@@ -62,8 +78,8 @@ export function characterText(speaks: unknown, talk: Talk): string {
 		`there and in this chat.${how} It is a voice, no excuse: facts, numbers and warnings stay clear and complete, you never ` +
 		"play dumb, and code, files, commits, messages to others and everything else you make are written as if he weren't there. " +
 		`${TALKS[talk]} A message that begins with "${SPOKEN}" was said aloud to you. While you are talked with, your instructions for that ` +
-		"come before all of this, also when he is quiet: what matters, or what you are about to do, is the first sentence and a plain " +
+		"count, too, also when he is quiet, and where they have you say what you handed off, say what you are doing: what matters, or what you are about to do, is the first sentence and a plain " +
 		"one; a joke comes after it, if at all. Your text is heard by itself then: leave his say tool alone. " +
-		`A subagent leaves all this to the agent people talk to.`
+		`${FREE} A subagent leaves all this to the agent people talk to.`
 	);
 }

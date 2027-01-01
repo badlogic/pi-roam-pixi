@@ -64,6 +64,9 @@ export const DeskWindow = obj({ window: num(), app: str(), title: str(), frame: 
 /** A window he sees (see `DeskWindow`). */
 export type DeskWindow = Static<typeof DeskWindow>;
 
+/** The window he was set down on, whose program it is, and where in the window he was let go. */
+export type DroppedOn = DeskWindow & { readonly pid: number; readonly at: readonly [number, number] };
+
 /** What a body tells by itself. A program of ours wrote it, checked for its hash before it was started. */
 export type BodyEvent =
 	/** `hushed`: somebody stopped what he said aloud, or nobody can hear him now. */
@@ -75,6 +78,8 @@ export type BodyEvent =
 			readonly mic: boolean;
 			readonly voice: boolean;
 	  }
+	/** Somebody stopped what he does on the side. */
+	| { readonly event: "stopped"; readonly id: string }
 	/** What became of the microphone. */
 	| { readonly event: "mic"; readonly is: "closed" | "asks" | "open" | "denied" | "missing" }
 	| { readonly event: "said"; readonly text: string }
@@ -85,7 +90,8 @@ export type BodyEvent =
 			readonly text?: string;
 			readonly closed?: true;
 	  }
-	| { readonly event: "dropped"; readonly window: DeskWindow };
+	/** Somebody set him down on a window and left him there. */
+	| { readonly event: "dropped"; readonly window: DroppedOn };
 
 /** The longest words he shows. */
 export const TEXT_MAX = 2000;

@@ -57,6 +57,25 @@ pub enum Work {
     Wait,
 }
 
+/// Something he does on the side, while he can be talked to.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Aside {
+    pub id: String,
+    pub work: Work,
+    /// What it is, as a person reads it: "Looking through your Downloads".
+    pub name: String,
+    /// How long he has been at it.
+    pub seconds: f32,
+}
+
+/// How something he did on the side ended.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Ended {
+    Done,
+    Failed,
+}
+
 /// What the plugin asks of him.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(tag = "do", rename_all = "lowercase", rename_all_fields = "camelCase")]
@@ -83,6 +102,14 @@ pub enum Request {
     /// Talking and dictating: whether there is speech for it (`can`), what is on, whether the microphone is open and he is heard, and the
     /// letter that mutes the microphone meanwhile.
     Talk { can: bool, mode: Mode, mic: bool, voice: bool, key: char },
+    /// Whether he looks at the window somebody sets him down on, and tells of it.
+    Looks { on: bool },
+    /// All he does on the side now, and how what is no longer there ended; none: it was stopped, or nothing ended.
+    Aside {
+        now: Vec<Aside>,
+        #[serde(default)]
+        ended: Option<Ended>,
+    },
     /// What goes on in it now.
     Phase { phase: Phase },
     /// Dictated words for the field, in place of the last that weren't `done`.

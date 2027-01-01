@@ -57,6 +57,8 @@ pub struct Window {
     /// Empty where the system doesn't tell.
     pub title: String,
     pub frame: Rect,
+    /// The process it belongs to.
+    pub pid: u32,
 }
 
 /// The desktop at one moment.
@@ -123,7 +125,7 @@ mod tests {
     use super::*;
 
     fn window(id: u64, app: &str, title: &str, frame: Rect) -> Window {
-        Window { id, app: app.into(), title: title.into(), frame }
+        Window { id, app: app.into(), title: title.into(), frame, pid: 0 }
     }
 
     #[test]

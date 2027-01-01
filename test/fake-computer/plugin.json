@@ -1,0 +1,6 @@
+{
+	"name": "badlogic.mac-cu",
+	"version": "0.0.1",
+	"title": "Computer use (a stand-in)",
+	"description": "Pixi's tests: the Computer use plugin's object for a session's agents, answered by the test."
+}

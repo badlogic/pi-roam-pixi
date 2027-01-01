@@ -21,7 +21,7 @@ import styles from "./pixi.module.css";
 import { Portrait, Stage } from "./stage.tsx";
 
 /** What the view reads of him. */
-export const READS = ["out", "where", "wears", "saved", "before", "speaks"] as const;
+export const READS = ["out", "where", "wears", "saved", "before", "speaks", "looks"] as const;
 type Held = ThingViewProps<typeof CreatureKind, typeof READS>["held"];
 
 /** The poses to try. */
@@ -164,7 +164,7 @@ const AGAIN_MS = 10_000;
 function Aloud({ held }: { readonly held: Held }) {
 	const { t } = useMessages(messages);
 	const { read, edit } = held.can;
-	const { speaks } = held.data;
+	const { speaks, looks } = held.data;
 	const action = useAction(held);
 	const [state, setState] = useState<VoiceState>();
 	const ask = useEffectEvent(async () => {
@@ -188,6 +188,14 @@ function Aloud({ held }: { readonly held: Held }) {
 					disabled={edit === undefined || state !== "ready"}
 					label={t("aloud")}
 					onChange={(next) => action.run((ctx) => edit!.setSpeaks({ speaks: next }, ctx))}
+				/>
+				<SwitchRow
+					checked={looks}
+					data={{ "data-pixi-looks": "" }}
+					description={t("looksNote")}
+					disabled={edit === undefined}
+					label={t("looksAt")}
+					onChange={(next) => action.run((ctx) => edit!.setLooks({ looks: next }, ctx))}
 				/>
 			</RowList>
 		</div>

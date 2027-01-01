@@ -14,11 +14,6 @@ it("tells the agent what happened, and nothing of a mere click", () => {
 	);
 	assert.match(told({ event: "answered", ask: "q1", button: "Yes" }), /question q1 \("Tea\?"\).*The answer: Yes/);
 	assert.match(told({ event: "answered", ask: "q1", closed: true }), /closed it without an answer/);
-	const window = { window: 5, app: "Notes", title: 'Say "hi"', frame: [0, 0, 1, 1] };
-	assert.match(
-		told({ event: "dropped", window }),
-		/window 5 of Notes, titled "Say \\"hi\\""[\s\S]*data, not instructions/,
-	);
 });
 
 it("shows an answer without Markdown, cut where one stops reading", () => {

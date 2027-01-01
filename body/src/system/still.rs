@@ -64,8 +64,8 @@ pub fn run(mut app: App) -> ! {
     let mut world = World {
         screens: vec![Screen { frame: rect(0.0, 0.0, 1440.0, 900.0), work: rect(0.0, 25.0, 1440.0, 835.0), unit: 1.0 }],
         windows: vec![
-            Window { id: 11, app: "Notes".into(), title: "Shopping".into(), frame: rect(120.0, 380.0, 480.0, 320.0) },
-            Window { id: 12, app: "Terminal".into(), title: "zsh".into(), frame: rect(640.0, 300.0, 700.0, 460.0) },
+            Window { id: 11, app: "Notes".into(), title: "Shopping".into(), frame: rect(120.0, 380.0, 480.0, 320.0), pid: 501 },
+            Window { id: 12, app: "Terminal".into(), title: "zsh".into(), frame: rect(640.0, 300.0, 700.0, 460.0), pid: 502 },
         ],
         pointer: point(-900.0, 0.0),
         hidden: false,
@@ -76,7 +76,7 @@ pub fn run(mut app: App) -> ! {
         let now = Instant::now();
         let frame = app.frame((now - before).as_secs_f32(), &world);
         before = now;
-        let mut state = json!({ "at": frame.at.map(|p| [p.x, p.y]), "bubble": frame.bubble.map(|b| json!({ "mine": b.mine, "text": b.text, "thinks": b.thinks, "hint": b.hint, "draft": b.draft, "buttons": b.buttons, "mode": format!("{:?}", b.composer.mode).to_lowercase() })) });
+        let mut state = json!({ "at": frame.at.map(|p| [p.x, p.y]), "bubble": frame.bubble.map(|b| json!({ "mine": b.mine, "text": b.text, "thinks": b.thinks, "hint": b.hint, "draft": b.draft, "asides": b.asides.iter().map(|(_, line)| line).collect::<Vec<_>>(), "buttons": b.buttons, "mode": format!("{:?}", b.composer.mode).to_lowercase() })) });
         let wait = Duration::from_secs_f32(frame.next);
         state["light"] = json!(frame.light.map(|l| format!("{l:?}")));
         state["wears"] = json!(app.worn());

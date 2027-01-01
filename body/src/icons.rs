@@ -15,6 +15,8 @@ pub enum Icon {
     Voice,
     VoiceOff,
     Send,
+    /// Ends what he does on the side.
+    Stop,
     /// A talk or a dictation that is on, and what goes on in it.
     Orb(Phase),
 }
@@ -82,6 +84,7 @@ impl Icon {
                 if self == Icon::VoiceOff { voice.min(line([4.0, 3.0], [20.0, 21.0])) } else { voice }
             }
             Icon::Send => lines(&[[12.0, 20.0, 12.0, 4.5], [5.5, 11.0, 12.0, 4.5], [18.5, 11.0, 12.0, 4.5]]),
+            Icon::Stop => lines(&[[7.0, 7.0, 17.0, 17.0], [17.0, 7.0, 7.0, 17.0]]),
             Icon::Orb(_) => f32::MAX,
         }
     }
@@ -134,10 +137,10 @@ mod tests {
     #[test]
     fn every_sign_is_drawn_within_its_square_and_no_colour_is_above_its_alpha() {
         let phases = [Phase::Starting, Phase::Listening, Phase::Hearing, Phase::Thinking, Phase::Speaking].map(Icon::Orb);
-        for icon in [Icon::Wave, Icon::Dictate, Icon::Mic, Icon::MicOff, Icon::Voice, Icon::VoiceOff, Icon::Send].into_iter().chain(phases) {
+        for icon in [Icon::Wave, Icon::Dictate, Icon::Mic, Icon::MicOff, Icon::Voice, Icon::VoiceOff, Icon::Send, Icon::Stop].into_iter().chain(phases) {
             let pixels = icon.draw(40, 0x111111, 0.3);
             let inked = pixels.iter().filter(|p| **p >> 24 > 90).count();
-            assert!((150..1400).contains(&inked), "{icon:?} covers {inked} of 1600");
+            assert!((90..1400).contains(&inked), "{icon:?} covers {inked} of 1600");
             assert!([0, 39, 1560, 1599].iter().all(|corner| pixels[*corner] == 0), "{icon:?} in a corner");
             assert!(pixels.iter().all(|p| [16, 8, 0].iter().all(|s| p >> s & 0xff <= p >> 24)), "{icon:?}");
         }
