@@ -21,6 +21,8 @@ const HELD: f32 = 1.0 / 6.0;
 pub struct OnTheSide<'a> {
     pub now: &'a [(Aside, f32)],
     pub ended: Option<(Ended, f32)>,
+    /// See `Shown::off`.
+    pub off: f32,
 }
 
 /// What of it is in a picture.
@@ -35,9 +37,36 @@ pub struct Shown {
     pub t: f32,
     /// One is over: how, and how far its last moment is, 0 to 1.
     pub end: Option<(Ended, f32)>,
+    /// So much of his canvas is off the screen to his left, in points: what he has there comes closer.
+    pub off: f32,
+}
+
+/// How he hangs on by one hand, the other at a thing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hangs {
+    /// How far he leans and sways around that hand, in radians.
+    pub swing: f32,
+    /// How far along the edge it has hold, 0 to 1, and how far it is off it just now.
+    pub along: f32,
+    pub lifts: f32,
 }
 
 impl Shown {
+    /// How he hangs on by one hand now: with each thing he does he sways once, to one side and then the other, and with every third he
+    /// shifts his grip. Between them he hangs still.
+    pub fn hangs(&self) -> Hangs {
+        const LEANS: f32 = 0.09;
+        const SWAYS: f32 = 0.05;
+        let (n, far) = ((self.t / WORKS) as u32, (self.t / WORKS).fract());
+        let there = |n: u32| (n / 3 % 2) as f32;
+        let shifts = if n % 3 == 2 { crate::space::soft((far * 2.0 - 0.5).clamp(0.0, 1.0)) } else { 0.0 };
+        Hangs {
+            swing: self.at_it * (LEANS + SWAYS * (self.t / WORKS * std::f32::consts::PI).sin()),
+            along: self.at_it * crate::space::mix(there(n), there(n + 1), shifts),
+            lifts: (shifts * std::f32::consts::PI).sin(),
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.things[0].is_none() && self.end.is_none()
     }
@@ -81,6 +110,7 @@ impl OnTheSide<'_> {
         if self.now.is_empty() && end.is_none() {
             return all;
         }
+        all.off = self.off;
         let worked = (time / EVERY).floor() * WORKS + (time % EVERY).min(WORKS);
         all.t = if !lively { 0.0 } else if self.is_changing(time) { worked } else { (worked / HELD).floor() * HELD };
         if let Some((end, since)) = end {
@@ -114,7 +144,7 @@ mod tests {
     fn with_nothing_to_do_nothing_is_ever_due() {
         let nothing = OnTheSide::default();
         assert_eq!((nothing.next(3.0), nothing.at(3.0, true)), (f32::MAX, Shown::default()));
-        let over = OnTheSide { now: &[], ended: Some((Ended::Done, 9.0)) };
+        let over = OnTheSide { now: &[], ended: Some((Ended::Done, 9.0)), ..OnTheSide::default() };
         assert_eq!(over.at(9.5, true).end.unwrap().0, Ended::Done);
         assert_eq!((over.next(9.01 + ENDS), over.at(9.01 + ENDS, true)), (f32::MAX, Shown::default()));
     }
@@ -122,7 +152,7 @@ mod tests {
     #[test]
     fn an_hour_of_it_is_few_pictures() {
         let now = all(&[Work::Run, Work::Write], 0.0);
-        let side = OnTheSide { now: &now, ended: None };
+        let side = OnTheSide { now: &now, ..OnTheSide::default() };
         let (mut time, mut pictures, mut last) = (1.0, 0, side.at(1.0, true));
         while time < 601.0 {
             time += side.next(time).max(0.01);
@@ -137,7 +167,7 @@ mod tests {
     #[test]
     fn of_more_than_three_he_shows_two_and_a_number() {
         let (three, seven) = (all(&[Work::Think; 3], 0.0), all(&[Work::Think; 7], 0.0));
-        let at = |now: &[(Aside, f32)]| OnTheSide { now, ended: None }.at(5.0, true);
+        let at = |now: &[(Aside, f32)]| OnTheSide { now, ..OnTheSide::default() }.at(5.0, true);
         assert_eq!((at(&three).count(), at(&three).many), (3, 0));
         assert_eq!((at(&seven).count(), at(&seven).many), (2, 7));
     }
@@ -145,7 +175,7 @@ mod tests {
     #[test]
     fn what_is_over_has_its_moment_and_the_rest_goes_on() {
         let now = all(&[Work::Run], 0.0);
-        let side = OnTheSide { now: &now, ended: Some((Ended::Failed, 5.0)) };
+        let side = OnTheSide { now: &now, ended: Some((Ended::Failed, 5.0)), ..OnTheSide::default() };
         assert_eq!((side.at(5.5, true).count(), side.at(5.5, true).at_it), (0, 1.0));
         assert!(side.at(5.0 + ENDS, true).at_it < 0.5, "it comes to his hand again");
         assert_eq!(side.at(8.0, true).things[0], Some(Work::Run));

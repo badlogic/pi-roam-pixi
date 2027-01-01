@@ -265,7 +265,9 @@ it("makes the agent talk as his look does and as much as he is set to; quiet, a 
 	const prompts = await world.prompts(session);
 	assert.ok(prompts.at(-1)! > 1000, `his character is among the prompts: ${prompts.join()}`);
 	await world.say(session, "Be quieter, and larger");
-	assert.deepEqual(answerOf(await settled("Quiet.")), { size: 1.5, talk: "quiet" });
+	const { neverRead, ...rest } = answerOf(await settled("Quiet.")) as { neverRead: string[] };
+	assert.deepEqual(rest, { size: 1.5, talk: "quiet", speaks: false, voice: "missing", reads: true });
+	assert.ok(neverRead.length > 0);
 	await world.say(session, "Hello?");
 	await settled("Hello.");
 	assert.ok((await world.prompts(session)).length > prompts.length, "how much he talks is another now");
@@ -277,6 +279,32 @@ it("makes the agent talk as his look does and as much as he is set to; quiet, a 
 	await hand({ drag: [x - 200, y - 260] }, { release: true });
 	await new Promise((resolve) => setTimeout(resolve, 1500));
 	assert.equal((await settled("Hello.")).length, before, "nobody was told of the throw");
+});
+
+it("is set up by its agent: speaking aloud, reading windows, and what it never reads", async () => {
+	const session = await world.session([
+		COME,
+		"Out.",
+		script(
+			`return await ${TOOLS}set_up({ speaks: true, reads: false, neverRead: ["Slack", "slack"], mayRead: ["BITWARDEN"] })`,
+		),
+		"Set.",
+		script(`return await ${TOOLS}set_up({})`),
+		"So it is.",
+	]);
+	await world.say(session, "Let Pixi out");
+	await world.where(session, ({ kind }) => kind === "here", "he is here");
+	const before = await world.read(session, async (read) => read.unread.value);
+	assert.ok(before.includes("Bitwarden"));
+	const settled = (words: string) =>
+		world.entries(session, (all) => JSON.stringify(all.at(-1)?.model ?? "").includes(words), words);
+	await world.say(session, "Talk out loud, stop reading my windows, never Slack, and Bitwarden is fine");
+	const neverRead = [...before.filter((name) => name !== "Bitwarden"), "Slack"];
+	const now = { size: 1, talk: "normal", speaks: true, voice: "missing", reads: false, neverRead };
+	assert.deepEqual(answerOf(await settled("Set.")), now);
+	assert.deepEqual(await world.read(session, async (read) => read.unread.value), neverRead);
+	await world.say(session, "How is it set?");
+	assert.deepEqual(answerOf(await settled("So it is.")), now);
 });
 
 it("has a personality of its own that its person and its agent write, and no look changes", async () => {

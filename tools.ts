@@ -38,7 +38,7 @@ import {
 	makeWorkspaceAsAgents,
 	WORKSPACE_FROM,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { CreatureKind, LookName, type PIXI_SWITCHES, PixiToolsKind, SETUP } from "./contract.ts";
+import { CreatureKind, LookName, type PIXI_SWITCHES, PixiToolsKind, SETUP, Unread, VoiceState } from "./contract.ts";
 import { mayWork, placeOn, whereTo } from "./desktop-choice.ts";
 import { POSES, type Pose } from "./drawing.ts";
 import { changed, FIRST, finished, Json, LOOK_CHANGE, READY, Wears } from "./looks.ts";
@@ -73,10 +73,19 @@ export const PIXI_INSTRUCTIONS =
 	"the computer use tools, if you have them. His look is data: look_read with `guide: true` says how to write one, " +
 	"look_change changes it, on the desktop at once, and answers a picture: look at it before you say it is done. Asked " +
 	"to talk another way (meaner, a pirate, no jokes), read his personality, write it anew as a whole with that in it, and say in a line " +
-	"what you changed; you follow it from your next answer on. Asked " +
+	"what you changed; you follow it from your next answer on. People change all of him by asking you: his eyes, hands, extras and colours " +
+	"are his look, and set_up has his size, how much he says, speaking aloud and which windows he reads. Asked " +
 	"for something that isn't a ready look (a dog, a pirate), start from the nearest one, change it in a few steps, and " +
 	"save it once the person likes it. new_session makes a session with a " +
 	`${NAME} of its own.`;
+
+/** `names` with `more` and without `less`; large and small letters are the same. */
+function listed(names: readonly string[], more: readonly string[], less: readonly string[]): string[] {
+	const isIn = (all: readonly string[], name: string) => all.some((one) => one.toLowerCase() === name.toLowerCase());
+	const all = names.filter((name) => !isIn(less, name));
+	for (const name of more) if (!isIn(all, name)) all.push(name);
+	return all;
+}
 
 const toolName = (verb: (typeof PIXI_SWITCHES)[number]) => agentTool(PixiToolsKind.name, verb);
 
@@ -277,16 +286,49 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 		defineTool({
 			name: toolName("set-up"),
 			description:
-				"Sets how large he is (`size`, 0.6 to 2, 1 as drawn) and how much he says by himself (`talk`: quiet, normal, chatty), " +
-				"when a person asks for it. Answers both as they are now.",
-			parameters: obj({ size: opt(SETUP.size), talk: opt(SETUP.talk) }),
-			structuredOutputSchema: obj(SETUP),
-			execute: async (setup, _api, context) =>
+				"Sets, when a person asks for it, how large he is (`size`, 0.6 to 2, 1 as drawn), how much he says by himself (`talk`: quiet, " +
+				"normal, chatty), whether he says aloud what stands in his bubble (`speaks`), whether he reads the windows he is set down on " +
+				"(`reads`), and apps or sites he never reads (`neverRead`: names to add; `mayRead`: names to take off). Answers all of it as it " +
+				"is now, with `{}` changing nothing; `voice`: whether he can speak here (going: soon; unset: speech isn't set up; missing: no " +
+				"Voice mode plugin).",
+			parameters: obj({
+				size: opt(SETUP.size),
+				talk: opt(SETUP.talk),
+				speaks: opt(bool()),
+				reads: opt(bool()),
+				neverRead: opt(Unread),
+				mayRead: opt(Unread),
+			}),
+			structuredOutputSchema: obj({ ...SETUP, speaks: bool(), voice: VoiceState, reads: bool(), neverRead: Unread }),
+			execute: async ({ size, talk, speaks, reads, neverRead, mayRead }, _api, context) =>
 				answered(
 					await chord(async (ctx) => {
-						await (await creature("edit", ctx)).setUp(setup, ctx);
-						const { size, talk } = await creature("read", ctx);
-						return { size: size.value, talk: talk.value };
+						const now = await creature("read", ctx);
+						const isWritten = [size, talk, speaks, reads, neverRead, mayRead].some((one) => one !== undefined);
+						if (isWritten) {
+							const edit = await creature("edit", ctx);
+							if (size !== undefined || talk !== undefined)
+								await edit.setUp(
+									{ ...(size !== undefined && { size }), ...(talk !== undefined && { talk }) },
+									ctx,
+								);
+							if (speaks !== undefined) await edit.setSpeaks({ speaks }, ctx);
+							const unread = (neverRead ?? mayRead) && listed(now.unread.value, neverRead ?? [], mayRead ?? []);
+							if (reads !== undefined || unread !== undefined)
+								await edit.setLooks(
+									{ ...(reads !== undefined && { looks: reads }), ...(unread && { unread }) },
+									ctx,
+								);
+						}
+						const is = isWritten ? await creature("read", ctx) : now;
+						return {
+							size: is.size.value,
+							talk: is.talk.value,
+							speaks: is.speaks.value,
+							voice: (await is.voiceState({}, ctx)).state,
+							reads: is.looks.value,
+							neverRead: is.unread.value,
+						};
 					}, context),
 				),
 		}),

@@ -13,8 +13,6 @@ use crate::wire::{Ended, Work};
 pub struct Things<'a> {
     shown: &'a Shown,
     how: &'a AsideLook,
-    /// He is carried, falls or clings: then he only holds on to one of them.
-    floats: bool,
     large: f32,
     room: f32,
 }
@@ -30,16 +28,16 @@ struct Colours {
 /// So far around a middle several of them go, sideways and up, and so large each is, by how many there are.
 const RING: [f32; 2] = [76.0, 94.0];
 const SIZES: [f32; 4] = [1.0, 1.0, 1.0, 0.9];
-/// His face goes down to there, in the logo's units.
-const FACE: f32 = 290.0;
+/// No lower than here, or it would be in the ground.
+const LOW: f32 = 460.0;
 /// How long one takes to go around.
 const AROUND: f32 = 3.0;
 
 impl<'a> Things<'a> {
     /// None where there is nothing to show.
-    /// `room`: how far his canvas goes to the side from his middle, in the logo's units.
-    pub fn new(shown: &'a Shown, how: &'a AsideLook, floats: bool, large: f32, room: f32) -> Option<Things<'a>> {
-        (!shown.is_empty()).then_some(Things { shown, how, floats, large, room })
+    /// `room`: how far there is to see something to his left, from his middle, in the logo's units.
+    pub fn new(shown: &'a Shown, how: &'a AsideLook, large: f32, room: f32) -> Option<Things<'a>> {
+        (!shown.is_empty()).then_some(Things { shown, how, large, room })
     }
 
     /// As many as he has in the air, the number among them.
@@ -54,11 +52,23 @@ impl<'a> Things<'a> {
             (None, 1) if self.shown.things[0] == Some(Work::Write) => 74.0,
             (None, 1) if self.shown.things[0] == Some(Work::Wait) => -28.0,
             (None, 1) => 0.0,
-            _ => -24.0,
+            // Large ones would reach up to his light.
+            _ => -20.0 + 60.0 * (self.large - 1.0),
         };
         // Several have more room further out, clear of his arm.
         let out = if self.shown.end.is_none() && self.count() > 1 { 40.0 } else { 0.0 };
-        [(x - out) * self.large, y + lower, z]
+        let far = (x - out) * self.large;
+        // At the edge of the screen, or flat and wide, he has it before him, and lower, clear of his face.
+        let short = (280.0 + self.left() - far).max(0.0);
+        [far + short, (y + lower + (short * 0.5).min(80.0)).min(LOW), z]
+    }
+
+    /// No further to the left than here is its middle, from his: else it would be cut off.
+    fn left(&self) -> f32 {
+        // What is before him is drawn a little larger and further out.
+        const NEAR: f32 = 1.12;
+        let wide = if self.count() > 1 { RING[0] + 84.0 * SIZES[3] } else { 90.0 };
+        wide * self.large - self.room / NEAR
     }
 
     /// Where his hand is from the middle of the thing, y up.
@@ -92,9 +102,6 @@ impl<'a> Things<'a> {
 
     /// His hand as it is at it.
     pub fn held(&self, hand: &Hand) -> Hand {
-        if self.floats {
-            return hand.clone();
-        }
         let ([x, y, z], [gx, gy], k) = (self.middle(), self.grip(), self.shown.at_it);
         let to = [x + gx * self.large, y - gy * self.large, z];
         let open = self.shown.end.is_some() || self.count() > 1 || self.shown.things[0] == Some(Work::Think);
@@ -122,18 +129,13 @@ impl<'a> Things<'a> {
         let c = Colours { red: block("red"), blue: block("blue"), yellow: block("yellow"), white: look.colour("white"), ink: look.colour("ink") };
         let [x, y, z] = self.middle();
         let mut middle = match hand {
-            // Somebody has him by that hand, or he throws it up: nothing is before his face then.
-            Some(([_, high, _], _)) if self.floats && high > body.at(x, FACE, z)[1] => return,
-            // What he carries goes where his hand goes.
-            Some((hand, _)) if self.floats => add(hand, [0.0, 60.0 * self.large, 20.0]),
             // A large hand holds it from behind, too.
             Some((hand, large)) => sub(hand, [self.grip()[0] * self.large, self.grip()[1] * self.large, -14.0 - 70.0 * (large - 1.0).max(0.0)]),
+            // No hand of his is free: it floats beside him.
             None => body.at(x, y, z),
         };
-        // Flat and wide as he may be: on his canvas they stay. What is before him is drawn a little larger and further out.
-        const NEAR: f32 = 1.12;
-        let wide = if self.count() > 1 { RING[0] + 84.0 * SIZES[3] } else { 90.0 };
-        middle[0] = middle[0].max(wide * self.large - self.room / NEAR);
+        // Flat and wide as he may be.
+        middle[0] = middle[0].max(self.left());
         let size = self.large * self.shown.at_it.max(0.02);
         // Formed around a middle of its own, where the ground is not.
         clay.ground = None;
@@ -143,11 +145,11 @@ impl<'a> Things<'a> {
             return clay.put(from, self.large * soft((1.0 - far) * 5.0).max(0.02), &UPRIGHT, middle);
         }
         let count = self.count();
-        if count == 1 || self.floats {
+        if count == 1 {
             if let Some(work) = self.shown.things[0] {
-                self.thing(work, count == 1, &c, clay);
+                self.thing(work, true, &c, clay);
             }
-            return clay.put(from, size * if self.floats { 0.8 } else { 1.0 }, &UPRIGHT, middle);
+            return clay.put(from, size, &UPRIGHT, middle);
         }
         for i in 0..count {
             let from = clay.mark();

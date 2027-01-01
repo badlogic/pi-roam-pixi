@@ -294,7 +294,7 @@ impl App {
         let light = self.light();
         let moves = self.talk.is_on() && self.talk.phase != Phase::Listening;
         let listens = if speaks || moves { SPEAKS } else if self.talk.is_on() { LISTENS } else { f32::MAX };
-        let changed = self.pose();
+        let changed = self.pose(world);
         let (feet, unit) = (self.life.feet, self.life.unit);
         let settled = self.worn.as_ref().is_none_or(Worn::settled) && !self.figure.moves();
         Frame {
@@ -306,7 +306,7 @@ impl App {
                 self.bubble.as_ref()
             },
             light,
-            next: self.life.pace().min(if settled { f32::MAX } else { POSE }).min(listens).min(OnTheSide { now: &self.aside, ended: self.aside_ended }.next(self.life.time)),
+            next: self.life.pace().min(if settled { f32::MAX } else { POSE }).min(listens).min(OnTheSide { now: &self.aside, ended: self.aside_ended, off: 0.0 }.next(self.life.time)),
         }
     }
 
@@ -365,8 +365,8 @@ impl App {
     }
 
     /// Takes his next pose when it is time; whether there is another picture of him.
-    fn pose(&mut self) -> bool {
-        let side = OnTheSide { now: &self.aside, ended: self.aside_ended };
+    fn pose(&mut self, world: &World) -> bool {
+        let side = OnTheSide { now: &self.aside, ended: self.aside_ended, off: self.off(world) };
         let Some(worn) = &mut self.worn else { return false };
         let next = Figure::of(&self.life, &self.mind, self.aloud, side, &self.figure, &mut self.since, |face| worn.plays(face), worn.is_quick(&self.figure));
         let another = next.is_some_and(|next| next != self.figure || !worn.settled());
@@ -381,6 +381,12 @@ impl App {
             return true;
         }
         false
+    }
+
+    /// How much of his canvas is off the screen to his left, in points as he is drawn.
+    fn off(&self, world: &World) -> f32 {
+        let left = world.screen(self.life.middle()).map_or(f32::MIN, |screen| screen.frame.x);
+        (CANVAS / 2.0 - (self.life.feet.x - left) / self.life.unit).max(0.0).round()
     }
 
     /// Does what a person would, as `body` says (`system/still.rs`): for tests, in no program people get.
@@ -958,6 +964,8 @@ fn about(window: &Window) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::aside::Shown;
+    use crate::figure::Doing;
     use crate::sound::Silent;
     use crate::life::{Act, HEIGHT, STEP};
     use crate::world::{Screen, rect};
@@ -1527,6 +1535,33 @@ mod tests {
         (world.hidden, world.away) = (false, false);
         run(&mut app, 2.0, &world);
         assert!(!app.talk.is_on(), "and never begins by itself");
+    }
+
+    #[test]
+    fn hanging_under_a_full_window_he_shows_what_he_does_on_the_side_also_at_the_edge_and_it_costs_little() {
+        let mut world = desk();
+        world.windows = vec![Window { id: 1, frame: world.screens[0].work, ..world.windows[0].clone() }];
+        let mut app = settled(&world);
+        let left = world.screens[0].frame.x;
+        // Talked with he doesn't tire of it.
+        turn(&mut app, "talk", &world);
+        ask(&mut app, 2, json!({ "do": "phase", "phase": "listening" }), &world);
+        app.life.place = crate::life::Place::Cling { window: 1, at: point(45.0, 300.0) };
+        run(&mut app, 1.0, &world);
+        assert_eq!((app.figure.doing, app.figure.aside), (Doing::Cling, Shown::default()));
+        ask(&mut app, 1, json!({ "do": "aside", "now": [{ "id": "7", "work": "read", "name": "Reading", "seconds": 0.0 }] }), &world);
+        run(&mut app, 1.0, &world);
+        let Figure { doing, aside, .. } = app.figure;
+        assert_eq!((doing, aside.things[0], aside.at_it), (Doing::Cling, Some(Work::Read), 1.0));
+        assert!((aside.off - (CANVAS / 2.0 - (app.life.feet.x - left))).abs() <= 1.0 && aside.off > 0.0, "{}", aside.off);
+        let (mut time, mut pictures) = (0.0, 0);
+        while time < 60.0 {
+            let frame = app.frame(0.0, &world);
+            let next = frame.next.clamp(1.0 / 60.0, 1.0);
+            time += next;
+            pictures += usize::from(app.frame(next, &world).clay.is_some());
+        }
+        assert!((90..240).contains(&pictures), "{pictures} pictures in a minute");
     }
 
     #[test]

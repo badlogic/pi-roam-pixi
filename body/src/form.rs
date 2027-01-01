@@ -140,8 +140,9 @@ impl Worn {
         made.clone()
     }
 
-    /// Forms him as he is now, on `clay`. `hand`: where on the canvas somebody holds him, when they do.
-    pub fn form(&self, f: &Figure, clay: &mut Clay, hand: Option<[f32; 2]>) {
+    /// Forms him as he is now, on `clay`. `hand`: where on the canvas somebody holds him, when they do. Answers from which corner on it
+    /// is what he does on the side.
+    pub fn form(&self, f: &Figure, clay: &mut Clay, hand: Option<[f32; 2]>) -> usize {
         let look = &self.now;
         clay.clear();
         clay.lump = self.uneven;
@@ -166,12 +167,20 @@ impl Worn {
         }
         clay.ground = (!floats).then_some(2.0);
         let mut places = Places { look, body: &body, hands: HashMap::new(), gaze: look.hold.gaze.unwrap_or_else(|| gaze(f)), f };
+        // In somebody's hand he hangs from there, and that far to the left of his canvas' middle.
+        let grip = || look.hold.grip.or_else(|| Some(look.hands.get("right")?.as_ref()?.at));
+        let aslant = if f.doing == Doing::Held { grip().map_or(0.0, |[x, y, z]| body.at(x, y, z)[0]) } else { 0.0 };
         // Every look's things are as large to see.
-        let things = Things::new(&f.aside, &look.aside, floats, (HEIGHT / 560.0 / self.scale).clamp(1.0, 1.35), CANVAS / 2.0 / self.scale);
-        let busy = look.side_hand();
+        let things = Things::new(&f.aside, &look.aside, (HEIGHT / 560.0 / self.scale).clamp(1.0, 1.35), (CANVAS / 2.0 - f.aside.off) / self.scale - aslant);
+        let (busy, holds) = hands_of(look, f.doing);
+        let hangs = holds.filter(|_| things.is_some()).map(|id| (id, f.aside.hangs()));
         for (id, hand) in &look.hands {
             if let Some(hand) = hand {
-                let held = things.as_ref().filter(|_| busy == Some(id)).map(|things| things.held(hand));
+                let held = things.as_ref().filter(|_| busy == Some(id)).map(|things| things.held(hand)).or_else(|| {
+                    let (_, how) = hangs.filter(|(holds, _)| holds == id)?;
+                    let [x, y, z] = hand.at;
+                    Some(Hand { at: [x - 44.0 * how.along, y - 26.0 * how.lifts, z], fingers: if how.lifts > 0.3 { Fingers::Open } else { hand.fingers }, ..hand.clone() })
+                });
                 let at = places.arm(held.as_ref().unwrap_or(hand), clay);
                 places.hands.insert(id, at);
             }
@@ -187,6 +196,7 @@ impl Worn {
             places.solid(solid, clay);
         }
         mind(look, f, clay, self.scale);
+        let aside = clay.corners.len();
         if let Some(things) = things {
             let hand = busy.and_then(|id| Some((places.hands.get(id)?.0, look.hands.get(id)?.as_ref()?.size)));
             things.form(look, hand, &body, clay);
@@ -195,8 +205,10 @@ impl Worn {
         // What all of him does together: tumbling around his middle, tipping over the edge of a block as he walks, and in
         // somebody's hand hanging from exactly there.
         let tip = -f.tip * 0.12;
-        let lean = roll(tip - f.angle);
-        let around = if f.angle != 0.0 { [0.0, 270.0, 0.0] } else { [280.0 * f.tip.signum(), 0.0, 0.0] };
+        // Hanging by one hand he hangs below it.
+        let hangs = hangs.and_then(|(id, how)| Some((places.hands.get(id)?.0, how.swing)));
+        let lean = roll(tip - f.angle + hangs.map_or(0.0, |(_, swing)| swing));
+        let around = if let Some((hand, _)) = hangs { hand } else if f.angle != 0.0 { [0.0, 270.0, 0.0] } else { [280.0 * f.tip.signum(), 0.0, 0.0] };
         let grip = look.hold.grip.map(|[x, y, z]| body.at(x, y, z)).or_else(|| places.hands.get("right").map(|(at, _)| add(*at, [0.0, 40.0, 0.0])));
         let mut shift = [0.0; 3];
         if let (Some(hand), Some(grip)) = (hand, grip) {
@@ -204,6 +216,7 @@ impl Worn {
         }
         let stage = |p: V3| add(add(turned(&lean, sub(p, around)), around), shift);
         clay.finish(stage, &lean, !floats, CANVAS, BASE, self.scale);
+        aside
     }
 
     /// How he holds himself: what every look does, what this one adds, and what his life does to him.
@@ -252,6 +265,24 @@ impl Worn {
             }
         }
         o
+    }
+}
+
+/// The hand that is free for what he does on the side, and the one he hangs by meanwhile. Which hold on shows in how high they are.
+fn hands_of(look: &Look, doing: Doing) -> (Option<&str>, Option<&str>) {
+    /// Above his head, or nearly.
+    const UP: f32 = 60.0;
+    let side = look.side_hand();
+    let high = |id: &str| look.hands.get(id).and_then(Option::as_ref).map_or(f32::MAX, |hand| hand.at[1]);
+    match doing {
+        // Somebody has him by that one.
+        Doing::Held if look.hold.grip.is_none() && side == Some("right") => (None, None),
+        Doing::Cling => {
+            let other = look.hands.keys().map(String::as_str).filter(|id| side != Some(*id) && high(id) < UP).min_by(|a, b| high(a).total_cmp(&high(b)));
+            let needed = other.is_none() && side.is_some_and(|id| high(id) < UP);
+            (side.filter(|_| !needed), other.filter(|_| side.is_some()))
+        }
+        _ => (side, None),
     }
 }
 
@@ -670,14 +701,18 @@ mod tests {
     use crate::look::finish;
     use serde_json::Map;
 
-    #[test]
-    fn he_can_wear_every_ready_look_also_with_a_mood_and_an_act_at_once() {
+    fn looks() -> Map<String, Value> {
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../looks");
         let read = |file: std::fs::DirEntry| {
             let text = std::fs::read_to_string(file.path()).unwrap();
             (file.path().file_stem().unwrap().to_str().unwrap().to_string(), serde_json::from_str(&text).unwrap())
         };
-        let looks: Map<String, Value> = std::fs::read_dir(folder).unwrap().map(|file| read(file.unwrap())).collect();
+        std::fs::read_dir(folder).unwrap().map(|file| read(file.unwrap())).collect()
+    }
+
+    #[test]
+    fn he_can_wear_every_ready_look_also_with_a_mood_and_an_act_at_once() {
+        let looks = looks();
         let (faces, acts): (Vec<_>, Vec<_>) = poses().into_iter().partition(|(_, figure)| figure.face != Face::Calm);
         let mut clay = Clay::default();
         for name in looks.keys().filter(|name| *name != "base") {
@@ -686,9 +721,9 @@ mod tests {
             let works = [[Some(Work::Write), None, None], [Some(Work::Wait), None, None], [Some(Work::Read), Some(Work::Run), Some(Work::Write)]];
             let many = Shown { things: [Some(Work::Write), Some(Work::Write), None], many: 42, ..Shown::default() };
             let ends = [Ended::Done, Ended::Failed].map(|end| Shown { end: Some((end, 0.45)), ..Shown::default() });
-            let asides = works.map(|things| Shown { things, ..Shown::default() }).into_iter().chain([many]).chain(ends);
+            let asides = works.map(|things| Shown { things, ..Shown::default() }).into_iter().chain([many]).chain(ends).flat_map(|aside| [aside, Shown { off: 70.0, ..aside }]);
             for (aside, (pose, figure)) in asides.flat_map(|aside| poses().into_iter().map(move |pose| (aside, pose))) {
-                for t in [0.4, 1.3, 2.2] {
+                for t in [0.4, 1.3, 3.75] {
                     let figure = Figure { t: 0.3, aside: Shown { t, at_it: 1.0, ..aside }, ..figure };
                     worn.pose_now(&figure);
                     worn.form(&figure, &mut clay, (figure.doing == Doing::Held).then_some([CANVAS / 2.0, BASE - HANGS]));
@@ -703,6 +738,41 @@ mod tests {
                 assert!(clay.shadows.iter().all(|s| s.at[1] + s.size[1] <= BASE + 0.01), "{name}, {act}: a shadow below the ground");
                 let inside = clay.corners.iter().all(|c| c.at.iter().take(2).all(|v| (-OVER..=CANVAS + OVER).contains(v)));
                 assert!(inside && clay.order.len() / 3 <= TRIANGLES, "{name}, {mood} and {act}: {} triangles, inside: {inside}", clay.order.len() / 3);
+            }
+        }
+    }
+
+    /// A picture of it, and from which corner on it is what he does on the side.
+    fn drawn(worn: &mut Worn, figure: &Figure, clay: &mut Clay, painter: &mut crate::paint::Painter) -> (Vec<u32>, usize) {
+        worn.pose_now(figure);
+        let aside = worn.form(figure, clay, (figure.doing == Doing::Held).then_some([CANVAS / 2.0, BASE - HANGS]));
+        painter.paint(clay);
+        (painter.pixels.clone(), aside)
+    }
+
+    #[test]
+    fn what_he_does_on_the_side_is_seen_in_every_look_and_pose_and_clear_of_the_light() {
+        let looks = looks();
+        let (mut clay, mut painter) = (Clay::default(), crate::paint::Painter::new(1.0));
+        let one = [Work::Read, Work::Write, Work::Run, Work::Think, Work::Wait].map(|work| [Some(work), None, None]);
+        let all: Vec<_> = one.into_iter().chain([[Some(Work::Read), Some(Work::Run), Some(Work::Write)]]).collect();
+        // The light with both muted signs, to his right and, at the right edge of the screen, to his left. Its signs end a point inside.
+        let (half, top) = (HEIGHT * 0.46 + 2.0, BASE - HEIGHT);
+        let lights = [[CANVAS / 2.0 + half, CANVAS / 2.0 + half + 60.0], [CANVAS / 2.0 - half - 60.0, CANVAS / 2.0 - half]];
+        for name in looks.keys().filter(|name| *name != "base") {
+            let mut worn = Worn::new(&finish(&looks[name], &looks).unwrap()).unwrap();
+            for (pose, figure) in poses() {
+                let (without, _) = drawn(&mut worn, &figure, &mut clay, &mut painter);
+                for (things, off) in all.iter().flat_map(|things| [(*things, 0.0), (*things, 66.0)]) {
+                    let figure = Figure { aside: Shown { things, at_it: 1.0, t: 0.4, off, ..Shown::default() }, ..figure };
+                    let (with, aside) = drawn(&mut worn, &figure, &mut clay, &mut painter);
+                    let changed = with.iter().zip(&without).filter(|(a, b)| a != b).count();
+                    assert!(changed > 100, "{name}, {pose}, {things:?}, {off}: {changed} pixels of it");
+                    for [x, y, _] in clay.corners[aside..].iter().map(|c| c.at) {
+                        assert!(x > off - 1.0, "{name}, {pose}, {things:?}: cut off at {x} of {off}");
+                        assert!(["held", "walk"].contains(&pose) || y > top + 19.0 || lights.iter().all(|[from, to]| !(*from..*to).contains(&x)), "{name}, {pose}, {things:?}, {off}: over the light, {x} {y}");
+                    }
+                }
             }
         }
     }

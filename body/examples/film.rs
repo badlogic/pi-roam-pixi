@@ -134,6 +134,29 @@ fn main() {
         println!();
         return sheet.save(&args[1]);
     }
+    if args[2] == "hangs" {
+        // Every thing, one and several, once in each way he hangs on; the last two at the left edge of the screen.
+        let does = |all: &[Work], t: f32, off: f32| {
+            let mut aside = Shown { t, at_it: 1.0, off, ..Shown::default() };
+            all.iter().enumerate().for_each(|(i, work)| aside.things[i] = Some(*work));
+            aside
+        };
+        let three = [Work::Read, Work::Run, Work::Write];
+        let all = [does(&[Work::Read], 0.0, 0.0), does(&[Work::Write], 0.75, 0.0), does(&[Work::Run], 2.25, 0.0), does(&[Work::Wait], 3.75, 0.0), does(&[Work::Think], 4.5, 0.0), does(&three, 0.3, 0.0), does(&[Work::Read], 0.0, 66.0), does(&three, 0.3, 66.0)];
+        let mut sheet = Sheet::cut(size, all.len(), finished.len(), [0.04, 0.22, 0.84, 0.62]);
+        let mut clay = Clay::default();
+        for (row, (_, look)) in finished.iter().enumerate() {
+            let Ok(mut worn) = Worn::new(look) else { continue };
+            for (column, aside) in all.into_iter().enumerate() {
+                let figure = Figure { doing: Doing::Cling, aside, ..Figure::default() };
+                worn.pose_now(&figure);
+                worn.form(&figure, &mut clay, None);
+                painter.paint(&clay);
+                sheet.put(&painter, column, row, 0);
+            }
+        }
+        return sheet.save(&args[1]);
+    }
     if args[2] == "aside" {
         let does = |all: &[Work], t: f32| {
             let mut aside = Shown { t, at_it: 1.0, ..Shown::default() };
