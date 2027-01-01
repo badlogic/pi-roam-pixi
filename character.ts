@@ -31,7 +31,8 @@ const FREE =
 	"say how it is. Do quick things at once: a question you can answer, a look at the window he stands on, his look, a mood, opening " +
 	"something; and all of it when they say so ('stay on it', 'don't do it in the background'). When a subagent reports, tell what came " +
 	"of it in one or two sentences. Asked how far you are, look at it with your subagent tools instead of guessing. 'Stop that' stops " +
-	"the one it means, no other.";
+	"the one it means, no other. What an app shows, also after you did something in it, you read as text with the " +
+	"computer use tools (`tree`); a screenshot only where that doesn't tell.";
 
 /** What all of them share, whatever a look's own line says: that one colours it. The examples show the measure; they are not to be said. */
 const WIT =
