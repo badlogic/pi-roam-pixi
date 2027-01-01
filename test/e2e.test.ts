@@ -103,7 +103,10 @@ it("tells of a window he was set down on, and a click alone wakes nobody", async
 	);
 	const told = entries.filter(isPixis);
 	assert.equal(told.length, 1, "the click told nobody");
-	assert.match(JSON.stringify(told[0]!.model), /set Pixi down on a window.*Notes, titled/);
+	assert.match(
+		JSON.stringify(told[0]!.model),
+		/set Pixi down on a window.*Notes \(process 501\), titled.*was not read/,
+	);
 	await shown(({ bubble }) => bubble?.text.startsWith("A shopping list") === true, "the remark in his bubble");
 });
 
@@ -257,7 +260,7 @@ it("makes the agent talk as his look does and as much as he is set to; quiet, a 
 		world.entries(session, (all) => JSON.stringify(all.at(-1)?.model).includes(words), words);
 	await world.say(session, "How are you?");
 	const first = JSON.stringify(await settled("Mm."));
-	assert.match(first, /He speaks like this: .{1,6}Tired, dry, resigned/);
+	assert.match(first, /dry and observant.*wins where the two differ: .{1,6}Tired, dry, resigned/);
 	assert.match(first, /worth interrupting someone for/);
 	await world.say(session, "Be quieter, and larger");
 	assert.deepEqual(answerOf(await settled("Quiet.")), { size: 1.5, talk: "quiet" });

@@ -18,7 +18,7 @@ Beside the chat you see him alive: try his moods, choose a look, another one's e
 a name. For everything else ask the agent: a hat, a dog, your grandma.
 
 - **Click** him: his bubble opens. Return sends, Shift+Return makes a line, Escape or another click closes it.
-- **Drag** him; let go gently over a window and the agent hears which one it is.
+- **Set him down on a window** and he looks at it: he reads what it shows and says in a sentence or two what he makes of it.
 - **Throw** him.
 - Left alone he strolls, sits on your windows and falls asleep. He hides while an app fills the screen.
 
@@ -37,9 +37,17 @@ muted beside it. Control+Option+Command+M on a Mac, Ctrl+Alt+Shift+M on Windows,
 settings. Both are off until somebody turns them on, also after a restart, and end when the screen is locked or an app fills it. Voice
 mode and dictation in Pi's page go first: when one is turned on in the same session he stops and says so.
 
+**What he reads of a window** comes through the [computer use plugin](https://github.com/badlogic/pi-roam-computer-use), if this session's
+agents have its tools: the window's text and controls, as a screen reader gets them, at most some 1,500 tokens, what matters first. No
+picture; only of a window that says next to nothing of itself the agent may take a small one. Password managers, private windows of browsers
+and password fields are never read; more programs can be named in his settings, and the switch in his tab turns all of it off. Nothing is
+clicked or changed. Without that plugin he knows the program and the title.
+
+**What takes longer** he does on the side, and can be talked to meanwhile: his bubble lists it, with a cross beside each to stop it. (In the
+chat one sees how: these are subagents.)
+
 The first time, macOS asks whether Pixi may use the microphone. For the rest he needs no permission. Work inside apps is the
-[computer use plugin](https://github.com/badlogic/pi-roam-computer-use)'s; without it the agent can't look into a window he
-was set down on, only knows its name.
+computer use plugin's, too.
 
 ## What it means for a computer
 
@@ -67,10 +75,11 @@ does he.
 | `voice.ts`, `voice-door.ts`, `room.ts` | what he says aloud, through the Voice mode plugin |
 | `conversation.ts`, `talk.ts`, `dictation.ts` | talking and dictating: when they are on, and who speaks when |
 | `voice-mode.ts` | has the agent speak as in Pi's voice mode while it is talked with, with that plugin's own instructions |
+| `look-at.ts`, `outline.ts`, `eyes.ts`, `computer-door.ts` | a window he is set down on: read, made short, told |
 | `record.ts` | where the time went before he answered, a line in the server's log |
 | `voice/` | the Voice mode plugin's own rules for that, taken over: what is read aloud, what interrupts, what waits |
 | `ears/` | Pixi.app: his microphone on a Mac |
-| `work.ts` | what he shows of the session's work |
+| `work.ts` | what he shows of the session's work, and what its subagents do as what he does on the side |
 | `pixi-view.tsx`, `stage.tsx` | his view: him alive, and what there is to choose |
 | `new-session.tsx`, `desktop-choice.ts`, `desktops.ts` | New Pixi session, and which computer it works on |
 | `character.ts` | how the agent talks where he lives, from his look and his settings |
@@ -102,8 +111,8 @@ microphone in his name. It is signed ad hoc, so macOS takes every other build fo
 His body is built on GitHub and downloaded from there, as most computers can't build it. The plugin runs exactly the one `body.json`
 names, by version and SHA-256, for the Mac (one file for both chips) and Windows.
 
-1. Raise `BODY` in `body/src/wire.rs` (`body-v5`) and commit.
-2. `git tag body-v5 && git push origin refs/tags/body-v5`: the Body workflow builds, checks and publishes both.
+1. Raise `BODY` in `body/src/wire.rs` (`body-v6`) and commit.
+2. `git tag body-v6 && git push origin refs/tags/body-v6`: the Body workflow builds, checks and publishes both.
 3. Put the tag and the two SHA-256 it shows into `body.json`, and commit.
 
 A copy of the plugin can bring its own instead, where nothing is released: `"file": "bodies/pixi-macos"` beside the hash in `body.json`.

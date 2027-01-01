@@ -251,6 +251,7 @@ export class Talk {
 				break;
 			case "speech_end":
 				this.#isHearing = false;
+				this.#fill();
 				break;
 			case "interim":
 				this.#interruption.interim(event.text ?? "");
@@ -371,7 +372,8 @@ export class Talk {
 	}
 
 	#fill(): void {
-		while (this.#inRoom.size < MOST_IN_ROOM) {
+		// Nothing is said into what somebody is just saying; the next word of theirs decides what becomes of it.
+		while (!this.#isHearing && this.#inRoom.size < MOST_IN_ROOM) {
 			const next = this.#waiting.shift();
 			if (next === undefined) return;
 			const language = languageOf(next.text);

@@ -4,17 +4,17 @@
 use serde_json::{Value, json};
 
 use crate::NAME;
+use crate::aside::OnTheSide;
 use crate::composer::{Button, Composer, Mode};
 use crate::life::{Life, News, POSE, Place};
 use crate::clay::Clay;
-use crate::aside::Aside;
 use crate::figure::{Aloud, Figure};
 use crate::icons::Phase;
 use crate::light::Light;
 use crate::mind::{Mind, Turn};
 use crate::form::{BASE, CANVAS, Worn, afford};
 use crate::sound::{Mic, Sound};
-use crate::wire::{Request, Said, Work};
+use crate::wire::{Aside, Ended, Request, Said, Work};
 use crate::world::{Point, Rect, Window, World, point};
 
 /// What stands in his bubble.
@@ -34,6 +34,8 @@ pub struct Bubble {
     pub draft: String,
     pub drafted: u32,
     pub composer: Composer,
+    /// What he does on the side, one line each, with the id to stop it by; the most recent last.
+    pub asides: Vec<(String, String)>,
     /// The answers to a question; the first is the one Return presses while there is no field.
     pub buttons: Vec<String>,
     /// A person opened it, so the keyboard goes there at once. A bubble of his own never takes it.
@@ -47,6 +49,13 @@ struct Ask {
     text: String,
     buttons: Vec<String>,
     hint: Option<String>,
+}
+
+/// A window somebody set him down on: where in it, and when, on his clock.
+struct Looking {
+    window: u64,
+    at: Point,
+    since: f32,
 }
 
 /// The last exchange with a person: what stands in the bubble over the field.
@@ -121,6 +130,15 @@ pub struct App {
     unsure: usize,
     /// The bubble as it was last shown.
     bubble: Option<Bubble>,
+    /// Whether he looks at what he is set down on, and the window he looks at before he tells of it.
+    looks: bool,
+    looking: Option<Looking>,
+    /// What the plugin says the session does.
+    work: Option<Work>,
+    /// What he does on the side, and since when, on his clock.
+    aside: Vec<(Aside, f32)>,
+    /// How the last of it ended, and when.
+    aside_ended: Option<(Ended, f32)>,
     /// Requests that wait for him to get to a window.
     going: Vec<(u32, u64)>,
     /// The bubble is looked at or written in: it stays.
@@ -129,7 +147,6 @@ pub struct App {
     said: Vec<Said>,
     worn: Option<Worn>,
     mind: Mind,
-    aside: Aside,
     aloud: Aloud,
     /// Until when he still speaks or hears, on his clock: a gap between two words is none.
     aloud_until: f32,
@@ -172,6 +189,10 @@ const HIDDEN: f32 = 1.0;
 const SPEAKS: f32 = 0.1;
 const LISTENS: f32 = 0.25;
 
+/// He stays so long before he tells of a window: carried on, nobody meant it. And so long he may take to get hold of it.
+const MEANT: f32 = 1.2;
+const SETTLES: f32 = 4.0;
+
 /// What was said so long ago no longer stands in the bubble when it is opened.
 const OLD: f32 = 600.0;
 
@@ -192,13 +213,17 @@ impl App {
             drafted: 0,
             unsure: 0,
             bubble: None,
+            looks: false,
+            looking: None,
+            work: None,
+            aside: Vec::new(),
+            aside_ended: None,
             going: Vec::new(),
             kept: false,
             hint: format!("Message {NAME}…"),
             said: Vec::new(),
             worn: None,
             mind: Mind::default(),
-            aside: Aside::default(),
             aloud: Aloud::Nothing,
             aloud_until: 0.0,
             figure: Figure::default(),
@@ -238,10 +263,10 @@ impl App {
         self.life.lively = !world.still;
         self.life.step(seconds, world);
         self.hear(world);
+        self.look(world);
         let speaks = self.sound.plays();
         self.talk_aloud(speaks);
         self.think();
-        self.aside.step(self.life.time);
         self.tell_mic();
         if let (true, Some(Open { until: Some(until), .. })) = (speaks, &mut self.open) {
             // It stays as long as he says it, and a moment more.
@@ -266,7 +291,7 @@ impl App {
                 self.bubble.as_ref()
             },
             light,
-            next: self.life.pace().min(if settled { f32::MAX } else { POSE }).min(listens).min(self.aside.next(self.life.time)),
+            next: self.life.pace().min(if settled { f32::MAX } else { POSE }).min(listens).min(OnTheSide { now: &self.aside, ended: self.aside_ended }.next(self.life.time)),
         }
     }
 
@@ -326,8 +351,9 @@ impl App {
 
     /// Takes his next pose when it is time; whether there is another picture of him.
     fn pose(&mut self) -> bool {
+        let side = OnTheSide { now: &self.aside, ended: self.aside_ended };
         let Some(worn) = &mut self.worn else { return false };
-        let next = Figure::of(&self.life, &self.mind, self.aloud, &self.aside, &self.figure, &mut self.since, |face| worn.plays(face), worn.is_quick(&self.figure));
+        let next = Figure::of(&self.life, &self.mind, self.aloud, side, &self.figure, &mut self.since, |face| worn.plays(face), worn.is_quick(&self.figure));
         let another = next.is_some_and(|next| next != self.figure || !worn.settled());
         if another || self.drawn != self.life.unit {
             self.figure = next.unwrap_or(self.figure);
@@ -354,6 +380,10 @@ impl App {
             Some(("typed", text)) => self.typed(text.as_str().unwrap()),
             Some(("chosen", at)) => self.chosen(at.as_u64().unwrap() as usize),
             Some(("closed", _)) => self.closed(),
+            Some(("stopAt", at)) => {
+                let (aside, _) = &self.aside[at.as_u64().unwrap() as usize];
+                self.stopped(&aside.id.clone());
+            }
             Some(("written", text)) => self.wrote(text.as_str().unwrap()),
             Some(("button", name)) => self.pressed(match name.as_str().unwrap() {
                 "talk" => Button::Talk,
@@ -369,6 +399,11 @@ impl App {
     /// Whether he is saying something aloud.
     pub fn is_heard(&self) -> bool {
         self.sound.plays()
+    }
+
+    /// What he does on the side, in lines; for tests.
+    pub fn on_the_side(&self) -> Vec<String> {
+        self.asides().into_iter().map(|(_, line)| line).collect()
     }
 
     /// How talking and dictating stand, for tests.
@@ -530,6 +565,26 @@ impl App {
         self.unsure = 0;
     }
 
+    /// What he does on the side, in lines for the bubble.
+    fn asides(&self) -> Vec<(String, String)> {
+        let line = |(aside, since): &(Aside, f32)| {
+            let minutes = ((self.life.time - since) / 60.0) as u32;
+            let long = match minutes {
+                0 => String::new(),
+                1..60 => format!(", {minutes} min"),
+                _ => format!(", {} h {} min", minutes / 60, minutes % 60),
+            };
+            (aside.id.clone(), format!("{}{long}", aside.name.trim_end_matches('.')))
+        };
+        self.aside.iter().map(line).collect()
+    }
+
+    /// Somebody stops what he does on the side.
+    pub fn stopped(&mut self, id: &str) {
+        self.life.notice();
+        self.said.push(Said::Event(json!({ "event": "stopped", "id": id })));
+    }
+
     /// The bubble as it stands now.
     fn shows(&self, speaks: bool) -> Option<Bubble> {
         let Talk { can, mode, mic, voice, phase, .. } = self.talk;
@@ -539,7 +594,7 @@ impl App {
             _ => phase,
         };
         let composer = Composer { can, mode, phase, mic, voice };
-        let bubble = Bubble { draft: self.draft.clone(), drafted: self.drafted, composer, ..Bubble::default() };
+        let bubble = Bubble { draft: self.draft.clone(), drafted: self.drafted, composer, asides: self.asides(), ..Bubble::default() };
         if let Some(Open { id, wanted, .. }) = self.open {
             let Exchange { mine, text, thinks, .. } = &self.exchange;
             return Some(Bubble { id, mine: mine.clone(), text: text.clone(), thinks: *thinks, hint: Some(self.hint.clone()), wanted, ..bubble });
@@ -767,18 +822,21 @@ impl App {
             }
             Request::Phase { phase } => self.talk.phase = phase,
             Request::Dictated { text, done } => self.dictated(&text, done),
+            Request::Looks { on } => self.looks = on,
             Request::Aside { now, ended } => {
-                let works: Vec<Work> = now.iter().map(|thing| thing.work).collect();
-                self.aside.set(&works, ended, self.life.time);
+                let time = self.life.time;
+                self.aside = now.into_iter().map(|aside| { let since = time - aside.seconds; (aside, since) }).collect();
+                if let Some(ended) = ended {
+                    self.aside_ended = Some((ended, time));
+                }
             }
             Request::Busy { on, work, answered } => {
-                self.life.busy = on;
-                self.life.notice();
-                if !on || work == Work::Wait {
-                    self.life.stop_pacing();
+                self.work = on.then_some(work);
+                // Whatever came of it, no answer is on its way any more.
+                self.exchange.thinks &= on;
+                if self.looking.is_none() {
+                    self.shows_work(self.work, answered);
                 }
-                let beats = self.worn.as_ref().map_or(&[][..], Worn::beats);
-                self.mind.works(on.then_some(work), answered && self.life.lively, self.life.time, beats);
             }
         }
         Some(json!({}))
@@ -799,8 +857,11 @@ impl App {
                 News::Clicked => self.clicked(),
                 News::Thrown => self.said.push(Said::Event(json!({ "event": "thrown" }))),
                 News::Dropped { window } => {
-                    if let Some(window) = world.window(window) {
-                        self.said.push(Said::Event(json!({ "event": "dropped", "window": about(window) })));
+                    if let (true, Some(frame)) = (self.looks, world.window(window).map(|w| w.frame)) {
+                        let middle = self.life.middle();
+                        self.looking = Some(Looking { window, at: point(middle.x - frame.x, middle.y - frame.y), since: self.life.time });
+                        // One sees at once that he is at it.
+                        self.shows_work(Some(Work::Read), false);
                     }
                 }
                 News::Arrived { window } => {
@@ -810,6 +871,35 @@ impl App {
                 News::Lost { window } => self.settle(window, |id| Said::Failure(id, "lost", "the window went away, or somebody picked him up".into())),
             }
         }
+    }
+
+    /// Tells of the window he was set down on, once he stayed there.
+    fn look(&mut self, world: &World) {
+        let Some(Looking { window, at, since }) = self.looking else { return };
+        let stays = self.life.time - since;
+        let is_there = self.window() == Some(window);
+        if matches!(self.life.place, Place::Held { .. }) || stays > SETTLES || world.window(window).is_none() {
+            self.looking = None;
+            self.shows_work(self.work, false);
+        } else if is_there && stays > MEANT {
+            self.looking = None;
+            if let Some(found) = world.window(window) {
+                let mut about = about(found);
+                about["pid"] = json!(found.pid);
+                about["at"] = json!([at.x.round(), at.y.round()]);
+                self.said.push(Said::Event(json!({ "event": "dropped", "window": about })));
+            }
+        }
+    }
+
+    fn shows_work(&mut self, work: Option<Work>, glad: bool) {
+        self.life.busy = work.is_some();
+        self.life.notice();
+        if work.is_none_or(|work| work == Work::Wait) {
+            self.life.stop_pacing();
+        }
+        let beats = self.worn.as_ref().map_or(&[][..], Worn::beats);
+        self.mind.works(work, glad && self.life.lively, self.life.time, beats);
     }
 
     fn settle(&mut self, window: u64, how: impl Fn(u32) -> Said) {
@@ -858,7 +948,7 @@ mod tests {
     fn desk() -> World {
         World {
             screens: vec![Screen { frame: rect(0.0, 0.0, 1440.0, 900.0), work: rect(0.0, 25.0, 1440.0, 835.0), unit: 1.0 }],
-            windows: vec![Window { id: 5, app: "Notes".into(), title: "Shopping".into(), frame: rect(200.0, 400.0, 500.0, 300.0) }],
+            windows: vec![Window { id: 5, app: "Notes".into(), title: "Shopping".into(), frame: rect(200.0, 400.0, 500.0, 300.0), pid: 7 }],
             pointer: point(-900.0, 0.0),
             hidden: false,
             still: false,
@@ -1029,6 +1119,50 @@ mod tests {
         assert!(matches!(&app.said()[..], [Said::Failure(5, "no_window", _)]));
         ask(&mut app, 6, json!({ "do": "sing" }), &world);
         assert!(matches!(&app.said()[..], [Said::Failure(6, "bad_request", _)]));
+    }
+
+    #[test]
+    fn he_looks_at_the_window_he_is_set_down_on_and_tells_of_it_once_he_stays() {
+        let mut world = desk();
+        let mut app = settled(&world);
+        let put = |app: &mut App, world: &mut World, to: Point| {
+            let from = app.life.middle();
+            app.press(from);
+            for i in 1..=30 {
+                let part = i as f32 / 30.0;
+                world.pointer = point(from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part);
+                app.drag(world.pointer);
+                app.frame(STEP, world);
+            }
+            for _ in 0..20 {
+                app.drag(to);
+                app.frame(STEP, world);
+            }
+            app.said();
+            app.release(world);
+        };
+        let on = point(450.0, 560.0);
+        put(&mut app, &mut world, on);
+        run(&mut app, 4.0, &world);
+        assert_eq!(app.work(), None, "switched off he doesn't look");
+        ask(&mut app, 1, json!({ "do": "looks", "on": true }), &world);
+        put(&mut app, &mut world, point(1300.0, 300.0));
+        put(&mut app, &mut world, on);
+        let (_, said) = run(&mut app, 0.6, &world);
+        assert_eq!((app.work().as_deref(), said), (Some("read"), vec![]), "one sees it at once");
+        put(&mut app, &mut world, point(1300.0, 300.0));
+        let (_, said) = run(&mut app, 3.0, &world);
+        assert!(!said.iter().any(|s| matches!(s, Said::Event(e) if e["event"] == "dropped")), "carried on, nobody meant it");
+        assert_eq!(app.work(), None);
+        put(&mut app, &mut world, on);
+        let (_, said) = run(&mut app, 3.0, &world);
+        let told: Vec<&Value> = said.iter().filter_map(|s| if let Said::Event(e) = s { Some(e) } else { None }).filter(|e| e["event"] == "dropped").collect();
+        assert_eq!(told.len(), 1);
+        let window = &told[0]["window"];
+        assert_eq!((&window["window"], &window["pid"], window["at"][0].as_f64().unwrap().round()), (&json!(5), &json!(7), 250.0));
+        assert_eq!(app.work().as_deref(), Some("read"), "until the plugin says what comes of it");
+        ask(&mut app, 2, json!({ "do": "busy", "on": false }), &world);
+        assert_eq!(app.work(), None);
     }
 
     #[test]
@@ -1277,6 +1411,26 @@ mod tests {
         world.hidden = false;
         run(&mut app, 2.0, &world);
         assert!(!app.talk.is_on(), "and never begins by itself");
+    }
+
+    #[test]
+    fn what_he_does_on_the_side_stands_in_his_bubble_and_can_be_stopped() {
+        let world = desk();
+        let mut app = settled(&world);
+        let aside = |id: &str, name: &str, seconds: f32| json!({ "id": id, "work": "read", "name": name, "seconds": seconds });
+        ask(&mut app, 1, json!({ "do": "aside", "now": [aside("7", "Looking through your Downloads", 130.0), aside("8", "Counting.", 3.0)] }), &world);
+        assert!(app.frame(0.0, &world).bubble.is_none(), "it doesn't open for that");
+        assert_eq!(app.work(), None, "he is free");
+        click(&mut app, &world);
+        let lines = |app: &mut App| app.frame(0.0, &world).bubble.unwrap().asides.iter().map(|(_, line)| line.clone()).collect::<Vec<_>>();
+        assert_eq!(lines(&mut app), ["Looking through your Downloads, 2 min", "Counting"]);
+        run(&mut app, 60.0, &world);
+        assert_eq!(lines(&mut app), ["Looking through your Downloads, 3 min", "Counting, 1 min"]);
+        app.said();
+        app.stopped("7");
+        assert_eq!(events(&mut app), [json!({ "event": "stopped", "id": "7" })]);
+        ask(&mut app, 2, json!({ "do": "aside", "now": [], "ended": "failed" }), &world);
+        assert_eq!((lines(&mut app).len(), app.aside_ended.map(|(how, _)| how)), (0, Some(Ended::Failed)));
     }
 
     #[test]

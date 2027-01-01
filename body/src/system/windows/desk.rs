@@ -95,7 +95,7 @@ impl Desk {
             let title = title(window);
             let key = (window.0 as isize, pid);
             let app = self.names.remove(&key).unwrap_or_else(|| if class == FRAME { last_of(&title) } else { name(pid) });
-            world.windows.push(Window { id: window.0 as u64, app: app.clone(), title, frame });
+            world.windows.push(Window { id: window.0 as u64, app: app.clone(), title, frame, pid });
             names.insert(key, app);
         }
         self.names = names;

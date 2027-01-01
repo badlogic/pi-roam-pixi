@@ -60,7 +60,8 @@ JSON but beside it: `look_change({ look: "monday", eyes: "drama" })`, and the ch
 | `solids` | up to 60: anything else, from a hat to a cup | `kind` `ball`, `bar`, `roll`, `wheel` · `on`, `at`, `colour`, `shine` 0 to 3 · `size`: a ball's from its middle, a bar's whole · `round`, `turn` `[nod, turn, lean]` · a roll goes from `at` over `by` to `to` (which moves with `onto`), `thick` `[start, middle, end]`, `flat` · a wheel is turned: `shape`, 2 to 12 of `[how far out, how high]` · `drift`: how far it goes with where he looks · `part` `eyes`, `hands`: what it goes with when somebody else's are put on him; what is on a hand or an eye goes with it anyway · `moves` |
 
 `name`, `about` and `speaks` are texts. `speaks`, up to 600 characters, is how he talks: the agent of his session reads it before every
-answer and talks so itself, there and in his bubble ("Tired, dry, resigned. Helps anyway."). `"speaks": ""` for no manner at all.
+answer and talks so itself, there and in his bubble ("Tired, dry, resigned. Helps anyway."). All of them are dry and now and then funny by
+themselves (`character.ts`); this line colours that, and wins where the two differ ("Never sarcastic.", "No jokes."). `"speaks": ""` for no manner at all.
 
 ## Moods
 
@@ -106,6 +107,32 @@ of your own; what it changes is laid over the mood `think`:
   a sign comes.
 - `looks/base.json` has beats for every look that has a `left` and a `right` hand. `null` takes one away, as everywhere.
 - Where the system is set to less motion there are no beats: only the mood `think` and the thoughts or the sign.
+
+## On the side
+
+While something runs in the background he does it with one hand, and his face stays with whoever he talks with: he leafs through a book,
+writes on a pad, holds a small screen or a sign with a question mark, or has three thoughts go round. Two or three things he keeps in
+the air, of more two and a number. The things are the same for every look, in its colours. `aside` says how he holds them:
+
+```json
+"aside": {
+	"hand": "left", "at": [-142, 344, 70], "bend": -34, "elbow": [0, 0, 30],
+	"done": { "brows": { "*": { "lift": 26 } } },
+	"failed": { "hold": { "gaze": [-0.55, 0.6] } }
+}
+```
+
+| Field | |
+| --- | --- |
+| `hand` | the name of the hand that does it. Without it, or where he has no such hand, it is the one that begins furthest to the left; where there is none there, the things float beside him |
+| `at` | where the thing is; his hand goes there |
+| `bend`, `elbow` | how the arm is held meanwhile, as in `hands` |
+| `done`, `failed` | what changes for two seconds when one is done or went wrong, as in `when`, while his mood is calm: a tick he tosses up, a cross that falls |
+
+- The hand leaves what it does in a mood for that; the other one does all of it.
+- Where he hangs, falls or is carried he holds on to one thing, and to none while that hand is up.
+- `looks/base.json` has all of it, so a look needs `aside` only where its hands are somewhere else.
+- It goes with the hands when another look's are put on him.
 
 ## By voice
 

@@ -863,7 +863,7 @@ mod tests {
     fn desk(windows: Vec<(u64, Rect)>) -> World {
         World {
             screens: vec![Screen { frame: rect(0.0, 0.0, 1440.0, 900.0), work: rect(0.0, 25.0, 1440.0, FLOOR - 25.0), unit: 1.0 }],
-            windows: windows.into_iter().map(|(id, frame)| Window { id, app: format!("App {id}"), title: String::new(), frame }).collect(),
+            windows: windows.into_iter().map(|(id, frame)| Window { id, app: format!("App {id}"), title: String::new(), frame, pid: 0 }).collect(),
             pointer: point(-900.0, -900.0),
             hidden: false,
             still: false,
@@ -928,7 +928,7 @@ mod tests {
 
     #[test]
     fn he_falls_when_the_window_goes_or_another_covers_its_edge() {
-        for change in [|w: &mut World| w.windows.clear(), |w: &mut World| w.windows.insert(0, Window { id: 2, app: String::new(), title: String::new(), frame: rect(700.0, 100.0, 700.0, 600.0) })] {
+        for change in [|w: &mut World| w.windows.clear(), |w: &mut World| w.windows.insert(0, Window { id: 2, app: String::new(), title: String::new(), frame: rect(700.0, 100.0, 700.0, 600.0), pid: 0 })] {
             let mut world = desk(vec![(1, rect(800.0, 400.0, 500.0, 300.0))]);
             let mut life = born(&world);
             life.talking = true;

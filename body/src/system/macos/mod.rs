@@ -137,7 +137,8 @@ pub fn pictures(folder: &str) {
     let write = Composer { can: true, ..Composer::default() };
     let talk = |phase| Composer { can: true, mode: Mode::Talk, phase, mic: true, voice: true };
     let (asked, answer) = ("What is on my calendar today?", "Two things: the dentist at three, and dinner with Steffi at seven.");
-    let states: [(&str, &str, &str, bool, &str, Composer); 10] = [
+    let long = &(1..40).map(|n| format!("{n}. A sentence of an answer that is longer than one wants to read.")).collect::<Vec<_>>().join("\n");
+    let states: [(&str, &str, &str, bool, &str, Composer); 13] = [
         ("open", "", "", false, "", write),
         ("writing", "", "", false, "What is on my calendar today?", write),
         ("answered", asked, answer, false, "", write),
@@ -147,11 +148,22 @@ pub fn pictures(folder: &str) {
         ("thinks", asked, "", true, "", talk(Phase::Thinking)),
         ("speaks", asked, answer, false, "", talk(Phase::Speaking)),
         ("mic-off", asked, answer, false, "", Composer { mic: false, ..talk(Phase::Listening) }),
+        ("long", asked, long, false, "", write),
+        ("aside", "How big are my Downloads?", "I'm looking through your Downloads.", false, "", write),
+        ("asides", "", "", false, "", talk(Phase::Listening)),
         ("voice-off", asked, answer, false, "", Composer { voice: false, ..talk(Phase::Listening) }),
     ];
+    let asides = |name: &str| -> Vec<(String, String)> {
+        let lines: &[&str] = match name {
+            "aside" => &["Looking through your Downloads, 2 min"],
+            "asides" => &["Looking through your Downloads, 2 min", "Updating the accounting of the shop for last year", "Building the page, 1 h 4 min", "Waiting for the tests", "Comparing prices"],
+            _ => &[],
+        };
+        lines.iter().map(|line| (String::new(), (*line).into())).collect()
+    };
     for dark in [false, true] {
         for (name, mine, text, thinks, draft, composer) in states {
-            let bubble = Bubble { id: 1, mine: mine.into(), text: text.into(), thinks, composer, draft: draft.into(), hint: Some("Message Pixi…".into()), ..Bubble::default() };
+            let bubble = Bubble { id: 1, mine: mine.into(), text: text.into(), thinks, composer, draft: draft.into(), hint: Some("Message Pixi…".into()), asides: asides(name), ..Bubble::default() };
             let shown = Shown::new(mtm, &bubble, &hands, dark);
             shown.write(&format!("{folder}/{name}{}.png", if dark { "-dark" } else { "" }), Tail::Bottom(shown.size.width as f32 / 2.0), dark);
         }
@@ -336,7 +348,7 @@ fn windows() -> Vec<Window> {
         if frame.width < 100.0 || frame.height < 60.0 {
             return None;
         }
-        Some(Window { id: id as u64, app: text(unsafe { kCGWindowOwnerName }), title: text(unsafe { kCGWindowName }), frame })
+        Some(Window { id: id as u64, app: text(unsafe { kCGWindowOwnerName }), title: text(unsafe { kCGWindowName }), frame, pid: pid as u32 })
     };
     list.iter().filter_map(read).collect()
 }
@@ -423,6 +435,17 @@ define_class!(
         fn chosen(&self, button: &NSButton) {
             let at = button.tag();
             act(|here| here.app.chosen(usize::try_from(at).unwrap_or(0)));
+        }
+
+        /// The button beside something he does on the side.
+        #[unsafe(method(stops:))]
+        fn stops(&self, button: &NSButton) {
+            let tag = button.tag();
+            act(|here| {
+                if let Some(id) = here.bubble.as_ref().and_then(|bubble| bubble.aside(tag)) {
+                    here.app.stopped(&id);
+                }
+            });
         }
 
         /// A button of the composer.

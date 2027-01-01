@@ -5,6 +5,7 @@ import { WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { switchedTools, switchesTools, thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { aloudSection, characterSection } from "./character.ts";
 import { CreatureKind, PIXI_SWITCHES, PixiToolsKind } from "./contract.ts";
+import { serveEyes } from "./eyes.ts";
 import { NAME } from "./name.ts";
 import { pixiPlugin } from "./plugin.ts";
 import { PIXI_DESCRIPTION, PIXI_INSTRUCTIONS, pixiTools } from "./tools.ts";
@@ -17,6 +18,7 @@ export default defineFacet((host, facet) => {
 		seed: `${NAME}'s tools`,
 		scope: "main",
 	});
+	serveEyes(host);
 	thingHarness(facet, CreatureKind, (things) => ({ prompt: [characterSection(things), aloudSection(things)] }));
 	// A registry is read from an object's `self`, so the tools come from a host-lifetime object of their own.
 	contribute(host, pixiPlugin.id("agent"), (part) => {

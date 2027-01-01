@@ -146,7 +146,7 @@ const CreatureKindV3 = CreatureKindV2.evolve((e) =>
 );
 
 /** The creature one talks with at his bubble alone. */
-export const CreatureKind = CreatureKindV3.evolve((e) =>
+const CreatureKindV4 = CreatureKindV3.evolve((e) =>
 	e
 		.changeTick("read", {
 			gives: ["out", "where", "wears", "saved", "before", "size", "talk", "speaks", "voiceState", "key"],
@@ -156,6 +156,36 @@ export const CreatureKind = CreatureKindV3.evolve((e) =>
 		})
 		.removeState("conversing")
 		.removeMethod("converse"),
+);
+
+/** The programs he doesn't read when he is set down on their windows. */
+export const Unread = arr(str({ min: 1, max: 80 }), { max: 100 });
+
+/** The creature who looks at the window he is set down on. */
+export const CreatureKind = CreatureKindV4.evolve((e) =>
+	e
+		.addState("looks", bool())
+		.addState("unread", Unread)
+		.addMethod("setLooks", obj({ looks: opt(bool()), unread: opt(Unread) }), nul())
+		.changeTick("read", {
+			gives: [
+				"out",
+				"where",
+				"wears",
+				"saved",
+				"before",
+				"size",
+				"talk",
+				"speaks",
+				"voiceState",
+				"key",
+				"looks",
+				"unread",
+			],
+		})
+		.changeTick("edit", {
+			gives: ["read", "setOut", "setUp", "change", "back", "save", "forget", "setSpeaks", "setKey", "setLooks"],
+		}),
 );
 
 /** A creature's id. */

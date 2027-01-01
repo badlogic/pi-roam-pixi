@@ -42,11 +42,13 @@ import {
 	PIXI_SWITCHES,
 	PixiToolsKind,
 	SETUP,
+	Unread,
 	Whereabouts,
 } from "./contract.ts";
 import { serveDesktops } from "./desktops.ts";
 import type { Drawing } from "./drawing.ts";
 import { serveKeeper } from "./keeper.ts";
+import { UNREAD } from "./look-at.ts";
 import { changed, FIRST, finished, Wears } from "./looks.ts";
 import { messages } from "./messages.ts";
 import { NAME } from "./name.ts";
@@ -65,6 +67,8 @@ const KEPT = obj({
 	...SETUP,
 	speaks: bool(),
 	key: KeyLetter,
+	looks: bool(),
+	unread: Unread,
 	out: bool(),
 	where: Whereabouts,
 	wears: Wears,
@@ -73,14 +77,14 @@ const KEPT = obj({
 });
 
 /** What came later than the first version, as a new creature has it. */
-const NEWER = { speaks: false, key: "M" };
+const NEWER = { speaks: false, key: "M", looks: true, unread: [...UNREAD] };
 
 /**
  * Whether a creature is out, where he is, how he looks, how he looked before (the last one last) and whose he is
  * (the person who made him; made by nobody's hand, he himself). Made, he comes out at once.
  */
 const State = pixiPlugin.thingValue(CreatureKind, "state", {
-	version: 4,
+	version: 5,
 	schema: KEPT,
 	empty: {
 		...NEWER,
@@ -92,7 +96,7 @@ const State = pixiPlugin.thingValue(CreatureKind, "state", {
 		before: [],
 		owner: "",
 	},
-	// Version 1 had no voice, version 2 no key; version 3 kept what was on.
+	// Version 1 had no voice, version 2 no key; version 3 kept what was on; version 4 did not look at windows.
 	migrate: (old) => {
 		const { conversing: _, ...kept } = old as Omit<Kept, keyof typeof NEWER> & { readonly conversing?: unknown };
 		return { ...NEWER, ...kept };
@@ -144,6 +148,10 @@ export default defineFacet((host) => {
 				setSpeaks: ({ speaks }, ctx) => state.update((now) => ({ ...now, speaks }), ctx),
 				voiceState: async (_args, ctx) => ({ state: await voiceStateAt(door(), workspace, ctx) }),
 				key: () => self.derive([state.value], ([now]) => now.key),
+				looks: () => self.derive([state.value], ([now]) => now.looks),
+				unread: () => self.derive([state.value], ([now]) => now.unread),
+				setLooks: ({ looks, unread }, ctx) =>
+					state.update((now) => ({ ...now, looks: looks ?? now.looks, unread: unread ?? now.unread }), ctx),
 				setKey: ({ key }, ctx) => state.update((now) => ({ ...now, key }), ctx),
 				setOut: ({ out }, ctx) => state.update((now) => ({ ...now, out }), ctx),
 				change: async (change, ctx) => {

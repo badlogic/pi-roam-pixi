@@ -7,7 +7,7 @@ use crate::aside::Shown;
 use crate::clay::{Ball, Body, Clay, Roll};
 use crate::look::{AsideLook, Fingers, Hand, Look};
 use crate::space::{UPRIGHT, V3, add, both, mix, roll, soft, sub, turned, yaw};
-use crate::wire::{End, Work};
+use crate::wire::{Ended, Work};
 
 /// What he has on the go in this picture.
 pub struct Things<'a> {
@@ -16,6 +16,7 @@ pub struct Things<'a> {
     /// He is carried, falls or clings: then he only holds on to one of them.
     floats: bool,
     large: f32,
+    room: f32,
 }
 
 struct Colours {
@@ -27,15 +28,18 @@ struct Colours {
 }
 
 /// So far around a middle several of them go, sideways and up, and so large each is, by how many there are.
-const RING: [f32; 2] = [70.0, 88.0];
-const SIZES: [f32; 5] = [1.0, 1.0, 0.8, 0.74, 0.66];
+const RING: [f32; 2] = [76.0, 94.0];
+const SIZES: [f32; 4] = [1.0, 1.0, 1.0, 0.9];
+/// His face goes down to there, in the logo's units.
+const FACE: f32 = 290.0;
 /// How long one takes to go around.
 const AROUND: f32 = 3.0;
 
 impl<'a> Things<'a> {
     /// None where there is nothing to show.
-    pub fn new(shown: &'a Shown, how: &'a AsideLook, floats: bool, large: f32) -> Option<Things<'a>> {
-        (!shown.is_empty()).then_some(Things { shown, how, floats, large })
+    /// `room`: how far his canvas goes to the side from his middle, in the logo's units.
+    pub fn new(shown: &'a Shown, how: &'a AsideLook, floats: bool, large: f32, room: f32) -> Option<Things<'a>> {
+        (!shown.is_empty()).then_some(Things { shown, how, floats, large, room })
     }
 
     /// As many as he has in the air, the number among them.
@@ -60,11 +64,11 @@ impl<'a> Things<'a> {
     /// Where his hand is from the middle of the thing, y up.
     fn grip(&self) -> [f32; 2] {
         match (self.shown.end, self.count(), self.shown.things[0]) {
-            (Some((End::Done, far)), ..) => [6.0, -52.0 + 34.0 * (far * 2.0 * PI).sin().max(0.0)],
-            (Some((End::Failed, _)), ..) => [14.0, -88.0],
+            (Some((Ended::Done, far)), ..) => [6.0, -52.0 + 34.0 * (far * 2.0 * PI).sin().max(0.0)],
+            (Some((Ended::Failed, _)), ..) => [14.0, -88.0],
             (None, 1, Some(Work::Write)) => {
                 let [x, y] = self.tip();
-                [x + 32.0, y + 50.0]
+                [x + 36.0, y + 56.0]
             }
             (None, 1, Some(Work::Wait)) => [0.0, -104.0 + self.hop()],
             (None, 1, Some(Work::Run)) => [8.0, -58.0],
@@ -77,9 +81,9 @@ impl<'a> Things<'a> {
 
     /// Where the pencil writes, on the pad.
     fn tip(&self) -> [f32; 2] {
-        let t = self.shown.t;
-        let line = (t / 1.4).fract();
-        [-26.0 + 46.0 * line, 16.0 - 18.0 * ((t / 1.4) as u32 % 3) as f32 + 4.0 * (t * 21.0).sin()]
+        // It stands where he holds still, near the end of a line.
+        let line = (self.shown.t / 1.5 + 0.86).fract();
+        [-38.0 + 72.0 * line, 2.0 + 9.0 * (line * 4.0 * TAU).sin()]
     }
 
     fn hop(&self) -> f32 {
@@ -95,7 +99,7 @@ impl<'a> Things<'a> {
         let to = [x + gx * self.large, y - gy * self.large, z];
         let open = self.shown.end.is_some() || self.count() > 1 || self.shown.things[0] == Some(Work::Think);
         let turn = match (self.shown.end, open) {
-            (Some((End::Failed, _)), _) => -70.0,
+            (Some((Ended::Failed, _)), _) => -70.0,
             (_, true) => -8.0,
             _ if self.shown.things[0] == Some(Work::Write) => 206.0,
             _ => 4.0,
@@ -112,17 +116,24 @@ impl<'a> Things<'a> {
         }
     }
 
-    /// Forms them; `hand`: where his hand is, when one is at it.
-    pub fn form(&self, look: &Look, hand: Option<V3>, body: &Body, clay: &mut Clay) {
+    /// Forms them; `hand`: where his hand is and how large, when one is at it.
+    pub fn form(&self, look: &Look, hand: Option<(V3, f32)>, body: &Body, clay: &mut Clay) {
         let block = |id: &str| look.blocks.get(id).and_then(Option::as_ref).map_or_else(|| look.colour("white"), |b| look.colour(&b.colour));
         let c = Colours { red: block("red"), blue: block("blue"), yellow: block("yellow"), white: look.colour("white"), ink: look.colour("ink") };
         let [x, y, z] = self.middle();
-        let middle = match hand {
+        let mut middle = match hand {
+            // Somebody has him by that hand, or he throws it up: nothing is before his face then.
+            Some(([_, high, _], _)) if self.floats && high > body.at(x, FACE, z)[1] => return,
             // What he carries goes where his hand goes.
-            Some(hand) if self.floats => add(hand, [0.0, 60.0 * self.large, 20.0]),
-            Some(hand) => sub(hand, [self.grip()[0] * self.large, self.grip()[1] * self.large, -14.0]),
+            Some((hand, _)) if self.floats => add(hand, [0.0, 60.0 * self.large, 20.0]),
+            // A large hand holds it from behind, too.
+            Some((hand, large)) => sub(hand, [self.grip()[0] * self.large, self.grip()[1] * self.large, -14.0 - 70.0 * (large - 1.0).max(0.0)]),
             None => body.at(x, y, z),
         };
+        // Flat and wide as he may be: on his canvas they stay. What is before him is drawn a little larger and further out.
+        const NEAR: f32 = 1.12;
+        let wide = if self.count() > 1 { RING[0] + 84.0 * SIZES[3] } else { 90.0 };
+        middle[0] = middle[0].max(wide * self.large - self.room / NEAR);
         let size = self.large * self.shown.at_it.max(0.02);
         // Formed around a middle of its own, where the ground is not.
         clay.ground = None;
@@ -145,10 +156,10 @@ impl<'a> Things<'a> {
                 None => number(self.shown.many, &c, clay),
             }
             let (s, k) = ((self.shown.t / AROUND + i as f32 / count as f32) * TAU).sin_cos();
-            // The number stays in front, where it can be read.
-            let near = if self.shown.things[i].is_some() { 26.0 * s } else { 60.0 };
+            // All before his hand, and the number before the others, where it can be read.
+            let near = if self.shown.things[i].is_some() { 44.0 + 26.0 * s } else { 84.0 };
             let at = [s * RING[0] * self.large, k * RING[1] * self.large, near];
-            clay.put(from, size * SIZES[count.min(4)], &if self.shown.things[i].is_some() { roll(-0.14 * s) } else { UPRIGHT }, add(middle, at));
+            clay.put(from, size * SIZES[count.min(3)], &if self.shown.things[i].is_some() { roll(-0.14 * s) } else { UPRIGHT }, add(middle, at));
         }
     }
 
@@ -180,22 +191,21 @@ impl<'a> Things<'a> {
                     clay.bar(add(turned(&turn, [35.0, 0.0, 0.0]), [0.0, 0.0, 15.0]), [34.0, 50.0, 2.5], 2.5, &turn, c.white, Ball { seed: 5.0, ..Ball::default() });
                 }
             }
-            // A pad, and the pencil in his hand.
+            // A pad on a board, one bold line, and the pencil in his hand.
             Work::Write => {
                 let lean = both(&roll(0.1), &yaw(0.16));
-                clay.bar([0.0; 3], [46.0, 56.0, 6.0], 6.0, &lean, c.white, Ball { seed: 2.0, ..Ball::default() });
-                clay.bar([-4.0, 52.0, 2.0], [46.0, 9.0, 9.0], 7.0, &lean, c.yellow, Ball { seed: 3.0, ..Ball::default() });
+                clay.bar([0.0; 3], [60.0, 62.0, 7.0], 7.0, &lean, c.white, Ball { seed: 2.0, ..Ball::default() });
+                clay.bar(turned(&lean, [0.0, 3.0, -9.0]), [71.0, 75.0, 6.0], 6.0, &lean, c.blue, Ball { seed: 3.0, ..Ball::default() });
+                clay.bar(turned(&lean, [-6.0, 64.0, 10.0]), [26.0, 12.0, 9.0], 8.0, &lean, c.ink, Ball { seed: 4.0, ..Ball::default() });
                 let [x, y] = self.tip();
-                let rows = (t / 1.4) as u32 % 3;
-                for row in 0..=rows {
-                    let high = 12.0 - 18.0 * row as f32;
-                    line(clay, [-28.0, high, 11.0], [if row == rows { x } else { 22.0 }, high, 11.0], (4.4, 4.4), c.blue);
+                if x > -36.0 {
+                    line(clay, [-42.0, 0.0, 14.0], [x, 0.0, 14.0], (10.0, 10.0), c.ink);
                 }
-                let on = |k: f32| [x + 58.0 * k, y + 92.0 * k, 16.0 + 16.0 * k];
-                line(clay, on(0.02), on(0.18), (4.0, 12.0), c.white);
-                line(clay, on(0.21), on(0.86), (13.0, 13.0), c.yellow);
-                line(clay, on(0.89), on(1.0), (13.5, 13.5), c.red);
-                clay.ball(on(0.01), [5.5; 3], &UPRIGHT, c.ink, Ball { fine: (6, 4), ..Ball::default() });
+                let on = |k: f32| [x + 62.0 * k, y + 100.0 * k, 22.0 + 16.0 * k];
+                line(clay, on(0.02), on(0.2), (5.0, 15.0), c.white);
+                line(clay, on(0.23), on(0.86), (16.5, 16.5), c.yellow);
+                line(clay, on(0.89), on(1.0), (17.0, 17.0), c.red);
+                clay.ball(on(0.01), [7.0; 3], &UPRIGHT, c.ink, Ball { fine: (6, 4), ..Ball::default() });
             }
             // A screen with a prompt.
             Work::Run => {
@@ -204,7 +214,7 @@ impl<'a> Things<'a> {
                 clay.bar([0.0; 3], [62.0, 46.0, 9.0], 9.0, &lean, c.ink, Ball { seed: 2.0, gloss: 1.4, ..Ball::default() });
                 line(clay, on(-38.0, 24.0), on(-14.0, 4.0), (8.0, 8.0), c.white);
                 line(clay, on(-14.0, 4.0), on(-38.0, -16.0), (8.0, 8.0), c.white);
-                if (t * 1.5).fract() < 0.6 {
+                if (t / 0.75).fract() < 0.6 {
                     line(clay, on(4.0, -18.0), on(34.0, -18.0), (7.5, 7.5), c.yellow);
                 }
             }
@@ -232,18 +242,18 @@ impl<'a> Things<'a> {
 }
 
 /// The last moment of one: a tick he throws up, or a cross that falls.
-fn ends(end: End, far: f32, clay: &mut Clay) {
+fn ends(end: Ended, far: f32, clay: &mut Clay) {
     /// A clay green and a clay red of their own: what they mean is the same whatever his colours are.
     const GOOD: V3 = [0.13, 0.42, 0.13];
     const BAD: V3 = [0.58, 0.07, 0.06];
     let line = |clay: &mut Clay, a: [f32; 2], b: [f32; 2], colour: V3| clay.line([a[0], a[1], 20.0], [b[0], b[1], 20.0], (17.0, 17.0), colour, Roll { fine: (1, 8), ..Roll::default() });
     match end {
-        End::Done => {
+        Ended::Done => {
             let up = 34.0 * (far * PI).sin();
             line(clay, [-50.0, 14.0 + up], [-14.0, -24.0 + up], GOOD);
             line(clay, [-14.0, -24.0 + up], [54.0, 60.0 + up], GOOD);
         }
-        End::Failed => {
+        Ended::Failed => {
             let down = 44.0 * soft(far * 3.0);
             line(clay, [-34.0, 40.0 - down], [34.0, -28.0 - down], BAD);
             line(clay, [34.0, 40.0 - down], [-34.0, -28.0 - down], BAD);

@@ -32,20 +32,23 @@ import { MachineConnections, machineDenial, reachMachine } from "@earendil-works
 import { AgentKind, SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { bodyFile } from "./body-file.ts";
 import { Body, BodyRefused } from "./body-process.ts";
+import { COMPUTER_TOOLS } from "./computer-door.ts";
 import { type CreatureId, CreatureKind, Creatures, type Talk, type Whereabouts } from "./contract.ts";
 import { Conversation, type Ended, OFF, type Switches } from "./conversation.ts";
+import { Eyes } from "./eyes.ts";
+import { isUnread, lookText, SAME_MS } from "./look-at.ts";
 import { finished } from "./looks.ts";
 import { messages } from "./messages.ts";
 import { NAME } from "./name.ts";
 import { CreatureState, KnownSystems } from "./own.ts";
 import { pixiPlugin } from "./plugin.ts";
-import { type BodyEvent, type Command, KIND } from "./protocol.ts";
+import { type BodyEvent, type Command, type DroppedOn, KIND } from "./protocol.ts";
 import { SaidError } from "./said-error.ts";
 import { findSystem, install } from "./systems.ts";
 import { reportSilence, Voice } from "./voice.ts";
 import { type DoorNow, voiceStateAt } from "./voice-door.ts";
 import { bubbleText, messageOf, spokenText } from "./words.ts";
-import { type Work, workOf } from "./work.ts";
+import { type Aside, asidesOf, endOf, type Work, workOf } from "./work.ts";
 
 /** How long until he tries again to come out, longer each time. */
 const AGAIN_MS = 5_000;
@@ -75,6 +78,9 @@ const WHY: Readonly<Record<Ended, string>> = {
 	failed: "That didn't work. Try again, or write to me.",
 };
 
+/** What he says of a window he doesn't read. */
+const PRIVATE = "I don't look at this one: it's private.";
+
 /** A creature on a desktop now. */
 type Out = {
 	readonly body: Body;
@@ -93,6 +99,13 @@ type Out = {
 	/** What he shows of the session's work now. */
 	work: Work | undefined;
 	thrownAt: number;
+	/** The window he looked at last, and when. */
+	lookedAt: { readonly window: number; readonly title: string; readonly at: number } | undefined;
+	/** Whether he looks at what he is set down on, and whose windows he doesn't read. */
+	readonly looks: () => { readonly looks: boolean; readonly unread: readonly string[] };
+	/** Whether the session's agents have the Computer use plugin's tools. */
+	readonly reads: () => boolean;
+	readonly machineId: MachineId;
 };
 
 /** The server's one keeper. */
@@ -253,6 +266,8 @@ export class Keeper {
 			() => shown.talk.value,
 			() => shown.speaks.value,
 			() => shown.key.value,
+			() => ({ looks: shown.looks.value, unread: shown.unread.value }),
+			() => Object.values(answers.value).some(({ kind, ticks }) => kind === COMPUTER_TOOLS && ticks.includes("use")),
 			creature,
 			String(await until(agent.main, (main) => main !== null, root)),
 			root,
@@ -303,10 +318,24 @@ export class Keeper {
 				}
 			};
 			void tells().catch(() => {});
+			/** Whether he is to look at what he is set down on. */
+			const looks = async (): Promise<undefined> => {
+				for (;;) {
+					const on = shown.looks.value;
+					out.body.tell({ do: "looks", on });
+					await until(shown.looks, (now) => now !== on, context);
+				}
+			};
+			await until(shown.looks, (now) => now !== undefined, context);
+			void this.#showAsides(agent, out, context).catch((error) => {
+				if (context.abortSignal?.aborted !== true)
+					reportWarning(`pixi: ${creature} can't show what he does on the side: ${whyOf(error)}`, root);
+			});
 			const ended = await Promise.race([
 				changes("wears"),
 				changes("size"),
 				quiets(),
+				looks(),
 				out.body.ended,
 				until(shown.out, (now) => !now, context).then(() => undefined),
 				until(agent.location, (now) => now?.machine !== machine, context).then(() => undefined),
@@ -329,6 +358,8 @@ export class Keeper {
 		talk: () => Talk,
 		speaks: () => boolean,
 		key: () => string,
+		looks: Out["looks"],
+		reads: Out["reads"],
 		creature: CreatureId,
 		conversation: string,
 		root: Ctx<PiRoamPrincipal>,
@@ -394,6 +425,10 @@ export class Keeper {
 			mine: "",
 			work: undefined,
 			thrownAt: 0,
+			lookedAt: undefined,
+			looks,
+			reads,
+			machineId: machine,
 		};
 		return out;
 	}
@@ -416,6 +451,8 @@ export class Keeper {
 			if (Date.now() - out.thrownAt < THROWN_MS) return;
 			out.thrownAt = Date.now();
 		}
+		if (event.event === "stopped") return this.#stops(session, event.id);
+		if (event.event === "dropped") return this.#looksAt(session, out, event.window);
 		const text = messageOf(event, out.machine, out.questions);
 		if (event.event === "answered") out.questions.delete(event.ask);
 		if (text === undefined) return;
@@ -426,6 +463,45 @@ export class Keeper {
 			out.body.tell({ do: "say", text: "That didn't reach the session. Have a look in Pi.", hint: HINT });
 			reportWarning(`pixi: a message of ${session}'s did not arrive: ${whyOf(error)}`, this.#background());
 		}
+	}
+
+	/** Reads the window somebody set him down on, and has the agent say what it makes of it. He looks at it already. */
+	async #looksAt(session: SessionId, out: Out, on: DroppedOn): Promise<void> {
+		const { looks, unread } = out.looks();
+		const last = out.lookedAt;
+		const now = { window: on.window, title: on.title, at: Date.now() };
+		const isSame = last?.window === on.window && last.title === on.title && now.at - last.at < SAME_MS;
+		if (!looks || isSame) return this.#looksAway(out);
+		out.lookedAt = now;
+		const says = (text: string) => {
+			this.#looksAway(out);
+			out.body.tell({ do: "say", text, hint: HINT });
+		};
+		if (isUnread(on, unread)) return says(PRIVATE);
+		try {
+			const since = Date.now();
+			const look = !out.reads()
+				? { why: "this session's agents don't have the Computer use plugin's tools" }
+				: await this.#runtime().host.root(async (root) => {
+						const eyes = await root.get(Eyes, { session });
+						return eyes.read({ machine: out.machineId, app: String(on.pid), window: String(on.window) }, root);
+					}, this.#background());
+			const text = lookText(on, out.machine, look);
+			if (text === undefined) return says(PRIVATE);
+			console.log(
+				`[pixi look ${session.slice(-8)}] ${on.app}: read in ${Date.now() - since} ms, ${look.answer?.length ?? 0} characters, told in ${text.length}${look.why === undefined ? "" : `, not read: ${look.why}`}`,
+			);
+			out.conversation.typed("");
+			await this.#bring(session, out, text, uuidv7(), "");
+		} catch (error) {
+			this.#looksAway(out);
+			reportWarning(`pixi: he could not look at a window for ${session}: ${whyOf(error)}`, this.#background());
+		}
+	}
+
+	/** He no longer looks at it, unless the session works. */
+	#looksAway({ body, work }: Out): void {
+		body.tell(work === undefined ? { do: "busy", on: false } : { do: "busy", on: true, work });
 	}
 
 	/**
@@ -515,6 +591,59 @@ export class Keeper {
 			}
 		} finally {
 			void watch.stop();
+		}
+	}
+
+	/** Shows what the session's subagents do as what he does on the side, until `context` ends. */
+	async #showAsides(agent: AgentOf, out: Out, context: Context): Promise<void> {
+		const watch = await agent.subagents.watch(context);
+		try {
+			let changed = Promise.withResolvers<void>();
+			watch.start(async () => changed.resolve());
+			context.abortSignal?.addEventListener("abort", () => changed.resolve(), { once: true });
+			for (let shown: readonly Aside[] = []; context.abortSignal?.aborted !== true; ) {
+				const { rows } = agent.subagents.value;
+				const now = asidesOf(rows);
+				const isSame =
+					now.length === shown.length &&
+					now.every(
+						({ id, work, name }, at) =>
+							shown[at]?.id === id && shown[at].work === work && shown[at].name === name,
+					);
+				if (!isSame) {
+					const ends = shown
+						.filter(({ id }) => !now.some((one) => one.id === id))
+						.map(({ id }) => endOf(id, rows));
+					const ended = ends.find((how) => how === "failed") ?? ends.find((how) => how === "done");
+					out.body.tell({
+						do: "aside",
+						now: now.map(({ since, ...one }) => ({ ...one, seconds: Math.max(0, (Date.now() - since) / 1000) })),
+						...(ended && { ended }),
+					});
+					shown = now;
+					// Tools can be quicker than an eye.
+					await sleep(SIGN_MS, context).catch(() => {});
+				}
+				await changed.promise;
+				changed = Promise.withResolvers<void>();
+			}
+		} finally {
+			void watch.stop();
+		}
+	}
+
+	/** Somebody stopped something he does on the side: that one alone, and the agent hears of it. */
+	async #stops(session: SessionId, conversation: string): Promise<void> {
+		try {
+			await this.#runtime().host.root(async (root) => {
+				const control = await root.get(SessionControl, { session });
+				await control.stop({ conversation: conversation as never }, root);
+			}, this.#background());
+		} catch (error) {
+			reportWarning(
+				`pixi: what he does on the side for ${session} was not stopped: ${whyOf(error)}`,
+				this.#background(),
+			);
 		}
 	}
 

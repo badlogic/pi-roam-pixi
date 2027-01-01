@@ -2,26 +2,25 @@
 //! the go and where he is in it; `things.rs` forms it.
 
 use crate::life::POSE;
-use crate::wire::{End, Work};
+use crate::wire::{Aside, Ended, Work};
 
-/// As many things he keeps in the air; of more he shows three and a number.
-pub const SHOWN: usize = 4;
+/// As many things he keeps in the air; of more he shows two and a number.
+pub const SHOWN: usize = 3;
 /// How long a thing takes to come, and its last moment: then it is gone.
 const COMES: f32 = 0.5;
-pub const ENDS: f32 = 2.0;
+const ENDS: f32 = 2.0;
 /// It may last an hour: he does something for a moment and holds still until the next, as clay does between two pictures.
 const WORKS: f32 = 1.5;
-const EVERY: f32 = 6.0;
+const EVERY: f32 = 4.0;
 /// How long a picture of it is held.
 const HELD: f32 = 1.0 / 6.0;
 
-/// All he does on the side.
-#[derive(Clone, Debug, Default)]
-pub struct Aside {
-    /// Each thing, and since when he does it, on his clock.
-    now: Vec<(Work, f32)>,
-    /// How the last that is over ended, and when.
-    ended: Option<(End, f32)>,
+/// All he does on the side, as the program keeps it: each thing and since when, and how the last that is over ended and when, on his
+/// clock.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OnTheSide<'a> {
+    pub now: &'a [(Aside, f32)],
+    pub ended: Option<(Ended, f32)>,
 }
 
 /// What of it is in a picture.
@@ -35,7 +34,7 @@ pub struct Shown {
     /// How long he has done it, in seconds; it stands while he holds still.
     pub t: f32,
     /// One is over: how, and how far its last moment is, 0 to 1.
-    pub end: Option<(End, f32)>,
+    pub end: Option<(Ended, f32)>,
 }
 
 impl Shown {
@@ -48,39 +47,28 @@ impl Shown {
     }
 }
 
-impl Aside {
-    /// The plugin says what there is now; `ended`: how the one that is missing since then ended.
-    pub fn set(&mut self, works: &[Work], ended: Option<End>, time: f32) {
-        self.now = works.iter().enumerate().map(|(i, work)| (*work, self.now.get(i).map_or(time, |(_, since)| *since))).collect();
-        if let Some(ended) = ended {
-            self.ended = Some((ended, time));
-        }
+impl OnTheSide<'_> {
+    /// The last moment of one, while it is one: how it ended, and since when.
+    fn end(&self, time: f32) -> Option<(Ended, f32)> {
+        self.ended.filter(|(_, since)| time - since < ENDS)
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.now.is_empty() && self.ended.is_none()
-    }
-
-    /// Lets go of a last moment that is over.
-    pub fn step(&mut self, time: f32) {
-        if self.ended.is_some_and(|(_, since)| time - since >= ENDS) {
-            self.ended = None;
-            // What goes on comes to his hand again.
-            self.now.iter_mut().for_each(|(_, since)| *since = time);
-        }
+    /// Since when a thing is in his hand: after another's last moment all come to it again.
+    fn came(&self, since: f32) -> f32 {
+        self.ended.map_or(since, |(_, ended)| since.max(ended + ENDS))
     }
 
     /// Whether something comes or ends: then it moves as he does.
     fn is_changing(&self, time: f32) -> bool {
-        self.ended.is_some() || self.now.iter().any(|(_, since)| time - since < COMES)
+        self.end(time).is_some() || self.now.iter().any(|(_, since)| time - self.came(*since) < COMES)
     }
 
     /// In how many seconds another picture of it is due.
     pub fn next(&self, time: f32) -> f32 {
         let far = time % EVERY;
         match () {
-            () if self.is_empty() => f32::MAX,
             () if self.is_changing(time) => POSE,
+            () if self.now.is_empty() => f32::MAX,
             () if far < WORKS => HELD,
             () => EVERY - far,
         }
@@ -89,12 +77,13 @@ impl Aside {
     /// It at `time`; `lively`: not where the system is set to less motion.
     pub fn at(&self, time: f32, lively: bool) -> Shown {
         let mut all = Shown::default();
-        if self.is_empty() {
+        let end = self.end(time);
+        if self.now.is_empty() && end.is_none() {
             return all;
         }
         let worked = (time / EVERY).floor() * WORKS + (time % EVERY).min(WORKS);
         all.t = if !lively { 0.0 } else if self.is_changing(time) { worked } else { (worked / HELD).floor() * HELD };
-        if let Some((end, since)) = self.ended {
+        if let Some((end, since)) = end {
             let far = ((time - since) / ENDS).clamp(0.0, 1.0);
             let far = if lively { (far * ENDS / POSE).floor() * POSE / ENDS } else { 0.5 };
             // His hand goes back in the last quarter, where nothing else waits for it.
@@ -102,11 +91,11 @@ impl Aside {
             all.end = Some((end, far));
             return all;
         }
-        let since = self.now.iter().map(|(_, since)| *since).fold(f32::MAX, f32::min);
+        let since = self.now.iter().map(|(_, since)| self.came(*since)).fold(f32::MAX, f32::min);
         all.at_it = if lively { crate::space::soft((time - since + POSE) / COMES) } else { 1.0 };
         let shown = if self.now.len() > SHOWN { SHOWN - 1 } else { self.now.len() };
-        for (place, (work, _)) in all.things.iter_mut().zip(&self.now[..shown]) {
-            *place = Some(*work);
+        for (place, (aside, _)) in all.things.iter_mut().zip(&self.now[..shown]) {
+            *place = Some(aside.work);
         }
         all.many = if self.now.len() > SHOWN { self.now.len() } else { 0 };
         all
@@ -117,48 +106,48 @@ impl Aside {
 mod tests {
     use super::*;
 
+    fn all(works: &[Work], since: f32) -> Vec<(Aside, f32)> {
+        works.iter().enumerate().map(|(i, work)| (Aside { id: i.to_string(), work: *work, name: String::new(), seconds: 0.0 }, since)).collect()
+    }
+
     #[test]
     fn with_nothing_to_do_nothing_is_ever_due() {
-        let mut aside = Aside::default();
-        assert_eq!((aside.next(3.0), aside.at(3.0, true)), (f32::MAX, Shown::default()));
-        aside.set(&[Work::Read], None, 3.0);
-        aside.set(&[], Some(End::Done), 9.0);
-        assert_eq!(aside.at(9.5, true).end.unwrap().0, End::Done);
-        aside.step(9.0 + ENDS + 0.01);
-        assert!(aside.is_empty());
+        let nothing = OnTheSide::default();
+        assert_eq!((nothing.next(3.0), nothing.at(3.0, true)), (f32::MAX, Shown::default()));
+        let over = OnTheSide { now: &[], ended: Some((Ended::Done, 9.0)) };
+        assert_eq!(over.at(9.5, true).end.unwrap().0, Ended::Done);
+        assert_eq!((over.next(9.01 + ENDS), over.at(9.01 + ENDS, true)), (f32::MAX, Shown::default()));
     }
 
     #[test]
     fn an_hour_of_it_is_few_pictures() {
-        let mut aside = Aside::default();
-        aside.set(&[Work::Run, Work::Write], None, 0.0);
-        let (mut time, mut pictures, mut last) = (1.0, 0, aside.at(1.0, true));
+        let now = all(&[Work::Run, Work::Write], 0.0);
+        let side = OnTheSide { now: &now, ended: None };
+        let (mut time, mut pictures, mut last) = (1.0, 0, side.at(1.0, true));
         while time < 601.0 {
-            time += aside.next(time).max(0.01);
-            let now = aside.at(time, true);
+            time += side.next(time).max(0.01);
+            let now = side.at(time, true);
             pictures += usize::from(now != last);
             last = now;
         }
-        assert!((600..1200).contains(&pictures), "{pictures} in ten minutes");
-        assert_eq!(aside.at(7.0, false), aside.at(300.0, false), "with less motion it stands still");
+        assert!((900..1700).contains(&pictures), "{pictures} in ten minutes");
+        assert_eq!(side.at(7.0, false), side.at(300.0, false), "with less motion it stands still");
     }
 
     #[test]
-    fn of_more_than_four_he_shows_three_and_a_number() {
-        let mut aside = Aside::default();
-        aside.set(&[Work::Think; 4], None, 0.0);
-        assert_eq!((aside.at(5.0, true).count(), aside.at(5.0, true).many), (4, 0));
-        aside.set(&[Work::Think; 7], None, 5.0);
-        assert_eq!((aside.at(9.0, true).count(), aside.at(9.0, true).many), (3, 7));
+    fn of_more_than_three_he_shows_two_and_a_number() {
+        let (three, seven) = (all(&[Work::Think; 3], 0.0), all(&[Work::Think; 7], 0.0));
+        let at = |now: &[(Aside, f32)]| OnTheSide { now, ended: None }.at(5.0, true);
+        assert_eq!((at(&three).count(), at(&three).many), (3, 0));
+        assert_eq!((at(&seven).count(), at(&seven).many), (2, 7));
     }
 
     #[test]
     fn what_is_over_has_its_moment_and_the_rest_goes_on() {
-        let mut aside = Aside::default();
-        aside.set(&[Work::Read, Work::Run], None, 0.0);
-        aside.set(&[Work::Run], Some(End::Failed), 5.0);
-        assert_eq!((aside.at(5.5, true).count(), aside.at(5.5, true).at_it), (0, 1.0));
-        aside.step(5.0 + ENDS);
-        assert_eq!(aside.at(8.0, true).things[0], Some(Work::Run));
+        let now = all(&[Work::Run], 0.0);
+        let side = OnTheSide { now: &now, ended: Some((Ended::Failed, 5.0)) };
+        assert_eq!((side.at(5.5, true).count(), side.at(5.5, true).at_it), (0, 1.0));
+        assert!(side.at(5.0 + ENDS, true).at_it < 0.5, "it comes to his hand again");
+        assert_eq!(side.at(8.0, true).things[0], Some(Work::Run));
     }
 }

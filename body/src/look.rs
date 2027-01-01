@@ -36,7 +36,7 @@ pub struct Look {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct AsideLook {
-    /// Which of his hands; none: what he does is done beside him by itself.
+    /// Which of his hands (`Look::side_hand`).
     pub hand: Option<String>,
     /// Where the thing is, in front of which place of the logo.
     pub at: V3,
@@ -46,6 +46,19 @@ pub struct AsideLook {
     /// What changes as one is done, and as one failed, as in `when`.
     pub done: Map<String, Value>,
     pub failed: Map<String, Value>,
+}
+
+impl Look {
+    /// The hand he does something on the side with: the one the look names, else the one that begins furthest to the left, on the side
+    /// of the blue block. None: he has no hand there.
+    pub fn side_hand(&self) -> Option<&str> {
+        let named = self.aside.hand.as_ref().filter(|id| matches!(self.hands.get(*id), Some(Some(_))));
+        let left = || {
+            let hands = self.hands.iter().filter_map(|(id, hand)| Some((id, hand.as_ref()?.shoulder[0])));
+            hands.filter(|(_, x)| *x < 210.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(id, _)| id)
+        };
+        named.or_else(left).map(String::as_str)
+    }
 }
 
 impl Default for AsideLook {
@@ -668,11 +681,6 @@ fn check(look: &Look) -> Result<(), String> {
 
     if let Some(gaze) = &hold.gaze {
         all("hold.gaze", gaze, -1.0, 1.0)?;
-    }
-    if let Some(hand) = &look.aside.hand
-        && !look.hands.contains_key(hand)
-    {
-        return Err(format!("aside.hand: there is no hand {hand:?}; there are {}", look.hands.keys().cloned().collect::<Vec<_>>().join(", ")));
     }
     all("aside.at", &look.aside.at, -FAR, FAR)?;
     few("thinks", look.thinks.len(), BEATS)?;

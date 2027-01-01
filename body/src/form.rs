@@ -12,7 +12,7 @@ use crate::clay::{Apart, Ball, Body, Clay, Hold, Roll};
 use crate::figure::{Doing, Face, Figure};
 use crate::life::{HANGS, HEIGHT};
 use crate::things::Things;
-use crate::wire::{End, Work};
+use crate::wire::{Ended, Work};
 use crate::look::{self, Voice, Beat, Brow, Eye, EyeKind, Fingers, Hand, HandKind, Look, Move, Solid, SolidKind};
 use crate::space::{DEGREE, Turn, UPRIGHT, V3, add, between, both, cross, long, mix, pitch, roll, sub, times, turned, unit, yaw};
 
@@ -28,7 +28,7 @@ const EASES: f32 = 0.5;
 pub struct Worn {
     value: Value,
     /// What each mood and act makes of it, worked out when it first comes up.
-    poses: HashMap<(&'static str, &'static str, bool, bool, Option<usize>, Option<End>), Rc<Look>>,
+    poses: HashMap<(&'static str, &'static str, bool, bool, Option<usize>, Option<Ended>), Rc<Look>>,
     beats: Vec<(String, Beat)>,
     now: Look,
     settled: bool,
@@ -134,7 +134,7 @@ impl Worn {
             let names: Vec<&str> = [feels, does, if wave { "wave" } else { "" }, if habit { "habit" } else { "" }].into_iter().filter(|n| !n.is_empty()).collect();
             // Each was read when it was put on; two that don't go together leave him as he is.
             let beat = figure.beat.and_then(|i| beats.get(i)).map(|(name, _)| look::at_beat(value, &names, name));
-            let over = end.map(|end| look::at_end(value, &names, if end == End::Done { "done" } else { "failed" }));
+            let over = end.map(|end| look::at_end(value, &names, if end == Ended::Done { "done" } else { "failed" }));
             Rc::new(beat.or(over).unwrap_or_else(|| look::when(value, &names)).or_else(|_| look::when(value, &[])).unwrap_or_default())
         });
         made.clone()
@@ -167,10 +167,11 @@ impl Worn {
         clay.ground = (!floats).then_some(2.0);
         let mut places = Places { look, body: &body, hands: HashMap::new(), gaze: look.hold.gaze.unwrap_or_else(|| gaze(f)), f };
         // Every look's things are as large to see.
-        let things = Things::new(&f.aside, &look.aside, floats, (HEIGHT / 560.0 / self.scale).clamp(1.0, 1.35));
+        let things = Things::new(&f.aside, &look.aside, floats, (HEIGHT / 560.0 / self.scale).clamp(1.0, 1.35), CANVAS / 2.0 / self.scale);
+        let busy = look.side_hand();
         for (id, hand) in &look.hands {
             if let Some(hand) = hand {
-                let held = things.as_ref().filter(|_| look.aside.hand.as_ref() == Some(id)).map(|things| things.held(hand));
+                let held = things.as_ref().filter(|_| busy == Some(id)).map(|things| things.held(hand));
                 let at = places.arm(held.as_ref().unwrap_or(hand), clay);
                 places.hands.insert(id, at);
             }
@@ -187,7 +188,7 @@ impl Worn {
         }
         mind(look, f, clay, self.scale);
         if let Some(things) = things {
-            let hand = look.aside.hand.as_ref().and_then(|id| places.hands.get(id.as_str())).map(|(at, _)| *at);
+            let hand = busy.and_then(|id| Some((places.hands.get(id)?.0, look.hands.get(id)?.as_ref()?.size)));
             things.form(look, hand, &body, clay);
         }
 
@@ -665,6 +666,7 @@ impl Places<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::aside::Shown;
     use crate::look::finish;
     use serde_json::Map;
 
@@ -680,6 +682,20 @@ mod tests {
         let mut clay = Clay::default();
         for name in looks.keys().filter(|name| *name != "base") {
             let mut worn = afford(&finish(&looks[name], &looks).unwrap()).unwrap_or_else(|why| panic!("{name}: {why}"));
+            // What he does on the side stays on his canvas, too, whatever else he does.
+            let works = [[Some(Work::Write), None, None], [Some(Work::Wait), None, None], [Some(Work::Read), Some(Work::Run), Some(Work::Write)]];
+            let many = Shown { things: [Some(Work::Write), Some(Work::Write), None], many: 42, ..Shown::default() };
+            let ends = [Ended::Done, Ended::Failed].map(|end| Shown { end: Some((end, 0.45)), ..Shown::default() });
+            let asides = works.map(|things| Shown { things, ..Shown::default() }).into_iter().chain([many]).chain(ends);
+            for (aside, (pose, figure)) in asides.flat_map(|aside| poses().into_iter().map(move |pose| (aside, pose))) {
+                for t in [0.4, 1.3, 2.2] {
+                    let figure = Figure { t: 0.3, aside: Shown { t, at_it: 1.0, ..aside }, ..figure };
+                    worn.pose_now(&figure);
+                    worn.form(&figure, &mut clay, (figure.doing == Doing::Held).then_some([CANVAS / 2.0, BASE - HANGS]));
+                    let out = clay.corners.iter().flat_map(|c| [c.at[0], c.at[1]]).map(|v| (-v).max(v - CANVAS)).fold(0.0, f32::max);
+                    assert!(out <= OVER && clay.order.len() / 3 <= TRIANGLES, "{name}, {pose}, {:?}: {} triangles, {out} points out", figure.aside, clay.order.len() / 3);
+                }
+            }
             for ((mood, face), (act, figure)) in faces.iter().flat_map(|face| acts.iter().map(move |act| (face, act))) {
                 let figure = Figure { face: face.face, t: 0.3, ..*figure };
                 worn.pose_now(&figure);

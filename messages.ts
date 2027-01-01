@@ -68,6 +68,12 @@ export const messages = pixiPlugin.messages({
 		key: "Key for the microphone",
 		keyNote:
 			"Mutes it while you talk with him or dictate, also with his bubble closed, together with Control, Option and Command on a Mac, with Ctrl, Alt and Shift on Windows.",
+		looksAt: "He looks at what he is put on",
+		looksNote:
+			"Set him down on a window, and he reads what it shows and says what he thinks. It needs the Computer use plugin; he takes no picture, and leaves password managers and private windows alone.",
+		unread: "Windows he never reads",
+		unreadNote:
+			"Programs by name, with commas between. Private windows of browsers and password fields are never read either.",
 		aloud: "He speaks",
 		aloudNote: "What stands in his bubble he also says, when you write to him. The light in the bubble stops him.",
 		ready: "",
@@ -168,6 +174,12 @@ export const messages = pixiPlugin.messages({
 		key: "Taste für das Mikrofon",
 		keyNote:
 			"Schaltet es stumm, während du mit ihm redest oder diktierst, auch bei geschlossener Blase: am Mac mit Control, Option und Command, unter Windows mit Strg, Alt und Umschalt.",
+		looksAt: "Er schaut an, worauf man ihn setzt",
+		looksNote:
+			"Setz ihn auf ein Fenster, dann liest er, was darin steht, und sagt, was er davon hält. Dafür braucht er das Plugin Computer use; er macht kein Bild und lässt Passwortmanager und private Fenster in Ruhe.",
+		unread: "Fenster, die er nie liest",
+		unreadNote:
+			"Programme mit Namen, durch Kommas getrennt. Private Fenster von Browsern und Passwortfelder liest er auch nie.",
 		aloud: "Er spricht",
 		aloudNote: "Was in seiner Blase steht, sagt er auch, wenn du ihm schreibst. Das Licht in der Blase hält ihn an.",
 		ready: "",

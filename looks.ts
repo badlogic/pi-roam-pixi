@@ -161,7 +161,13 @@ function swapped(look: LookData, swap: Swap, from: LookData): LookData {
 	const thinks = Object.fromEntries(
 		Object.entries(groupOf(look, "thinks")).map(([name, mine]) => [name, isGroup(mine) ? beat(name, mine) : mine]),
 	);
-	return { ...both(look, from), when, thinks };
+	// What he does on the side goes with the hands; his face as it ends is a moment as a mood is.
+	const [side, other] = [look, from].map((one) => groupOf(one, "aside"));
+	const ends = Object.fromEntries(
+		["done", "failed"].map((end) => [end, both(groupOf(side!, end), groupOf(other!, end))]),
+	);
+	const aside = { ...(swap === "hands" ? other : side), ...ends };
+	return { ...both(look, from), when, thinks, aside };
 }
 
 const groupOf = (look: LookData, name: string): LookData => (isGroup(look[name]) ? look[name] : {});

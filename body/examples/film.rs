@@ -2,7 +2,7 @@
 //!   cargo run --release --example film -- LOOKS OUT.ppm beats NAMES        each beat of these looks in three pictures, three beats beside each other
 //!   cargo run --release --example film -- LOOKS OUT.ppm live NAMES FROM EVERY COLUMNS [WORK]
 //!   cargo run --release --example film -- LOOKS OUT.ppm aloud NAMES         a row for each look: listens, as he stirs, hears twice, speaks four times
-//!   cargo run --release --example film -- LOOKS OUT.ppm aside NAMES         two rows for each look: what he does on the side, and how that ends
+//!   cargo run --release --example film -- LOOKS OUT.ppm aside NAMES         two rows for each look: what he does on the side, and how that ends; with `places` after NAMES: that wherever he is
 //!       the program itself, a row for each look: pictures from that second on; with FROM below 0 the answer comes at 0.
 //!       WORK: what the session does, or listens, hears, speaks
 //! Prints what each row shows, and for `live` how many pictures he took and what they cost.
@@ -19,7 +19,7 @@ use desktop_creature::life::{HANGS, STEP};
 use desktop_creature::look::finish;
 use desktop_creature::paint::Painter;
 use desktop_creature::sound::Sound;
-use desktop_creature::wire::{End, Work};
+use desktop_creature::wire::{Ended, Work};
 use desktop_creature::world::{Screen, World, rect};
 use serde_json::{Map, Value, json};
 
@@ -140,28 +140,46 @@ fn main() {
             all.iter().enumerate().for_each(|(i, work)| aside.things[i] = Some(*work));
             aside
         };
-        let ends = |end: End, far: f32| Shown { end: Some((end, far)), at_it: 1.0, ..Shown::default() };
+        let ends = |end: Ended, far: f32| Shown { end: Some((end, far)), at_it: 1.0, ..Shown::default() };
         let calm = Figure::default();
         let asleep = Figure { doing: Doing::Sleep, face: Face::Asleep, blink: 1.0, ..calm };
         let (listens, speaks) = (Figure { face: Face::Listens, ..calm }, Figure { face: Face::Speaks, loud: 1.0, sentence: 2, ..calm });
         let held = Figure { doing: Doing::Held, face: Face::Surprised, ..calm };
         let three = [Work::Read, Work::Run, Work::Write];
-        let shown = [
+        let doing = [
             (calm, does(&[Work::Read], 0.3)),
-            (calm, does(&[Work::Write], 2.2)),
+            (calm, does(&[Work::Write], 1.5)),
             (calm, does(&[Work::Run], 0.1)),
             (calm, does(&[Work::Think], 0.5)),
             (calm, does(&[Work::Wait], 0.2)),
             (calm, does(&three, 0.3)),
-            (calm, Shown { many: 7, ..does(&three, 0.1) }),
-            (calm, ends(End::Done, 0.4)),
-            (calm, ends(End::Failed, 0.4)),
+            (calm, Shown { many: 7, ..does(&three[..2], 0.1) }),
+            (calm, ends(Ended::Done, 0.4)),
+            (calm, ends(Ended::Failed, 0.4)),
             (listens, does(&[Work::Write], 1.0)),
             (speaks, does(&[Work::Read], 1.6)),
             (asleep, does(&[Work::Run], 0.1)),
             (held, does(&[Work::Read], 1.4)),
             (Figure { doing: Doing::Walk, side: 1.0, tip: 0.5, ..calm }, does(&[Work::Read], 1.4)),
         ];
+        let thinks = |sign, beat| Figure { doing: Doing::Think, face: Face::Think, sign: Some(sign), beat: Some(beat), playing: true, ..calm };
+        let places = [
+            (Figure { doing: Doing::Cling, ..calm }, does(&[Work::Read], 0.3)),
+            (Figure { doing: Doing::Cling, ..calm }, does(&three, 0.3)),
+            (Figure { doing: Doing::Fall, face: Face::Surprised, angle: 0.7, ..calm }, does(&[Work::Run], 0.1)),
+            (Figure { doing: Doing::Sit, ..calm }, does(&[Work::Write], 1.5)),
+            (Figure { doing: Doing::Cheer, face: Face::Happy, playing: true, ..calm }, does(&[Work::Read], 0.3)),
+            (thinks(Work::Run, 0), does(&[Work::Read], 0.3)),
+            (thinks(Work::Think, 1), does(&[Work::Write, Work::Run], 0.3)),
+            (held, does(&three, 0.3)),
+            (Figure { face: Face::Hears, playing: true, ..calm }, does(&[Work::Write], 1.0)),
+            (Figure { face: Face::Sad, ..calm }, does(&[Work::Wait], 0.2)),
+            (Figure { wave: 1.0, ..calm }, does(&[Work::Read], 0.3)),
+            (Figure { habit: 1.0, ..calm }, does(&[Work::Read], 0.3)),
+            (asleep, does(&three, 0.3)),
+            (Figure { doing: Doing::Dizzy, ..calm }, does(&[Work::Read], 0.3)),
+        ];
+        let shown = if args.get(4).is_some_and(|what| what == "places") { places } else { doing };
         let across = shown.len() / 2;
         let mut sheet = Sheet::cut(size, across, finished.len() * 2, [0.04, 0.22, 0.84, 0.62]);
         let mut clay = Clay::default();
@@ -215,8 +233,8 @@ fn main() {
             ask(&mut app, json!({ "do": "phase", "phase": if work == "hears" { "hearing" } else { "listening" } }));
         }
         match work {
-            "aside" | "listens+aside" => ask(&mut app, json!({ "do": "aside", "now": [{ "work": "read" }], "ended": null })),
-            "aside3" => ask(&mut app, json!({ "do": "aside", "now": [{ "work": "read" }, { "work": "run" }, { "work": "write" }], "ended": null })),
+            "aside" | "listens+aside" => ask(&mut app, json!({ "do": "aside", "now": [{ "id": "read", "name": "", "seconds": 0, "work": "read" }], "ended": null })),
+            "aside3" => ask(&mut app, json!({ "do": "aside", "now": [{ "id": "read", "name": "", "seconds": 0, "work": "read" }, { "id": "run", "name": "", "seconds": 0, "work": "run" }, { "id": "write", "name": "", "seconds": 0, "work": "write" }], "ended": null })),
             "listens" | "hears" | "speaks" | "free" => {}
             _ => ask(&mut app, json!({ "do": "busy", "on": true, "work": work })),
         }

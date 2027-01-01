@@ -27,6 +27,9 @@ it("puts another look's eyes, hands and extras on him, in every mood, and any of
 	assert.ok("lasha" in look.solids && "biceps" in look.solids && "moustache" in look.solids);
 	assert.ok(!("cup" in look.solids) && !("bag" in look.solids), "what goes with his own eyes and hands went");
 	assert.ok(look.when.sad?.hands?.left !== undefined);
+	const clawed = finished({ look: "peep", hands: "chomp", changes: {} }) as Shape;
+	assert.equal(clawed.aside.hand, "claw", "what he does on the side he does with the hands he has");
+	assert.ok("eyes" in clawed.aside.done, "and is glad with his own face");
 	const drawing = await Drawing.load(await readFile(new URL("../drawing.wasm", import.meta.url)));
 	const refused: string[] = [];
 	for (const look of READY.keys())
@@ -39,4 +42,8 @@ it("puts another look's eyes, hands and extras on him, in every mood, and any of
 	assert.deepEqual(refused, []);
 });
 
-type Shape = { readonly solids: object; readonly when: Record<string, { readonly hands?: Record<string, unknown> }> };
+type Shape = {
+	readonly aside: { readonly hand: string; readonly done: object };
+	readonly solids: object;
+	readonly when: Record<string, { readonly hands?: Record<string, unknown> }>;
+};

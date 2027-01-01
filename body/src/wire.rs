@@ -9,7 +9,7 @@ use crate::composer::Mode;
 use crate::icons::Phase;
 
 /// Which body this is: the tag it is released under (`README.md`, "A new body").
-pub const BODY: &str = "body-v5";
+pub const BODY: &str = "body-v6";
 
 pub const PROTOCOL: u32 = 1;
 
@@ -57,18 +57,23 @@ pub enum Work {
     Wait,
 }
 
+/// Something he does on the side, while he can be talked to.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Aside {
+    pub id: String,
+    pub work: Work,
+    /// What it is, as a person reads it: "Looking through your Downloads".
+    pub name: String,
+    /// How long he has been at it.
+    pub seconds: f32,
+}
+
 /// How something he did on the side ended.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
 #[serde(rename_all = "lowercase")]
-pub enum End {
+pub enum Ended {
     Done,
     Failed,
-}
-
-/// Something he does on the side.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
-pub struct Thing {
-    pub work: Work,
 }
 
 /// What the plugin asks of him.
@@ -97,16 +102,18 @@ pub enum Request {
     /// Talking and dictating: whether there is speech for it (`can`), what is on, whether the microphone is open and he is heard, and the
     /// letter that mutes the microphone meanwhile.
     Talk { can: bool, mode: Mode, mic: bool, voice: bool, key: char },
+    /// Whether he looks at the window somebody sets him down on, and tells of it.
+    Looks { on: bool },
+    /// All he does on the side now, and how what is no longer there ended; none: it was stopped, or nothing ended.
+    Aside {
+        now: Vec<Aside>,
+        #[serde(default)]
+        ended: Option<Ended>,
+    },
     /// What goes on in it now.
     Phase { phase: Phase },
     /// Dictated words for the field, in place of the last that weren't `done`.
     Dictated { text: String, done: bool },
-    /// What he does on the side while he is free, all of it each time; `ended`: how the one that is missing now ended.
-    Aside {
-        now: Vec<Thing>,
-        #[serde(default)]
-        ended: Option<End>,
-    },
     /// Whether the session works on something, and what it does now; `answered`: it is done, and the answer is there.
     Busy {
         on: bool,

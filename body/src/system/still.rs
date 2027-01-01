@@ -64,8 +64,8 @@ pub fn run(mut app: App) -> ! {
     let mut world = World {
         screens: vec![Screen { frame: rect(0.0, 0.0, 1440.0, 900.0), work: rect(0.0, 25.0, 1440.0, 835.0), unit: 1.0 }],
         windows: vec![
-            Window { id: 11, app: "Notes".into(), title: "Shopping".into(), frame: rect(120.0, 380.0, 480.0, 320.0) },
-            Window { id: 12, app: "Terminal".into(), title: "zsh".into(), frame: rect(640.0, 300.0, 700.0, 460.0) },
+            Window { id: 11, app: "Notes".into(), title: "Shopping".into(), frame: rect(120.0, 380.0, 480.0, 320.0), pid: 501 },
+            Window { id: 12, app: "Terminal".into(), title: "zsh".into(), frame: rect(640.0, 300.0, 700.0, 460.0), pid: 502 },
         ],
         pointer: point(-900.0, 0.0),
         hidden: false,
@@ -83,6 +83,7 @@ pub fn run(mut app: App) -> ! {
         state["work"] = json!(app.work());
         state["face"] = json!(app.face());
         state["speaks"] = json!(app.is_heard());
+        state["asides"] = json!(app.on_the_side());
         state["talk"] = app.talk_now();
         flush(&mut app);
         match heard.recv_timeout(wait) {
