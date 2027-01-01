@@ -12,11 +12,12 @@ the agent makes any other: ask for a dog or a pirate.
 **New Pixi session**, in the ⋯ beside New, in New's sheet, in the menu of a project and in the command menu (⌘K), makes a session
 with him in it. Where new sessions work on a computer without a desktop, it takes the one Mac or Windows PC there is, or asks which. He comes
 to the desktop of the Mac or Windows PC it works on by himself and follows it to another. Archived, he goes; restored, he
-comes back. Any other session gets one with **+**, New…, or when the agent is asked to let him out.
+comes back. Any other session gets one with **+**, New…, or when the agent is asked to show him.
 
 Beside the chat you see him alive. Press him for his moods, put on one of the ready looks or one you saved, and ask for everything else: a
 hat, Monday's eyes, other colours, a dog, your grandma. On a phone you ask right there, and he answers above his head. The line under him says
-which computer he is on; choose another there, and the session moves with him.
+which computer he is on. Choose another there, and the session moves with him, into the folder it last had on it. There one hides and shows him,
+too, and restarts him when he can't be found.
 
 **How he talks** is a text of his own, his personality: read it, change it as you like, or tell him ("be meaner", "no jokes"). He comes snarky.
 It stays with him whatever he looks like; the text before and the one he came with are a step away.

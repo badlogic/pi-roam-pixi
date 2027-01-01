@@ -117,7 +117,7 @@ export class Body {
 
 	/** Takes him away. */
 	close(): void {
-		this.#end("he was taken in");
+		this.#end("he was hidden");
 	}
 
 	#take({ kind, id, body }: Frame): void {

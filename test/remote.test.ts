@@ -47,7 +47,7 @@ it("is put on a remote machine, started, dressed and ended over its connection",
 		if (process.env.PIXI_STAYS !== undefined) await new Promise((r) => setTimeout(r, Number(process.env.PIXI_STAYS)));
 		console.log(`${system.name}: here, hidden: ${seen.hidden}`);
 		body.close();
-		assert.equal(await body.ended, "he was taken in");
+		assert.equal(await body.ended, "he was hidden");
 		await new Promise((resolve) => setTimeout(resolve, 1500));
 	} finally {
 		connection.close();

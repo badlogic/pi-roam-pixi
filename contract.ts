@@ -60,7 +60,7 @@ const CreatureKindV1 = pixiPlugin.thing("creature", {
 		...SETUP,
 	},
 	methods: {
-		/** Lets him out onto the desktop, or takes him in. */
+		/** Shows him on the desktop, or hides him. */
 		setOut: method(obj({ out: bool() }), nul()),
 		/** Sets him up; what is left out stays. */
 		setUp: method(obj({ size: opt(SETUP.size), talk: opt(Talk) }), nul()),

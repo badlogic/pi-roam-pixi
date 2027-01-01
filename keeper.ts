@@ -143,7 +143,7 @@ export class Keeper {
 		if (out === undefined)
 			throw invalid(
 				"args",
-				`${NAME} is not on a desktop now: let him out with come, or see his thing in this session for what is in the way`,
+				`${NAME} is not on a desktop now: show him with come, or see his page in this session for what is in the way`,
 			);
 		switch (command.do) {
 			case "say":

@@ -1,5 +1,5 @@
 // Where he is: one quiet line under him. Behind it the computers he could be on, for whoever may move the session: he lives where it
-// works, so choosing one moves it there, into the folder it last had on it. Below them what one seldom needs: bringing him back, taking him in.
+// works, so choosing one moves it there, into the folder it last had on it. Below them what one seldom needs: restarting him, hiding him.
 
 import { Button } from "@earendil-works/elanor-react";
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";

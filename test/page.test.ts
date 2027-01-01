@@ -1,4 +1,4 @@
-// His page in Pi, in a real browser: he is drawn, dressed and taken in there. Runs only with `CHROMIUM_BIN`; `PIXI_SHOTS`
+// His page in Pi, in a real browser: he is drawn, dressed and hidden there. Runs only with `CHROMIUM_BIN`; `PIXI_SHOTS`
 // names a folder for a picture of it.
 
 import assert from "node:assert/strict";
@@ -22,7 +22,7 @@ async function shoot({ browser }: OpenedPage, name: string): Promise<void> {
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 it(
-	"shows him alive beside the chat, dresses him at once on the desktop too, and takes him in",
+	"shows him alive beside the chat, dresses him at once on the desktop too, and hides him",
 	{
 		skip: SKIP,
 		timeout: 90_000,
@@ -86,7 +86,7 @@ it(
 			await browser.click("[data-pixi-where]");
 			await browser.settled('[data-pixi-out="false"]');
 			await browser.click('[data-pixi-out="false"]');
-			await says("Not on the desktop");
+			await says("Hidden");
 			await shoot(page, "in");
 			await browser.click("[data-pixi-let-out]");
 			await says("On This device");
@@ -158,6 +158,34 @@ it(
 		}
 	},
 );
+
+for (const phone of [false, true])
+	it(
+		`shows him to somebody who may only look, with nothing to press but him, on a ${phone ? "phone" : "desktop"}`,
+		{ skip: SKIP, timeout: 90_000 },
+		async () => {
+			const { world, page } = await World.withPage(phone, [], "viewer");
+			try {
+				const { browser } = page;
+				const session = await world.session([]);
+				await world.makePixi(session);
+				await world.where(session, ({ kind }) => kind === "here", "here");
+				await page.open(`/at/w/${session}/-/~thing/${await world.creature(session)}?app=pi.coding.app`);
+				await browser.wait('document.querySelector("[data-pixi-stage][data-pixi-drawn]") !== null');
+				await browser.wait('document.querySelector("[data-pixi-where=here]") !== null');
+				await pause(700);
+				await shoot(page, `${phone ? "phone" : "desktop"}-may-only-look`);
+				const pressed = await browser.evaluate<string[]>(
+					"[...document.querySelectorAll('[data-pixi-view] button, [data-pixi-chat] *')].map((one) => one.outerHTML.slice(0, 80))",
+				);
+				assert.equal(pressed.length, 1, pressed.join("\n"));
+				assert.equal(await browser.evaluate("document.querySelector('[data-pixi-personality]').readOnly"), true);
+				assert.deepEqual(browser.errors, []);
+			} finally {
+				await page.close(context);
+			}
+		},
+	);
 
 it(
 	"moves with his session to the computer one chooses, into the folder it last had there",

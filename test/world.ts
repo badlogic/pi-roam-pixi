@@ -37,6 +37,7 @@ import {
 	type OpenedPage,
 	openPage,
 	type PagePerson,
+	person as somebody,
 	TEST_MODEL_PROVIDER,
 	type TestServer,
 	testModelProvider,
@@ -86,15 +87,28 @@ export class World {
 		this.#folder = folder;
 	}
 
-	/** A world whose owner has Pi's page open in a browser, on a desktop or a phone. */
+	/** A world whose owner, or somebody else with `role` in Pi, has Pi's page open in a browser, on a desktop or a phone. */
 	static async withPage(
 		phone = false,
 		others: readonly string[] = [],
+		role?: "viewer" | "participant",
 	): Promise<{ readonly world: World; readonly page: OpenedPage }> {
 		const { folder, plugins } = await prepared(others);
 		const viewport = phone ? { width: 390, height: 844, phone } : { width: 1300, height: 900, phone };
-		const page = await openPage({ plugins, as: machineOwner, viewport }, context);
-		return { world: await World.#on(page.server, page.as, folder), page };
+		const page = await openPage(
+			{
+				plugins,
+				as: async (server, ctx) => {
+					const owner = await machineOwner(server, ctx);
+					if (role === undefined) return owner;
+					const pi = await server.host.root(async (root) => (await root.get(Things, {})).pi({}, root), ctx);
+					return somebody(server, { name: "Anna", in: [pi], role }, ctx);
+				},
+				viewport,
+			},
+			context,
+		);
+		return { world: await World.#on(page.server, await machineOwner(page.server, context), folder), page };
 	}
 
 	/** A world, with `others` as plugins beside. */

@@ -98,7 +98,7 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 		);
 		return JSON.parse(answer) as never;
 	};
-	/** Lets him out or takes him in; without one in the session yet, letting out makes him. */
+	/** Shows or hides him; without one in the session yet, showing makes him. */
 	const setOut = (out: boolean, context: Parameters<typeof chord>[1]) =>
 		chord(async (ctx) => {
 			const creature = await (await ctx.get(AgentsCreature, { session })).creature({}, ctx);
@@ -113,7 +113,7 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 	/** The creature here, for an agent that may do `tick` with him. */
 	const creature = async <T extends "read" | "edit">(tick: T, ctx: Ctx<PiRoamPrincipal>) => {
 		const thing = await (await ctx.get(AgentsCreature, { session })).creature({}, ctx);
-		if (thing === null) throw invalid("args", `there is no ${NAME} in this session yet: let him out with come`);
+		if (thing === null) throw invalid("args", `there is no ${NAME} in this session yet: show him with come`);
 		return getThingWith(CreatureKind, thing, tick, ctx);
 	};
 	/** What he wears now. */
@@ -131,7 +131,7 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 	return [
 		defineTool({
 			name: toolName("come"),
-			description: `Lets ${NAME} out onto the desktop of the machine this session works on, when a person asks for him. He takes a few seconds; see says whether he is there. Answers null.`,
+			description: `Shows ${NAME} on the desktop of the machine this session works on, when a person asks for him. He takes a few seconds; see says whether he is there. Answers null.`,
 			parameters: obj({}),
 			structuredOutputSchema: nul(),
 			execute: async (_args, _api, context) => {
@@ -141,7 +141,7 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 		}),
 		defineTool({
 			name: toolName("leave"),
-			description: `Takes ${NAME} in from the desktop. Answers null.`,
+			description: `Hides ${NAME}: he leaves the desktop until come. Nobody finds him there: leave, then come, restarts him. Answers null.`,
 			parameters: obj({}),
 			structuredOutputSchema: nul(),
 			execute: async (_args, _api, context) => {

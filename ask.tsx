@@ -34,7 +34,6 @@ export function Ask(props: {
 						onSent();
 						return send.submit({ parts: [...parts], whenBusy, to, requestId: uuidv7() }, ctx);
 					}}
-					slots={SLOTS}
 					stop={isWorking ? stop?.abort : undefined}
 					where={where}
 				/>
@@ -42,5 +41,3 @@ export function Ask(props: {
 		</div>
 	);
 }
-
-const SLOTS = ["controls", "suggestions", "attach"] as const;
