@@ -115,6 +115,8 @@ pub fn run(app: App) -> ! {
             Heard::Message(REQUEST, id, body) => act(|here| here.app.asked(id, &body, &here.world)),
             Heard::Message(wire::VOICE, rate, samples) => act(|here| here.app.speaks(rate, &samples)),
             #[cfg(feature = "hands")]
+            Heard::Message(wire::HAND, _, body) if body.starts_with(b"{\"keys\"") => keys(&body),
+            #[cfg(feature = "hands")]
             Heard::Message(wire::HAND, _, body) => act(|here| here.app.by_hand(&body, &here.world)),
             Heard::Message(..) => {}
             Heard::End => exit(0),
@@ -176,6 +178,39 @@ fn image(width: usize, height: usize, mut pixels: Vec<u32>) -> Option<CFRetained
     let space = CGColorSpace::new_device_rgb();
     let drawn = unsafe { CGBitmapContextCreate(pixels.as_mut_ptr().cast(), width, height, 8, width * 4, space.as_deref(), how) };
     CGBitmapContextCreateImage(drawn.as_deref())
+}
+
+/// Keys as a person would press them in his bubble, `{ "keys": ["cmd+a", …] }`, and what stands in the field after each; for tests, and
+/// without the clipboard: `text …` comes as pasted text does, from a pasteboard of its own.
+#[cfg(feature = "hands")]
+fn keys(body: &[u8]) {
+    use objc2_app_kit::{NSEventType, NSPasteboard, NSPasteboardTypeString};
+    let body: serde_json::Value = serde_json::from_slice(body).expect("a test writes JSON");
+    let shown = HERE.with(|here| here.borrow().as_ref().and_then(|here| here.bubble.as_ref().map(|b| (b.panel.clone(), b.field.clone()))));
+    let Some((panel, field)) = shown else { return eprintln!("no bubble") };
+    for key in body["keys"].as_array().expect("a list").iter().filter_map(|key| key.as_str()) {
+        let done = if let Some(text) = key.strip_prefix("text ") {
+            let board = NSPasteboard::pasteboardWithUniqueName();
+            board.clearContents();
+            board.setString_forType(&objc2_foundation::NSString::from_str(text), unsafe { NSPasteboardTypeString });
+            let editor = field.as_ref().and_then(|field| field.currentEditor()).and_then(|editor| editor.downcast::<NSTextView>().ok());
+            editor.is_some_and(|editor| editor.readSelectionFromPasteboard(&board))
+        } else {
+            let mut with = NSEventModifierFlags::empty();
+            let (mods, letter) = key.rsplit_once('+').unwrap_or(("", key));
+            for part in mods.split('+') {
+                with |= if part == "cmd" { NSEventModifierFlags::Command } else { NSEventModifierFlags::Shift };
+            }
+            let text = objc2_foundation::NSString::from_str(letter);
+            let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+                NSEventType::KeyDown, NSPoint::ZERO, with, 0.0, panel.windowNumber(), None, &text, &text, false, 0,
+            );
+            event.is_some_and(|event| panel.performKeyEquivalent(&event))
+        };
+        let editor = field.as_ref().and_then(|field| field.currentEditor());
+        let chosen = editor.as_ref().map(|editor| editor.selectedRange().length);
+        eprintln!("{key:?}: {done}, field {:?}, {chosen:?} letters selected", field.as_ref().map(|field| field.stringValue().to_string()));
+    }
 }
 
 /// Does something to him, then shows what came of it.
@@ -364,6 +399,29 @@ define_class!(
         #[unsafe(method(canBecomeKeyWindow))]
         fn can_become_key(&self) -> bool {
             true
+        }
+
+        /// Command with C, X, V, A and Z: other programs have them from their Edit menu, and this one has no menu. What is pasted comes
+        /// as plain text.
+        #[unsafe(method(performKeyEquivalent:))]
+        fn shortcut(&self, event: &NSEvent) -> Bool {
+            let with = event.modifierFlags() & (NSEventModifierFlags::Command | NSEventModifierFlags::Shift | NSEventModifierFlags::Option | NSEventModifierFlags::Control);
+            let key = event.charactersIgnoringModifiers().map(|key| key.to_string().to_lowercase()).unwrap_or_default();
+            let plain = with == NSEventModifierFlags::Command;
+            let action = match key.as_str() {
+                "c" if plain => sel!(copy:),
+                "x" if plain => sel!(cut:),
+                "v" if plain => sel!(pasteAsPlainText:),
+                "a" if plain => sel!(selectAll:),
+                "z" if plain || with == NSEventModifierFlags::Command | NSEventModifierFlags::Shift => {
+                    let Some(manager) = self.firstResponder().and_then(|first| first.undoManager()) else { return Bool::NO };
+                    if plain { manager.undo() } else { manager.redo() };
+                    return Bool::YES;
+                }
+                _ => return unsafe { msg_send![super(self), performKeyEquivalent: event] },
+            };
+            let Some(first) = self.firstResponder() else { return Bool::NO };
+            unsafe { first.tryToPerform_with(action, Some(self)) }.into()
         }
 
         /// Escape.
