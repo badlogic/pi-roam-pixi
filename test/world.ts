@@ -1,6 +1,7 @@
 // What the end-to-end tests share: a copy of the plugin a test server loads, his body without a desktop, and a hand.
 
-import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
+import assert from "node:assert/strict";
+import { appendFile, cp, mkdtemp, readdir, rm } from "node:fs/promises";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -324,6 +325,30 @@ export class World {
 			const place = withTicks(await ctx.get(Workspace, { workspace: session as unknown as WorkspaceId }), "make")!;
 			await place.makeThing({ kind: CreatureKind.name, name: "Pixi", input: {} }, ctx);
 		});
+	}
+
+	/** Somebody else who may work in `session` makes a creature there; answers how to take that right from them again. */
+	async somebodysPixi(session: SessionId): Promise<() => Promise<void>> {
+		const { server } = this;
+		const workspace = session as unknown as WorkspaceId;
+		const anna = await somebody(server, { name: "Anna", in: [this.pi], role: "editor" }, context);
+		const client = await server.client(anna, context);
+		await client.root(async (ctx) => {
+			const place = withTicks(await ctx.get(Workspace, { workspace }), "make")!;
+			await place.makeThing({ kind: CreatureKind.name, name: "Pixi", input: {} }, ctx);
+		}, context);
+		return () =>
+			this.as(async (ctx) => {
+				const share = withTicks(await ctx.get(Workspace, { workspace: this.pi }), "share")!;
+				await share.setRole({ party: { kind: "person", person: anna.person }, role: "viewer" }, ctx);
+			});
+	}
+
+	/** The plugin is replaced by another version of itself, as an update does. */
+	async update(): Promise<void> {
+		await appendFile(join(this.#folder, "plugin/server.ts"), "\nexport const ANOTHER = true;\n");
+		const { stopped } = await this.server.apply(context);
+		assert.equal(stopped, undefined);
 	}
 
 	/** Does something to the creature of `session` as the owner. */

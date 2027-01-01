@@ -6,12 +6,14 @@ import {
 	type Ctx,
 	contribute,
 	type FacetHost,
+	type PersonId,
 	type PiRoamPrincipal,
 	plugin,
 	type SessionId,
 	type Watchable,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
+import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { pixiPlugin } from "./plugin.ts";
 
@@ -32,6 +34,20 @@ export type SpeechDoor = {
 	 * Not there before 0.4.1. What it answers stays right when that plugin is replaced.
 	 */
 	watching?(at: { readonly session: SessionId }, ctx: Ctx): Promise<Watchable<boolean>>;
+	/**
+	 * Has the agent of `conversation` know that `person` talks with it by voice, until the answered call or until `ctx` ends, whichever
+	 * is first: `ctx` has to end with the talk. It answers once the agent is told, or after 3 seconds. Refused for a person who may not
+	 * send there as it begins; that they still may is the caller's to look after. Not there before 0.4.2.
+	 */
+	speaking?(
+		at: {
+			readonly session: SessionId;
+			readonly conversation: ConversationKey;
+			readonly person: PersonId;
+			readonly language?: string | undefined;
+		},
+		ctx: Ctx,
+	): Promise<() => void>;
 };
 
 const SpeechDoors = plugin("badlogic.voice").registry<SpeechDoor, SpeechDoor | undefined>("door", { version: 1 });

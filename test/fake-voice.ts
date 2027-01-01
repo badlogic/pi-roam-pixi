@@ -12,6 +12,11 @@ export type FakeVoice = {
 	/** Whether its door has `watching`, as from 0.4.1 on, and what that says. */
 	watches: boolean;
 	page: boolean;
+	/** What its door's `speaking` does, as from 0.4.2 on; `missing`: not there, as before. */
+	speaking: "missing" | "holds" | "refuses" | "hangs";
+	/** Whom it holds now, and everybody it was ever asked for. */
+	readonly held: Set<object>;
+	readonly asked: object[];
 	readonly changed: Set<() => void>;
 	readonly rooms: { readonly room: string; readonly person: RoomPerson }[];
 };
@@ -25,20 +30,26 @@ export const fakeVoice: FakeVoice = {
 	url: "",
 	watches: false,
 	page: false,
+	speaking: "missing",
+	held: new Set(),
+	asked: [],
 	changed: new Set(),
 	rooms: [],
 };
 (globalThis as unknown as { fakeVoice: FakeVoice }).fakeVoice = fakeVoice;
 
 /** A speech server until it is closed: the sentences asked for, and how often it was told to stop. */
-export async function speechServer(version: "0.4.0" | "0.4.1" = "0.4.1") {
+export async function speechServer(version: "0.4.0" | "0.4.1" | "0.4.2" = "0.4.2") {
 	const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
 	await new Promise((resolve) => server.once("listening", resolve));
 	fakeVoice.url = `ws://127.0.0.1:${(server.address() as { port: number }).port}`;
 	fakeVoice.state = "ready";
 	fakeVoice.rooms.length = 0;
-	fakeVoice.watches = version === "0.4.1";
+	fakeVoice.watches = version !== "0.4.0";
 	fakeVoice.page = false;
+	fakeVoice.speaking = version === "0.4.2" ? "holds" : "missing";
+	fakeVoice.held.clear();
+	fakeVoice.asked.length = 0;
 	const said: string[] = [];
 	let shared = 1;
 	const tell = (event: object) => {

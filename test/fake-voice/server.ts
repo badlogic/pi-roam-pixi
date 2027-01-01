@@ -26,6 +26,21 @@ export default defineFacet((host) => {
 		get watching() {
 			return fake().watches ? async (_at: object, ctx: Ctx) => (await ctx.get(Listening, {})).on : undefined;
 		},
+		get speaking() {
+			if (fake().speaking === "missing") return undefined;
+			return async (at: object, ctx: Ctx) => {
+				const ends = ctx.abortSignal;
+				if (ends === undefined) throw new Error("it needs a ctx that ends with its caller");
+				fake().asked.push(at);
+				if (fake().speaking === "refuses") throw new Error("this person may not send to the session's agent");
+				const hold = { ...at };
+				const release = () => void fake().held.delete(hold);
+				ends.addEventListener("abort", release, { once: true });
+				if (fake().speaking === "hangs") await new Promise(() => {});
+				fake().held.add(hold);
+				return release;
+			};
+		},
 		at: async () => "a speech service",
 		look: async () => ({ state: fake().state }),
 		room: async (_speech, room, person) => {

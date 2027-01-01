@@ -82,6 +82,7 @@ does he.
 | `voice.ts`, `voice-door.ts`, `room.ts` | what he says aloud, through the Voice mode plugin |
 | `conversation.ts`, `talk.ts`, `dictation.ts` | talking and dictating: when they are on, and who speaks when |
 | `voice-mode.ts` | has the agent speak as in Pi's voice mode while it is talked with, with that plugin's own instructions |
+| `may-send.ts` | ends a talk when its person may no longer write to the session |
 | `look-at.ts`, `outline.ts`, `eyes.ts`, `computer-door.ts` | a window he is set down on: read, made short, told |
 | `record.ts` | where the time went before he answered, a line in the server's log |
 | `voice/` | the Voice mode plugin's own rules for that, taken over: what is read aloud, what interrupts, what waits |

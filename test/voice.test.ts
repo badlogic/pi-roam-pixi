@@ -111,7 +111,8 @@ const turnOn = (mode: "talk" | "dictate") =>
 const now = async () => (await shown(() => true, "")).talk;
 
 it("is talked with: what is said arrives, the answer is read, real words over it stop him, noise doesn't", async () => {
-	const speech = await speechServer();
+	// Here he tells the agent himself that it is talked with.
+	const speech = await speechServer("0.4.1");
 	const world = await World.open([FAKE_VOICE]);
 	try {
 		const session = await world.session([
@@ -205,6 +206,115 @@ it("is talked with: what is said arrives, the answer is read, real words over it
 		assert.deepEqual(await world.close(), []);
 	}
 });
+
+it("has the door tell the agent that it is talked with, for as long as the talk, whatever ends it", async () => {
+	const speech = await speechServer();
+	const world = await World.open([FAKE_VOICE]);
+	const isHeld = (many: number, what: string) => until(() => fakeVoice.held.size === many, what);
+	try {
+		const session = await world.session(["One.", "Two.", "Three."]);
+		await world.makePixi(session);
+		const isHere = () => world.where(session, ({ kind }) => kind === "here", "he is here");
+		const talks = async () => {
+			await isHere();
+			await turnOn("talk");
+			await until(async () => (await now()).phase === "listening", "he listens");
+			assert.equal(fakeVoice.held.size, 1, "the agent is told before the first word");
+		};
+		await talks();
+		const [asked] = fakeVoice.asked as { session: string; conversation: string; person: string; language?: string }[];
+		assert.deepEqual(asked, { session, conversation: asked!.conversation, person: world.owner.person });
+		speech.begins();
+		speech.ends("Hello?");
+		await until(() => speech.said.length === 1, "the answer is read");
+		assert.equal(fakeVoice.held.size, 1, "it lasts from word to word");
+		await hand({ button: "mic" });
+		await hand({ button: "voice" });
+		await shown(({ talk }) => !talk.mic && !talk.voice, "muted");
+		assert.deepEqual([fakeVoice.held.size, fakeVoice.asked.length], [1, 1], "muted it is still a talk, and the same");
+
+		await hand({ button: "talk" });
+		await isHeld(0, "its button ends it");
+		await turnOn("dictate");
+		await until(async () => (await now()).phase === "listening", "he listens");
+		assert.equal(fakeVoice.held.size, 0, "dictating isn't talking");
+		await hand({ button: "dictate" });
+		await until(async () => (await now()).mode === "write", "it ends");
+
+		await talks();
+		await world.setOut(session, false);
+		await isHeld(0, "he is hidden");
+		await world.setOut(session, true);
+		await talks();
+		await hand({ dies: true }).catch(() => {});
+		await isHeld(0, "his computer is gone");
+		await talks();
+		const other = { somebody: "else" };
+		fakeVoice.held.add(other);
+		await world.worksNowhere(session);
+		await until(
+			() => fakeVoice.held.size === 1 && fakeVoice.held.has(other),
+			"he moved away, and what others hold stays",
+		);
+		fakeVoice.held.delete(other);
+	} finally {
+		speech.close();
+		await world.close();
+	}
+});
+
+it("lets go of it when the plugin is replaced, and ends the talk of somebody who may no longer write", async () => {
+	const speech = await speechServer();
+	const world = await World.open([FAKE_VOICE]);
+	try {
+		const session = await world.session([]);
+		const takeRight = await world.somebodysPixi(session);
+		const talks = async () => {
+			await world.where(session, ({ kind }) => kind === "here", "he is here");
+			await turnOn("talk");
+			await until(async () => (await now()).phase === "listening", "he listens");
+			assert.equal(fakeVoice.held.size, 1);
+		};
+		await talks();
+		await world.update();
+		await until(() => fakeVoice.held.size === 0, "another version of him begins without a talk");
+		await talks();
+		await takeRight();
+		await until(async () => (await now()).mode === "write", "it ends");
+		await shown(({ bubble }) => bubble?.text.startsWith("You may no longer write") === true, "and he says why");
+		assert.deepEqual([fakeVoice.held.size, speech.open()], [0, 0]);
+	} finally {
+		speech.close();
+		await world.close();
+	}
+});
+
+for (const door of ["refuses", "hangs"] as const)
+	it(`talks also where the door ${door}`, async () => {
+		const speech = await speechServer();
+		fakeVoice.speaking = door;
+		const world = await World.open([FAKE_VOICE]);
+		try {
+			const session = await world.session(["Still here."]);
+			await world.makePixi(session);
+			await world.where(session, ({ kind }) => kind === "here", "he is here");
+			const began = Date.now();
+			await turnOn("talk");
+			await until(async () => (await now()).phase === "listening", "he listens");
+			assert.ok(Date.now() - began < 6000, "and nobody waits long for it");
+			speech.begins();
+			speech.ends("Are you there?");
+			await until(() => speech.said.length === 1, "he answers");
+			assert.deepEqual(
+				[fakeVoice.asked.length, fakeVoice.held.size],
+				[1, 0],
+				"asked once, and not by the old way either",
+			);
+		} finally {
+			speech.close();
+			await world.close();
+		}
+	});
 
 it("writes what is dictated into his field, also with the bubble closed, and sends it only when told to", async () => {
 	const speech = await speechServer();

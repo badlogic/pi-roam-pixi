@@ -23,6 +23,7 @@ import {
 	uuidv7,
 	type Watchable,
 	type WorkspaceId,
+	withAbortSignal,
 	withCancel,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -77,6 +78,7 @@ const WHY: Readonly<Record<Ended, string>> = {
 	denied:
 		"I'm not allowed to hear you: this computer's privacy settings have a switch for me at Microphone. You can always write to me.",
 	microphone: "I can't find a microphone here. You can always write to me.",
+	mayNot: "You may no longer write to this session, so I stopped here.",
 	failed: "That didn't work. Try again, or write to me.",
 };
 
@@ -417,6 +419,7 @@ export class Keeper {
 					async (inner) => (await inner.get(SessionControl, { session })).stop({}, inner),
 					this.#background(),
 				),
+			part: (fn, during) => this.#runtime().host.root(fn, withAbortSignal(during, this.#background())),
 			ended: (why) => body.tell({ do: "say", text: WHY[why], hint: HINT }),
 		});
 		void body.ended.then(() => {

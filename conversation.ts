@@ -2,14 +2,23 @@
 // bubble until it is pressed again, nobody can see him, the page of Pi takes the conversation over, or something is missing. His
 // bubble may be closed meanwhile. It is off until somebody turns it on, and never comes back by itself.
 
-import { type Ctx, type PiRoamPrincipal, reportWarning, type SessionId, withTicks } from "@earendil-works/pi-roam/v1";
+import {
+	type Ctx,
+	type PersonId,
+	type PiRoamPrincipal,
+	reportWarning,
+	type SessionId,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import { Dictation } from "./dictation.ts";
+import { untilMayNot } from "./may-send.ts";
 import { enter, type Whose } from "./room.ts";
 import { type Phase, Talk } from "./talk.ts";
 import { type Ears, spokenOf } from "./voice.ts";
 import type { DoorNow } from "./voice-door.ts";
-import { speakAs } from "./voice-mode.ts";
+import { type Part, speakAs } from "./voice-mode.ts";
 
 /** What is on: nothing (`write`), a talk or a dictation; whether the microphone is open and he is heard. */
 export type Switches = {
@@ -20,7 +29,7 @@ export type Switches = {
 export const OFF: Switches = { mode: "write", mic: false, voice: false };
 
 /** Why it ended, where nobody ended it. */
-export type Ended = "page" | "missing" | "gone" | "denied" | "microphone" | "failed";
+export type Ended = "page" | "missing" | "gone" | "denied" | "microphone" | "mayNot" | "failed";
 
 export type ConversationDeps = {
 	readonly door: DoorNow;
@@ -36,6 +45,8 @@ export type ConversationDeps = {
 	/** A message to the session, in the words somebody said. */
 	send(text: string, requestId: string): Promise<unknown>;
 	stop(): Promise<unknown>;
+	/** Runs what goes on beside a talk and ends with it. */
+	readonly part: Part;
 	/** It ended by itself. */
 	ended(why: Ended): void;
 };
@@ -134,7 +145,7 @@ export class Conversation {
 	}
 
 	async #start(round: number, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
-		const { whose, session, door, ears } = this.#deps;
+		const { whose, session, door, ears, part } = this.#deps;
 		const isOver = () => round !== this.#round;
 		const room = await enter(door, whose, "en", () => !isOver() && this.#end("page"), ctx);
 		if (isOver()) {
@@ -149,10 +160,20 @@ export class Conversation {
 			this.#talk = new Dictation({ socket: room, dictated, shows, ended });
 			return;
 		}
-		this.#stopSpeaking = new AbortController();
-		await speakAs(session, whose.conversation, this.#stopSpeaking.signal, ctx);
+		const speaking = new AbortController();
+		this.#stopSpeaking = speaking;
+		const conversation = whose.conversation as ConversationKey;
+		const person = whose.person as PersonId;
+		void part(async (own) => {
+			await untilMayNot(whose.workspace, person, own);
+			if (!isOver()) this.#end("mayNot");
+		}, speaking.signal).catch((error) => {
+			if (!speaking.signal.aborted)
+				reportWarning(`pixi: who may send to ${session} can't be followed: ${String(error)}`, ctx);
+		});
+		await speakAs(door(), { session, conversation, person }, part, speaking.signal, ctx);
 		if (isOver()) return room.close();
-		const feed = await ctx.get(AgentConversation, { session, conversation: whose.conversation as never });
+		const feed = await ctx.get(AgentConversation, { session, conversation });
 		const view = withTicks(feed, "read")?.view;
 		if (view === undefined) throw new Error("the conversation can't be read");
 		const watch = await view.watch(ctx);
