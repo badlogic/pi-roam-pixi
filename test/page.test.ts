@@ -40,36 +40,57 @@ it(
 			const has = (selector: string) => browser.wait(`document.querySelector(${JSON.stringify(selector)}) !== null`);
 			const says = (words: string) =>
 				browser.wait(`document.querySelector("[data-pixi-where]")?.textContent.includes(${JSON.stringify(words)})`);
-			await says("He is on This device's desktop");
+			await says("On This device");
 			await has('[data-pixi-stage][data-pixi-drawn="calm"]');
 			await pause(1500);
-			await shoot(page, "looks");
-			await browser.click('[data-pixi-try="happy"]');
+			await shoot(page, "page");
+			await browser.click("[data-pixi-try]");
 			await has('[data-pixi-stage][data-pixi-drawn="happy"]');
+			// A ready look, at once on the desktop too; it is there already, so there is nothing to save or delete.
 			await browser.click('[data-pixi-look="Monday"]');
 			await shown(({ wears }) => wears === "Monday", "Monday on the desktop");
 			await has('[data-pixi-look="Monday"][aria-pressed="true"]');
-			await browser.click('[data-pixi-tab="eyes"]');
-			await pause(1500);
-			await browser.click('[data-pixi-look="Drama"]');
-			await has('[data-pixi-look="Drama"][aria-pressed="true"]');
-			await pause(500);
-			await shoot(page, "eyes");
-			await browser.click('[data-pixi-tab="colours"]');
-			await browser.click('[data-pixi-palette="3"]');
-			await has('[data-pixi-palette="3"][aria-pressed="true"]');
-			await pause(500);
-			await shoot(page, "colours");
+			const hasNot = (selector: string) =>
+				browser.wait(`document.querySelector(${JSON.stringify(selector)}) === null`);
+			await hasNot("[data-pixi-keep], [data-pixi-forget]");
+			// One the agent made can be saved, worn again and deleted; deleted, he keeps it on.
+			await world.edit(session, (edit, ctx) => edit.change({ eyes: "drama" }, ctx));
+			await browser.click("[data-pixi-keep]");
 			await browser.type("[data-pixi-name]", "Night Monday");
 			await browser.click("[data-pixi-save]");
-			await browser.click('[data-pixi-tab="looks"]');
 			await has('[data-pixi-look="Night Monday"][aria-pressed="true"]');
 			await browser.click('[data-pixi-look="Buddy"]');
+			await has('[data-pixi-look="Buddy"][aria-pressed="true"]');
+			await browser.click("[data-pixi-back]");
+			await has('[data-pixi-look="Night Monday"][aria-pressed="true"]');
 			await browser.click('[data-pixi-forget="Night Monday"]');
-			await pause(300);
+			await browser.settled("[data-things-confirm-go]");
 			await shoot(page, "forget");
-			await browser.click("[data-pixi-forget-yes]");
-			await browser.wait(`document.querySelector('[data-pixi-look="Night Monday"]') === null`);
+			await browser.click("[data-things-confirm-go]");
+			await hasNot('[data-pixi-look="Night Monday"]');
+			await has("[data-pixi-keep]");
+			// Lost from sight, he is brought back.
+			await hand({ hidden: true });
+			await shown(({ at }) => at === null, "lost from sight");
+			await browser.evaluate(
+				"window.went = []; new MutationObserver(() => window.went.push(document.querySelector('[data-pixi-where]')?.dataset.pixiWhere)).observe(document.body, { subtree: true, attributes: true, childList: true, characterData: true })",
+			);
+			await browser.click("[data-pixi-where]");
+			await has('[data-pixi-computer="This device"][aria-checked="true"]');
+			await browser.settled("[data-pixi-bring]");
+			await shoot(page, "where");
+			await browser.click("[data-pixi-bring]");
+			await browser.wait('window.went.includes("away") && window.went.at(-1) === "here"');
+			await shown(({ at }) => at !== null, "brought back");
+			await says("On This device");
+			await browser.click("[data-pixi-where]");
+			await browser.settled('[data-pixi-out="false"]');
+			await browser.click('[data-pixi-out="false"]');
+			await says("Not on the desktop");
+			await shoot(page, "in");
+			await browser.click("[data-pixi-let-out]");
+			await says("On This device");
+			await page.open(`/at/w/${session}/t/${creature}/settings`);
 			await has('[data-pixi-aloud="ready"]');
 			await browser.click("[data-pixi-aloud]");
 			for (let left = 50; !(await world.read(session, async (read) => read.speaks.value)); left--) {
@@ -77,20 +98,6 @@ it(
 				await pause(100);
 			}
 			await pause(400);
-			await shoot(page, "speaks");
-			await hand({ hidden: true });
-			await shown(({ at }) => at === null, "lost from sight");
-			await browser.evaluate(
-				"window.went = []; new MutationObserver(() => window.went.push(document.querySelector('[data-pixi-where]')?.dataset.pixiWhere)).observe(document.body, { subtree: true, attributes: true, childList: true, characterData: true })",
-			);
-			await browser.click("[data-pixi-bring]");
-			await browser.wait('window.went.includes("away") && window.went.at(-1) === "here"');
-			await shown(({ at }) => at !== null, "brought back");
-			await says("He is on This device's desktop");
-			await browser.click("[data-pixi-out]");
-			await says("Pixi is in.");
-			await page.open(`/at/w/${session}/t/${creature}/settings`);
-			await pause(2500);
 			await shoot(page, "settings");
 			assert.deepEqual(browser.errors, []);
 		} finally {
@@ -99,6 +106,89 @@ it(
 		}
 	},
 );
+
+it(
+	"has his personality written on his page, and loses nobody's words over it",
+	{ skip: SKIP, timeout: 90_000 },
+	async () => {
+		const { world, page } = await World.withPage();
+		try {
+			const { browser } = page;
+			const session = await world.session([]);
+			await world.makePixi(session);
+			const creature = await world.creature(session);
+			await page.open(`/at/w/${session}/-/~thing/${creature}?app=pi.coding.app`);
+			const field = "[data-pixi-personality]";
+			const text = () => browser.evaluate<string>(`document.querySelector("${field}").value`);
+			const has = (selector: string) => browser.wait(`document.querySelector(${JSON.stringify(selector)}) !== null`);
+			const hasNot = (selector: string) =>
+				browser.wait(`document.querySelector(${JSON.stringify(selector)}) === null`);
+			const kept = () => world.read(session, async (read) => read.personality.value);
+			/** Types `words` in place of all there is. */
+			const write = async (words: string) => {
+				await browser.click(field);
+				await browser.evaluate(`document.querySelector("${field}").select()`);
+				await browser.call("Input.insertText", { text: words });
+			};
+			await has(field);
+			const first = await text();
+			assert.match(first, /^Snarky/);
+			await hasNot("[data-pixi-talk-save], [data-pixi-talk-back], [data-pixi-talk-first]");
+			await write("Kind.");
+			await browser.click("[data-pixi-talk-save]");
+			await has("[data-pixi-talk-back]");
+			assert.equal((await kept()).text, "Kind.");
+			// The agent writes while somebody types: both texts are there, and the person says which counts.
+			await write("Kinder.");
+			await world.edit(session, (edit, ctx) => edit.setPersonality({ text: "A pirate." }, ctx));
+			await browser.wait('document.body.textContent.includes("Changed in the meantime.")');
+			assert.equal(await text(), "Kinder.");
+			await shoot(page, "changed-meanwhile");
+			await browser.click("[data-pixi-talk-save]");
+			await hasNot("[data-pixi-talk-save]");
+			assert.equal((await kept()).text, "Kinder.");
+			await browser.click("[data-pixi-talk-back]");
+			await browser.wait(`document.querySelector("${field}").value === "A pirate."`);
+			await browser.click("[data-pixi-talk-first]");
+			await hasNot("[data-pixi-talk-first]");
+			assert.equal(await text(), first);
+			assert.deepEqual(browser.errors, []);
+		} finally {
+			await page.close(context);
+		}
+	},
+);
+
+it("is asked on his own page on a phone, and answers above his head", { skip: SKIP, timeout: 90_000 }, async () => {
+	const { world, page } = await World.withPage(true);
+	try {
+		const { browser } = page;
+		const change = script(
+			`await tools.bash({ command: "sleep 2" }); await ${TOOLS}look_change({ look: "whiskers" }); return 1`,
+		);
+		const session = await world.session([change, "A cat, then."]);
+		await world.makePixi(session);
+		const creature = await world.creature(session);
+		await page.open(`/at/w/${session}/-/~thing/${creature}?app=pi.coding.app`);
+		const has = (selector: string) => browser.wait(`document.querySelector(${JSON.stringify(selector)}) !== null`);
+		const field = '[data-pixi-chat] [contenteditable="true"]';
+		await has(field);
+		await has("[data-pixi-stage][data-pixi-drawn]");
+		assert.equal(await browser.evaluate("document.querySelector('[data-pixi-said]')"), null, "nothing said yet");
+		await browser.type(field, "Be a cat");
+		await browser.click('[data-pixi-chat] button[aria-label="Send"]');
+		await has('[data-pixi-stage][data-pixi-drawn="think"]');
+		await has('[data-pixi-said]:not([data-pixi-said=""])');
+		await browser.wait(`document.querySelector('[data-pixi-said=""]')?.textContent === "A cat, then."`);
+		await has('[data-pixi-look="Whiskers"][aria-pressed="true"]');
+		await shoot(page, "phone-answer");
+		await browser.click("[data-pixi-said] button");
+		await browser.wait("document.querySelector('[data-pixi-said]') === null");
+		assert.deepEqual(browser.errors, []);
+	} finally {
+		await page.close(context);
+	}
+});
 
 const PIXI = "badlogic.pixi.creature";
 

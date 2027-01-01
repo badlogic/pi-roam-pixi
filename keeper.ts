@@ -72,7 +72,7 @@ const HINT = `Message ${NAME}…`;
 /** What he says when a conversation ended by itself. */
 const WHY: Readonly<Record<Ended, string>> = {
 	page: "Somebody talks or dictates in Pi, so I stopped here. When that is off, click me and turn it on again.",
-	missing: "I can't talk yet: speech has to be set up in Pi first. My tab there says how.",
+	missing: "I can't talk yet: speech has to be set up in Pi first. My settings there say how.",
 	gone: "The speech service went away. Try again in a moment.",
 	denied:
 		"I'm not allowed to hear you: this computer's privacy settings have a switch for me at Microphone. You can always write to me.",

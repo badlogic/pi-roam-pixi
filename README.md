@@ -14,8 +14,9 @@ with him in it. Where new sessions work on a computer without a desktop, it take
 to the desktop of the Mac or Windows PC it works on by himself and follows it to another. Archived, he goes; restored, he
 comes back. Any other session gets one with **+**, New…, or when the agent is asked to let him out.
 
-Beside the chat you see him alive: try his moods, choose a look, another one's eyes, hands or extras, colours, keep one under
-a name. For everything else ask the agent: a hat, a dog, your grandma.
+Beside the chat you see him alive. Press him for his moods, put on one of the ready looks or one you saved, and ask for everything else: a
+hat, Monday's eyes, other colours, a dog, your grandma. On a phone you ask right there, and he answers above his head. The line under him says
+which computer he is on; choose another there, and the session moves with him.
 
 **How he talks** is a text of his own, his personality: read it, change it as you like, or tell him ("be meaner", "no jokes"). He comes snarky.
 It stays with him whatever he looks like; the text before and the one he came with are a step away.
@@ -25,7 +26,7 @@ It stays with him whatever he looks like; the text before and the one he came wi
 - **Throw** him.
 - Left alone he strolls, sits on your windows and falls asleep. He hides while an app fills the screen.
 
-**He speaks**, if you turn it on in his tab: what stands in his bubble he also says, in the voice of the Speech service of this Pi (the
+**He speaks**, if you ask him to or turn it on in his settings: what stands in his bubble he also says, in the voice of the Speech service of this Pi (the
 [Voice mode plugin](https://github.com/badlogic/pi-roam-voice), 0.4.0 or newer; without it he only writes). He reads no code and no
 addresses. The light in his bubble stops him, as does writing to him or locking the screen; while another program on a Mac uses the microphone he says nothing.
 
@@ -44,7 +45,7 @@ mode and dictation in Pi's page go first: when one is turned on in the same sess
 **What he reads of a window** comes through the [computer use plugin](https://github.com/badlogic/pi-roam-computer-use), if this session's
 agents have its tools: the window's text and controls, as a screen reader gets them, at most some 1,500 tokens, what matters first. No
 picture; only of a window that says next to nothing of itself the agent may take a small one. Password managers, private windows of browsers
-and password fields are never read; more programs can be named in his settings, and the switch in his tab turns all of it off. Nothing is
+and password fields are never read; more programs can be named in his settings, and the switch there turns all of it off. Nothing is
 clicked or changed. Without that plugin he knows the program and the title.
 
 **What takes longer** he does on the side, and can be talked to meanwhile: his bubble lists it, with a cross beside each to stop it, and
@@ -85,7 +86,9 @@ does he.
 | `voice/` | the Voice mode plugin's own rules for that, taken over: what is read aloud, what interrupts, what waits |
 | `ears/` | Pixi.app: his microphone on a Mac |
 | `work.ts` | what he shows of the session's work, and what its subagents do as what he does on the side |
-| `pixi-view.tsx`, `stage.tsx` | his view: him alive, and what there is to choose |
+| `pixi-view.tsx`, `stage.tsx` | his page: him alive, with what he says above him |
+| `place.tsx`, `shelf.tsx`, `manner.tsx` | on it: where he is, the looks there are, how he talks |
+| `chat.ts`, `ask.tsx` | asking him there, on a phone: Pi's own message field, and his answer |
 | `new-session.tsx`, `desktop-choice.ts`, `desktops.ts` | New Pixi session, and which computer it works on |
 | `personality.ts` | how he talks: a text of his own, the one he comes with, and going back |
 | `character.ts` | what the agent reads of who it is where he lives: his personality, and beside it only what is no matter of taste |

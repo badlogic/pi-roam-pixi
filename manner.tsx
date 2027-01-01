@@ -76,11 +76,7 @@ export function Manner({ held }: { readonly held: Held }) {
 								</Button>
 							)}
 							{!isDefault && (
-								<Button
-									data-pixi-talk-first=""
-									hierarchy="tertiary"
-									onClick={() => void write({ from: text })}
-								>
+								<Button data-pixi-talk-first="" hierarchy="tertiary" onClick={() => void write({ from: text })}>
 									{t("asHeCame")}
 								</Button>
 							)}

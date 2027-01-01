@@ -105,6 +105,7 @@
 	font: var(--semantic-typography-ui-secondary);
 	color: var(--semantic-color-text-primary);
 	text-align: center;
+	pointer-events: none;
 }
 .undo {
 	position: absolute;
@@ -133,6 +134,11 @@
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-medium);
 	min-inline-size: 0;
+}
+.hint {
+	margin: 0;
+	font: var(--semantic-typography-ui-primary);
+	color: var(--semantic-color-text-secondary);
 }
 .shelf {
 	display: flex;
@@ -248,4 +254,19 @@
 		top: 0;
 		align-self: start;
 	}
+}
+.key {
+	inline-size: 3rem;
+	text-align: center;
+}
+.names {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding: var(--semantic-dimension-space-padding-small);
+	font: var(--semantic-typography-ui-primary);
+}
+.note {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
 }

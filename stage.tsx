@@ -113,21 +113,23 @@ export function Stage(props: {
 		};
 	}, [isShown]);
 	return (
-		<button
-			aria-label={label}
-			className={styles.stage}
-			data-pixi-stage-press=""
-			onClick={() => {
-				turn.current = (turn.current + 1) % MOODS.length;
-				setMood(turn.current);
-			}}
-			type="button"
-		>
-			<canvas aria-hidden="true" className={styles.picture} data-pixi-stage="" ref={canvas} />
+		<>
+			<button
+				aria-label={label}
+				className={styles.stage}
+				data-pixi-try=""
+				onClick={() => {
+					turn.current = (turn.current + 1) % MOODS.length;
+					setMood(turn.current);
+				}}
+				type="button"
+			>
+				<canvas className={styles.picture} data-pixi-stage="" ref={canvas} />
+			</button>
 			<span aria-live="polite" className={styles.mood}>
 				{mood === undefined ? "" : say(MOODS[mood]!)}
 			</span>
-		</button>
+		</>
 	);
 }
 

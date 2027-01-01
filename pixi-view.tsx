@@ -56,7 +56,11 @@ export function PixiView({ held, workspace }: ThingViewProps<typeof CreatureKind
 								<div className={styles.bubble} data-pixi-said={work ?? ""} data-quiet={work && ""}>
 									<div className={styles.words}>{words}</div>
 									{work === undefined && (
-										<IconButton aria-label={t("close")} className={styles.close} onClick={() => setRead(said)}>
+										<IconButton
+											aria-label={t("close")}
+											className={styles.close}
+											onClick={() => setRead(said)}
+										>
 											<CloseIcon />
 										</IconButton>
 									)}
@@ -87,6 +91,7 @@ export function PixiView({ held, workspace }: ThingViewProps<typeof CreatureKind
 				</div>
 				<div className={styles.rest}>
 					{edit !== undefined && <Shelf held={held} />}
+					{edit !== undefined && !isNarrow && <p className={styles.hint}>{t("askInChat")}</p>}
 					<Manner held={held} />
 				</div>
 			</div>
