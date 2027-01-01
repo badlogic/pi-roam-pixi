@@ -72,6 +72,10 @@ export function PixiView({ held }: ThingViewProps<typeof CreatureKind, typeof RE
 		<Stack className={styles.view} data-pixi-view="" gap="medium">
 			<Stack className={styles.top} gap="medium">
 				{look !== undefined && <Stage label={t("looksLike", nameOf(wears))} look={look} pose={pose} />}
+				{/* Which computer he is on is the first thing to know where one doesn't see him. */}
+				<Text className={styles.where} data-pixi-where={out ? where.kind : "away"}>
+					{line}
+				</Text>
 				<Stack align="center" direction="row" gap="xSmall" wrap="wrap" className={styles.middle}>
 					{TRIES.map((mood) => (
 						<Button
@@ -126,7 +130,6 @@ export function PixiView({ held }: ThingViewProps<typeof CreatureKind, typeof RE
 				</>
 			)}
 			<Stack align="center" direction="row" gap="auto" wrap="wrap">
-				<Text data-pixi-where={out ? where.kind : "away"}>{line}</Text>
 				{edit !== undefined && (
 					<Stack align="center" direction="row" gap="small" wrap="wrap">
 						{out && (
