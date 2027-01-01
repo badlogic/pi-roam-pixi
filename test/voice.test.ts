@@ -39,7 +39,7 @@ it("says aloud what he is told to and what he answers, until the light, a new wo
 		await world.edit(session, (edit, ctx) => edit.setSpeaks({ speaks: true }, ctx));
 		await world.say(session, "Look into it");
 		await shown(({ speaks }) => speaks, "he speaks");
-		assert.deepEqual(speech.said, ["One moment.", "I look into it.", "It takes a while.", "Then I tell you."]);
+		assert.deepEqual(speech.said, ["One moment. I look into it. It takes a while.", "Then I tell you."]);
 		await click();
 		await shown(({ speaks, bubble }) => speaks && bubble === null, "a click only closes his bubble");
 		await hand({ button: "talk" });
@@ -51,7 +51,7 @@ it("says aloud what he is told to and what he answers, until the light, a new wo
 		speech.said.length = 0;
 		await hand({ typed: "und jetzt?" });
 		await shown(({ speaks }) => speaks, "he answers aloud");
-		assert.deepEqual(speech.said, ["Zeile 13.", "Das ist nicht gut."]);
+		assert.deepEqual(speech.said, ["Zeile 13. Das ist nicht gut."]);
 		assert.deepEqual(
 			fakeVoice.rooms.map(({ person }) => person.language),
 			["en", "de"],
@@ -142,8 +142,9 @@ it("is talked with: what is said arrives, the answer is read, real words over it
 			"opened, the bubble shows the words while they are said",
 		);
 		speech.ends("What time is it?");
-		await until(() => speech.said.length === 6, "the answer is read sentence by sentence");
-		assert.equal(speech.said[1], "The sun is high.");
+		const whole = "It is noon. The sun is high. Nobody is about. The dog sleeps. The cat, too. I would do the same.";
+		await until(() => speech.said.join(" ") === whole, "the whole answer is read, in its order");
+		const asked = speech.said.length;
 		const { bubble } = await shown(({ speaks, bubble }) => speaks && bubble?.text !== "", "he speaks");
 		assert.deepEqual([bubble?.mine, bubble?.text.slice(0, 11)], ["What time is it?", "It is noon."]);
 		await click();
@@ -163,8 +164,8 @@ it("is talked with: what is said arrives, the answer is read, real words over it
 		speech.says("no wait please tell me something else entirely");
 		await shown(({ speaks }) => !speaks, "words over his do");
 		speech.ends("No wait, please tell me something else entirely.");
-		await until(() => speech.said.length === 7, "and are answered");
-		assert.equal(speech.said[6], "Then not.");
+		await until(() => speech.said.length === asked + 1, "and are answered");
+		assert.equal(speech.said.at(-1), "Then not.");
 		assert.equal((await shown(({ speaks }) => speaks, "he says it")).bubble, null, "and his bubble stays closed");
 
 		await hand({ button: "voice" });
@@ -178,7 +179,7 @@ it("is talked with: what is said arrives, the answer is read, real words over it
 			({ bubble }) => bubble?.text === "As you like." && bubble.mine === "And now?",
 			"his bubble opens with it",
 		);
-		assert.equal(speech.said.length, 7, "but he says nothing");
+		assert.equal(speech.said.length, asked + 1, "but he says nothing");
 		await hand({ button: "mic" }, { mic: 640 });
 		await shown(({ talk }) => !talk.mic, "the microphone is closed");
 		assert.equal(speech.listened, 640);

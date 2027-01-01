@@ -8,7 +8,7 @@ import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { Record } from "./record.ts";
 import { responses } from "./voice/answers.ts";
 import { ECHO_TAIL_MS, Interruption, type Sounded } from "./voice/interruption.ts";
-import { isStopCommand, SpeechChunker } from "./voice/speech-text.ts";
+import { inOneGo, isStopCommand, SpeechChunker } from "./voice/speech-text.ts";
 import { PendingTranscripts } from "./voice/transcripts.ts";
 import { type Ears, languageOf, soundOf } from "./voice.ts";
 
@@ -49,7 +49,19 @@ type RoomEvent = {
 	readonly message?: string;
 };
 
-type Sentence = { readonly id: string; readonly text: string };
+/** One to be said, of `answer`. */
+type Sentence = { readonly id: string; readonly answer: string; readonly text: string };
+
+/** What of `one` was heard by `now`, when it was cut: its words as far as its sound was played. */
+function heardUntil<One extends Sounded>(one: One, now: number): One {
+	const to = one.to ?? now;
+	if (to <= now) return one;
+	const share = (now - one.from) / (to - one.from);
+	const length = Math.ceil(one.text.length * share);
+	// A word begun counts.
+	const [rest] = /^[\p{L}\p{N}'’-]*/u.exec(one.text.slice(length))!;
+	return { ...one, text: one.text.slice(0, length) + rest, to: now };
+}
 
 /** One conversation, from its start to `close`. */
 export class Talk {
@@ -168,7 +180,7 @@ export class Talk {
 	say(sentences: readonly string[]): void {
 		// A room says an id once, also when the talk before this one asked for it.
 		const answer = `say${Date.now().toString(36)}x${++this.#count}`;
-		for (const [index, text] of sentences.entries()) this.#ask({ id: `${answer}-${index}`, text });
+		this.#ask(sentences.map((text, index) => ({ id: `${answer}-${index}`, answer, text })));
 	}
 
 	/** Stops what he says; the answers known so far are not read any further. */
@@ -182,9 +194,7 @@ export class Talk {
 		this.#waiting.length = 0;
 		this.#inRoom.clear();
 		const now = Date.now();
-		this.#sounded = this.#sounded
-			.filter(({ from }) => from < now)
-			.map((one) => ({ ...one, to: Math.min(one.to ?? now, now) }));
+		this.#sounded = this.#sounded.filter(({ from }) => from < now).map((one) => heardUntil(one, now));
 		this.#playsUntil = now;
 		this.#send({ type: "cancel" });
 		this.#deps.ears.hush();
@@ -322,8 +332,8 @@ export class Talk {
 				chunker = new SpeechChunker();
 				this.#chunkers.set(key, chunker);
 			}
-			for (const sentence of chunker.push(text, done || closed))
-				this.#ask({ id: `${key}-${++this.#count}`, text: sentence });
+			const ready = chunker.push(text, done || closed);
+			this.#ask(ready.map((sentence) => ({ id: `${key}-${++this.#count}`, answer: key, text: sentence })));
 			if (done) {
 				this.#done.add(key);
 				this.#chunkers.delete(key);
@@ -363,24 +373,32 @@ export class Talk {
 		this.#deps.exchange(mine, text, thinks);
 	}
 
-	#ask(sentence: Sentence): void {
+	/** Has the room say `sentences`, which are there together. */
+	#ask(sentences: readonly Sentence[]): void {
+		if (sentences.length === 0) return;
 		this.#record?.mark("sentence");
 		if (this.#isMute) this.#record?.tell("he is muted", this.#view);
 		if (this.#isMute || this.#isOver) return;
-		this.#waiting.push(sentence);
+		this.#waiting.push(...sentences);
 		this.#fill();
 	}
 
 	#fill(): void {
 		// Nothing is said into what somebody is just saying; the next word of theirs decides what becomes of it.
 		while (!this.#isHearing && this.#inRoom.size < MOST_IN_ROOM) {
-			const next = this.#waiting.shift();
+			const [next] = this.#waiting;
 			if (next === undefined) return;
-			const language = languageOf(next.text);
+			// While nothing is said, what is there of an answer goes as one text, under the first sentence's id: said alone, the first
+			// would sound unlike the rest. Later ones the room puts together itself.
+			const other = this.#waiting.findIndex(({ answer }) => answer !== next.answer);
+			const ready = this.#waiting.slice(0, this.#inRoom.size > 0 ? 1 : other < 0 ? undefined : other);
+			const { count, text } = inOneGo(ready.map((one) => one.text));
+			this.#waiting.splice(0, count);
+			const language = languageOf(text);
 			if (language !== this.#language) this.#send({ type: "config", language });
 			this.#language = language;
-			this.#inRoom.set(next.id, next.text);
-			this.#send({ type: "speak", ...next });
+			this.#inRoom.set(next.id, text);
+			this.#send({ type: "speak", id: next.id, text });
 		}
 	}
 

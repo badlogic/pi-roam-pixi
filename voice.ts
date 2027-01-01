@@ -3,7 +3,7 @@
 
 import { type Ctx, reportWarning } from "@earendil-works/pi-roam/v1";
 import { enter, type Whose } from "./room.ts";
-import { SpeechChunker } from "./voice/speech-text.ts";
+import { inOneGo, SpeechChunker } from "./voice/speech-text.ts";
 import type { DoorNow } from "./voice-door.ts";
 
 /** Hears him; `play` is another piece at `rate` samples a second, `hush` ends it at once. */
@@ -50,8 +50,10 @@ export class Voice {
 		const room = await this.#enter(languageOf(text), ctx);
 		// Stopped, or told something else, while the room opened.
 		if (room === undefined || this.#saying !== saying) return;
-		for (const [index, sentence] of sentences.entries())
-			room.send(JSON.stringify({ type: "speak", id: `${saying}-${index}`, text: sentence }));
+		// The first ones as one text: said alone, the first would sound unlike the rest.
+		const { count, text: first } = inOneGo(sentences);
+		for (const [index, said] of [first, ...sentences.slice(count)].entries())
+			room.send(JSON.stringify({ type: "speak", id: `${saying}-${index}`, text: said }));
 		this.#linger();
 	}
 
