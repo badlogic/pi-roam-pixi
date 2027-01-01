@@ -260,7 +260,7 @@ it("makes the agent talk as his look does and as much as he is set to; quiet, a 
 		world.entries(session, (all) => JSON.stringify(all.at(-1)?.model).includes(words), words);
 	await world.say(session, "How are you?");
 	const first = JSON.stringify(await settled("Mm."));
-	assert.match(first, /He speaks like this: .{1,6}Tired, dry, resigned/);
+	assert.match(first, /dry and observant.*wins where the two differ: .{1,6}Tired, dry, resigned/);
 	assert.match(first, /worth interrupting someone for/);
 	await world.say(session, "Be quieter, and larger");
 	assert.deepEqual(answerOf(await settled("Quiet.")), { size: 1.5, talk: "quiet" });
