@@ -401,6 +401,12 @@ define_class!(
             true
         }
 
+        /// AppKit keeps windows below the menu bar. His is mostly clear around him: it may reach behind it, so that he comes up to it.
+        #[unsafe(method(constrainFrameRect:toScreen:))]
+        fn unconstrained(&self, frame: NSRect, _screen: Option<&NSScreen>) -> NSRect {
+            frame
+        }
+
         /// Command with C, X, V, A and Z: other programs have them from their Edit menu, and this one has no menu. What is pasted comes
         /// as plain text.
         #[unsafe(method(performKeyEquivalent:))]

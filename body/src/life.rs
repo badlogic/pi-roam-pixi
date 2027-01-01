@@ -468,6 +468,9 @@ impl Life {
                     if !on(frame.right() + 2.0, y) {
                         self.feet.x = self.feet.x.min(frame.right() - wide);
                     }
+                    if !on(self.feet.x, frame.y - 2.0) {
+                        self.feet.y = self.feet.y.max(frame.y + HEIGHT * self.unit);
+                    }
                     if !on(self.feet.x, frame.bottom() + 2.0) {
                         self.feet.y = self.feet.y.min(frame.bottom());
                     }
