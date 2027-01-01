@@ -6,9 +6,10 @@
 
 mod bubble;
 mod desk;
-mod lamp;
 mod ear;
+mod lamp;
 mod pixels;
+mod sheet;
 mod sound;
 
 use std::cell::{Cell, RefCell};
@@ -30,8 +31,8 @@ use windows::core::{PCWSTR, w};
 
 use crate::NAME;
 use crate::app::App;
-use crate::composer::Button;
 use crate::clay::Clay;
+use crate::composer::Button;
 use crate::form::{BASE, CANVAS};
 use crate::life::{HEIGHT, STEP};
 use crate::paint::Painter;
@@ -39,8 +40,8 @@ use crate::wire::{self, Heard, REQUEST, VOICE};
 use crate::world::{Point, point};
 use bubble::Speech;
 use desk::Desk;
-use pixels::Picture;
 use lamp::Lamp;
+use pixels::Picture;
 
 /// What a person did, or Windows.
 enum Did {
@@ -51,7 +52,9 @@ enum Did {
     Typed,
     /// The field's text is another.
     Wrote,
+    /// Of a question's buttons, and of the composer's, each from the left.
     Chosen(usize),
+    Pressed(usize),
     Closed,
     /// The key for the microphone.
     Muted,
@@ -108,13 +111,7 @@ pub fn run(mut app: App) -> ! {
         owed += (now - before).as_secs_f32();
         before = now;
         world = desk.look(if him.unit > 0.0 { him.middle() } else { world.screens.first().map_or(Point::default(), |s| point(s.frame.x, s.frame.y)) });
-        for message in asked {
-            match message {
-                Heard::Message(REQUEST, id, body) => app.asked(id, &body, &world),
-                Heard::Message(VOICE, rate, samples) => app.speaks(rate, &samples),
-                _ => {}
-            }
-        }
+        // First the person: words that are dictated go to the end of what he has written.
         for what in happened {
             match what {
                 Did::Press(at) => {
@@ -129,16 +126,28 @@ pub fn run(mut app: App) -> ! {
                     speech.wrote();
                 }
                 Did::Chosen(at) => app.chosen(at),
+                Did::Pressed(at) => {
+                    if let Some(button) = speech.button(at) {
+                        app.pressed(button);
+                    }
+                }
                 Did::Closed => app.closed(),
                 Did::Muted => app.pressed(Button::Mic),
                 Did::Look => {}
+            }
+        }
+        for message in asked {
+            match message {
+                Heard::Message(REQUEST, id, body) => app.asked(id, &body, &world),
+                Heard::Message(VOICE, rate, samples) => app.speaks(rate, &samples),
+                _ => {}
             }
         }
         // Whole steps: a screen's pictures come a little early or late, and he would stand still for one and leap for another.
         let steps = (owed / STEP).round();
         owed -= steps * STEP;
         let frame = app.frame(steps * STEP, &world);
-        let (next, light) = (frame.next, frame.light);
+        let (next, light, time) = (frame.next, frame.light, began.elapsed().as_secs_f32());
         him.show(frame.at, frame.unit, frame.clay);
         let (most, scale) = world.screen(him.middle()).map_or((400.0, 1.0), |s| (s.work.height * 0.45, s.unit));
         let talks = frame.bubble.map(|bubble| speech.say(bubble, scale, most));
@@ -146,6 +155,7 @@ pub fn run(mut app: App) -> ! {
             Some(new) => {
                 let (width, height) = speech.size();
                 speech.place(app.bubble_at(width, height, &world));
+                speech.shine(time);
                 kept &= !new;
             }
             None => {
@@ -153,7 +163,7 @@ pub fn run(mut app: App) -> ! {
                 kept = false;
             }
         }
-        lamp.show(light, light.map(|light| app.light_at(light, &world)).unwrap_or_default(), began.elapsed().as_secs_f32());
+        lamp.show(light, light.map(|light| app.light_at(light, &world)).unwrap_or_default(), time);
         if app.key() != key {
             key = app.key();
             listen_for(him.window, key);
