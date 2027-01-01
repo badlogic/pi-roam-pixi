@@ -924,6 +924,7 @@ mod tests {
             windows: windows.into_iter().map(|(id, frame)| Window { id, app: format!("App {id}"), title: String::new(), frame, pid: 0 }).collect(),
             pointer: point(-900.0, -900.0),
             hidden: false,
+            away: false,
             still: false,
         }
     }

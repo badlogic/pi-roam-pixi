@@ -34,7 +34,8 @@ microphone and his voice can be muted.
 
 A click on him only opens and closes the bubble. Closed, talking and dictating go on, and a small light at him shows it, with what is
 muted beside it. Control+Option+Command+M on a Mac, Ctrl+Alt+Shift+M on Windows, mutes your microphone meanwhile; another letter is in his
-settings. Both are off until somebody turns them on, also after a restart, and end when the screen is locked or an app fills it. Voice
+settings. Both are off until somebody turns them on, also after a restart, and go on while he is out of sight: on another desktop, or under an app that
+fills the screen. They end when the screen is locked, the computer sleeps, or his session moves to another one. Voice
 mode and dictation in Pi's page go first: when one is turned on in the same session he stops and says so.
 
 **What he reads of a window** comes through the [computer use plugin](https://github.com/badlogic/pi-roam-computer-use), if this session's
@@ -111,8 +112,8 @@ microphone in his name. It is signed ad hoc, so macOS takes every other build fo
 His body is built on GitHub and downloaded from there, as most computers can't build it. The plugin runs exactly the one `body.json`
 names, by version and SHA-256, for the Mac (one file for both chips) and Windows.
 
-1. Raise `BODY` in `body/src/wire.rs` (`body-v9`) and commit.
-2. `git tag body-v9 && git push origin refs/tags/body-v9`: the Body workflow builds, checks and publishes both.
+1. Raise `BODY` in `body/src/wire.rs` (`body-v10`) and commit.
+2. `git tag body-v10 && git push origin refs/tags/body-v10`: the Body workflow builds, checks and publishes both.
 3. Put the tag and the two SHA-256 it shows into `body.json`, and commit.
 
 A copy of the plugin can bring its own instead, where nothing is released: `"file": "bodies/pixi-macos"` beside the hash in `body.json`.

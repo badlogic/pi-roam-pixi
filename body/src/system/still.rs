@@ -1,6 +1,6 @@
 //! No desktop at all, for tests: one screen with two windows, nothing is drawn. What a person would do comes as frames of a
 //! kind only this one knows, `HAND`: `{ "press": [x, y] }`, `{ "drag": [x, y] }`, `{ "release": true }`, `{ "typed": "…" }`,
-//! `{ "chosen": 0 }`, `{ "closed": true }`, `{ "written": "…" }`, `{ "button": "talk" }`, `{ "hidden": true }`, `{ "state": true }`; the last is answered. A frame
+//! `{ "chosen": 0 }`, `{ "closed": true }`, `{ "written": "…" }`, `{ "button": "talk" }`, `{ "hidden": true }`, `{ "locked": true }`, `{ "state": true }`; the last is answered. A frame
 //! `HEARD` is what somebody says into the microphone: it goes back as it came while that is open.
 
 use std::io::{Write, stdout};
@@ -69,6 +69,7 @@ pub fn run(mut app: App) -> ! {
         ],
         pointer: point(-900.0, 0.0),
         hidden: false,
+        away: false,
         still: false,
     };
     let mut before = Instant::now();
@@ -94,6 +95,9 @@ pub fn run(mut app: App) -> ! {
                 let hand: Value = serde_json::from_slice(&body).expect("a test writes JSON");
                 if let Some(on) = hand.get("hidden") {
                     world.hidden = on.as_bool().unwrap();
+                } else if let Some(on) = hand.get("locked") {
+                    world.away = on.as_bool().unwrap();
+                    world.hidden = world.away;
                 } else if hand.get("state").is_some() {
                     tell(&Said::Answer(id, state));
                 } else {

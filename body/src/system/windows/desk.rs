@@ -18,7 +18,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HSTRING, PWSTR, w};
 
-use crate::world::{Point, Rect, Screen, Window, World, point, rect};
+use crate::world::{Point, Rect, Screen, Sleeps, Window, World, point, rect};
 
 thread_local! {
     /// What Windows told (`hear`).
@@ -36,6 +36,7 @@ pub struct Desk {
     /// The names of apps by window and process: reading one takes a while.
     names: HashMap<(isize, u32), String>,
     front: Vec<HWND>,
+    sleeps: Sleeps,
 }
 
 impl Desk {
@@ -50,7 +51,7 @@ impl Desk {
                 eprintln!("Windows won't tell of its display: {error}");
             }
         }
-        Desk { own: std::process::id(), reached: false, names: HashMap::new(), front: Vec::new() }
+        Desk { own: std::process::id(), reached: false, names: HashMap::new(), front: Vec::new(), sleeps: Sleeps::default() }
     }
 
     /// The desktop now. `him`: where he is, or was before he was hidden.
@@ -71,6 +72,8 @@ impl Desk {
             windows: Vec::new(),
             pointer: point(pointer.x as f32, pointer.y as f32),
             hidden: !cfg!(feature = "always-seen") && (LOCKED.get() || DARK.get() || !self.reached),
+            // A dark display alone is no lock: somebody who talks touches nothing.
+            away: self.sleeps.slept() || !cfg!(feature = "always-seen") && LOCKED.get(),
             still: wants_less_motion(),
         };
         let mut names = HashMap::with_capacity(self.names.len());

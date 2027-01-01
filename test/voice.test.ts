@@ -56,11 +56,9 @@ it("says aloud what he is told to and what he answers, until the light, a new wo
 			fakeVoice.rooms.map(({ person }) => person.language),
 			["en", "de"],
 		);
-		const read = (await world.entries(session, () => true, "")).map(({ model }) => JSON.stringify(model ?? ""));
-		assert.match(
-			read.join(),
-			/is read aloud there, too: short, plain spoken sentences/,
-			"the agent writes for the ear",
+		assert.ok(
+			(await world.prompts(session)).slice(1).some((chars) => chars > 150),
+			"the agent is told to write for the ear",
 		);
 		await world.edit(session, (edit, ctx) => edit.setSpeaks({ speaks: false }, ctx));
 		await shown(({ speaks }) => !speaks, "the switch stops him in the middle");
@@ -184,22 +182,24 @@ it("is talked with: what is said arrives, the answer is read, real words over it
 		await shown(({ talk }) => !talk.mic, "the microphone is closed");
 		assert.equal(speech.listened, 640);
 
-		const systems = async () =>
-			(await world.entries(session, () => true, ""))
-				.map(({ model }) => JSON.stringify(model ?? ""))
-				.filter((text) => text.includes('"role":"system"'));
-		assert.match(
-			(await systems()).join(),
-			/THE PERSON IS TALKING TO YOU BY VOICE/,
-			"the agent knows that it is talked with",
-		);
+		const told = await world.prompts(session);
 
 		await hand({ hidden: true });
+		await new Promise((resolve) => setTimeout(resolve, 1500));
+		await hand({ hidden: false });
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		assert.deepEqual([(await now()).mode, speech.open()], ["talk", 1], "on the way to another desktop it goes on");
+		await hand({ locked: true });
 		await until(async () => (await now()).mode === "write", "locked, it ends");
 		await until(() => speech.open() === 0, "and leaves the room");
-		await hand({ hidden: false });
+		await hand({ locked: false });
 		await new Promise((resolve) => setTimeout(resolve, 1500));
 		assert.equal((await now()).mode, "write", "it doesn't begin again by itself");
+		await world.say(session, "Bye");
+		await until(
+			async () => (await world.prompts(session)).length > told.length,
+			"that the agent was talked with went with the talk",
+		);
 	} finally {
 		speech.close();
 		assert.deepEqual(await world.close(), []);

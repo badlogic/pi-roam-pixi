@@ -108,6 +108,23 @@ export class World {
 		return new World(server, owner, pi, folder);
 	}
 
+	/**
+	 * How much was added to the session's system prompt, each time something of it came, changed or went, in characters. Before 1.13 the
+	 * text itself is there; since then a reader is told its length alone.
+	 */
+	async prompts(session: SessionId): Promise<number[]> {
+		type System = { readonly role: string; readonly content: unknown; readonly sections?: unknown };
+		const all = await this.entries(session, () => true, "the conversation");
+		return all.flatMap(({ model, ...entry }) => {
+			const [system] = (model ?? []) as readonly unknown[] as readonly System[];
+			if (system?.role !== "system") return [];
+			const emptied =
+				(entry as { readonly emptied?: { readonly chars: number } }).emptied ??
+				(system as { readonly emptied?: { readonly chars: number } }).emptied;
+			return [emptied?.chars ?? JSON.stringify([system.content, system.sections]).length];
+		});
+	}
+
 	/** The session's subagents, each with how its run stands. */
 	async subagents(session: WorkspaceId): Promise<[name: string, run: string][]> {
 		return this.server.host.root(async (ctx) => {

@@ -137,6 +137,8 @@ pub struct App {
     work: Option<Work>,
     /// What he does on the side, and since when, on his clock.
     aside: Vec<(Aside, f32)>,
+    /// When that was told, on the clock that never stands still.
+    aside_told: f32,
     /// How the last of it ended, and when.
     aside_ended: Option<(Ended, f32)>,
     /// Requests that wait for him to get to a window.
@@ -159,6 +161,9 @@ pub struct App {
     here: bool,
     /// For how long the system has said, while he was on a screen, that nobody can see him.
     covered: f32,
+    /// Time that goes on also while he is out of sight, when his own stands still.
+    clock: f32,
+    away: bool,
     last: u32,
 }
 
@@ -217,6 +222,7 @@ impl App {
             looking: None,
             work: None,
             aside: Vec::new(),
+            aside_told: 0.0,
             aside_ended: None,
             going: Vec::new(),
             kept: false,
@@ -232,6 +238,8 @@ impl App {
             drawn: 0.0,
             here: false,
             covered: 0.0,
+            clock: 0.0,
+            away: false,
             last: 0,
         }
     }
@@ -244,16 +252,23 @@ impl App {
             true => self.covered + seconds,
             false => 0.0,
         };
+        self.clock += seconds;
+        self.away = world.away;
         self.sound.tick();
-        if self.covered > DOUBTS || world.screens.is_empty() || self.worn.is_none() {
-            // Nobody there to hear him: the screen is locked, or something fills it.
+        if world.away {
+            // Nobody there to hear him, nor does he hear anybody.
             self.falls_silent();
-            // Nor does he hear anybody who can't see that he does.
             self.end_talk();
+        }
+        if self.covered > DOUBTS || world.away || world.screens.is_empty() || self.worn.is_none() {
+            // Out of sight he goes on talking and listening: on another desktop, or under an app that fills the screen, the person is
+            // still there. Only they end that.
+            self.tell_mic();
             self.drawn = 0.0;
             self.life.stay();
             self.said.extend(self.going.drain(..).map(|(id, _)| hidden(id)));
-            return Frame { at: None, unit: self.life.unit, clay: None, bubble: None, light: None, next: HIDDEN };
+            let next = if self.talk.is_on() || self.sound.plays() { SPEAKS } else { HIDDEN };
+            return Frame { at: None, unit: self.life.unit, clay: None, bubble: None, light: None, next };
         }
         if !self.here {
             self.here = true;
@@ -567,8 +582,8 @@ impl App {
 
     /// What he does on the side, in lines for the bubble.
     fn asides(&self) -> Vec<(String, String)> {
-        let line = |(aside, since): &(Aside, f32)| {
-            let minutes = ((self.life.time - since) / 60.0) as u32;
+        let line = |(aside, _): &(Aside, f32)| {
+            let minutes = ((aside.seconds + self.clock - self.aside_told) / 60.0) as u32;
             let long = match minutes {
                 0 => String::new(),
                 1..60 => format!(", {minutes} min"),
@@ -607,7 +622,8 @@ impl App {
 
     /// Another piece of what he says aloud, `rate` samples a second. Nobody hears him in the middle of a call.
     pub fn speaks(&mut self, rate: u32, samples: &[u8]) {
-        if self.covered > DOUBTS || !(8_000..=48_000).contains(&rate) {
+        // Out of sight he reads nothing aloud: an app may fill the screen. In a talk he goes on.
+        if self.away || self.covered > DOUBTS && self.talk.mode != Mode::Talk && !self.sound.plays() || !(8_000..=48_000).contains(&rate) {
             return;
         }
         if self.talk.mode == Mode::Talk && !self.talk.voice {
@@ -809,7 +825,7 @@ impl App {
                 }
             },
             Request::Hush => self.sound.hush(),
-            Request::Talk { mode, .. } if mode != Mode::Write && self.is_hidden(world) => {
+            Request::Talk { mode, .. } if mode != Mode::Write && world.away => {
                 self.said.push(hidden(id));
                 return None;
             }
@@ -825,9 +841,10 @@ impl App {
             Request::Looks { on } => self.looks = on,
             Request::Aside { now, ended } => {
                 let time = self.life.time;
+                self.aside_told = self.clock;
                 self.aside = now.into_iter().map(|aside| { let since = time - aside.seconds; (aside, since) }).collect();
                 if let Some(ended) = ended {
-                    self.aside_ended = Some((ended, time));
+                    self.aside_ended = Some((ended, self.life.time));
                 }
             }
             Request::Busy { on, work, answered } => {
@@ -951,6 +968,7 @@ mod tests {
             windows: vec![Window { id: 5, app: "Notes".into(), title: "Shopping".into(), frame: rect(200.0, 400.0, 500.0, 300.0), pid: 7 }],
             pointer: point(-900.0, 0.0),
             hidden: false,
+            away: false,
             still: false,
         }
     }
@@ -1443,9 +1461,15 @@ mod tests {
         assert_eq!((events(&mut app), heard.borrow().plays), (vec![json!({ "event": "hushed" })], false));
         app.speaks(24_000, &[0; 480]);
         world.hidden = true;
+        assert_eq!(run(&mut app, 2.0, &world).1, [], "on another desktop he finishes what he says");
+        world.away = true;
         assert_eq!(run(&mut app, 2.0, &world).1, [hushed.clone()]);
         app.speaks(24_000, &[0; 480]);
         assert!(!heard.borrow().plays, "nobody is there");
+        world.away = false;
+        run(&mut app, 2.0, &world);
+        app.speaks(24_000, &[0; 480]);
+        assert!(!heard.borrow().plays, "under an app that fills the screen he reads nothing aloud");
         world.hidden = false;
         run(&mut app, 1.0, &world);
         heard.borrow_mut().recorded = true;
@@ -1497,10 +1521,10 @@ mod tests {
 
         app.pressed(Button::Talk);
         app.said();
-        world.hidden = true;
+        (world.hidden, world.away) = (true, true);
         let (_, said) = run(&mut app, 2.0, &world);
         assert!(said.contains(&Said::Event(json!({ "event": "talk", "mode": "write", "mic": false, "voice": false }))), "locked, it ends");
-        world.hidden = false;
+        (world.hidden, world.away) = (false, false);
         run(&mut app, 2.0, &world);
         assert!(!app.talk.is_on(), "and never begins by itself");
     }
@@ -1523,6 +1547,49 @@ mod tests {
         assert_eq!(events(&mut app), [json!({ "event": "stopped", "id": "7" })]);
         ask(&mut app, 2, json!({ "do": "aside", "now": [], "ended": "failed" }), &world);
         assert_eq!((lines(&mut app).len(), app.aside_ended.map(|(how, _)| how)), (0, Some(Ended::Failed)));
+    }
+
+    #[test]
+    fn out_of_sight_a_talk_or_a_dictation_goes_on() {
+        // What macOS tells in the order it does: his window is gone with the old desktop, for longer than he doubts it, and back with the
+        // new one; then an app that fills the screen; then a display taken away.
+        for mode in ["talk", "dictate"] {
+            let mut world = desk();
+            let mut app = settled(&world);
+            turn(&mut app, mode, &world);
+            ask(&mut app, 1, json!({ "do": "phase", "phase": "listening" }), &world);
+            app.said();
+            let windows = std::mem::take(&mut world.windows);
+            for hidden in [0.2, 0.9, 30.0] {
+                world.hidden = true;
+                let (_, said) = run(&mut app, hidden, &world);
+                assert_eq!(said, [], "{mode}, {hidden} s");
+                assert_eq!(app.key(), Some('M'), "the key works");
+                world.hidden = false;
+                assert_eq!(run(&mut app, 1.0, &world).1, []);
+                assert!(app.talk.is_on() && app.talk.mic && app.light().is_some(), "{mode}, {hidden} s");
+            }
+            world.windows = windows;
+            world.hidden = true;
+            run(&mut app, 2.0, &world);
+            app.pressed(Button::Mic);
+            assert_eq!(events(&mut app), [json!({ "event": "talk", "mode": mode, "mic": false, "voice": true })], "muted out of sight");
+            app.pressed(Button::Mic);
+            app.said();
+            if mode == "talk" {
+                ask(&mut app, 2, json!({ "do": "show", "mine": "Tea?", "text": "Yes.", "thinks": false, "open": false }), &world);
+            } else {
+                ask(&mut app, 2, json!({ "do": "dictated", "text": "Dear Steffi", "done": true }), &world);
+                assert_eq!(app.draft, "Dear Steffi");
+            }
+            world.screens[0].frame.width = 1000.0;
+            world.hidden = false;
+            run(&mut app, 2.0, &world);
+            assert!(app.talk.is_on());
+            (world.hidden, world.away) = (true, true);
+            app.frame(0.1, &world);
+            assert!(!app.talk.is_on(), "locked, at once");
+        }
     }
 
     #[test]

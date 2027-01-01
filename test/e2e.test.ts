@@ -259,13 +259,15 @@ it("makes the agent talk as his look does and as much as he is set to; quiet, a 
 	const settled = (words: string) =>
 		world.entries(session, (all) => JSON.stringify(all.at(-1)?.model).includes(words), words);
 	await world.say(session, "How are you?");
-	const first = JSON.stringify(await settled("Mm."));
-	assert.match(first, /dry and observant.*wins where the two differ: .{1,6}Tired, dry, resigned/);
-	assert.match(first, /worth interrupting someone for/);
+	await settled("Mm.");
+	// What the words are says `character.test.ts`; here it counts that they reach the agent, and that a change does.
+	const prompts = await world.prompts(session);
+	assert.ok(prompts.at(-1)! > 1000, `his character is among the prompts: ${prompts.join()}`);
 	await world.say(session, "Be quieter, and larger");
 	assert.deepEqual(answerOf(await settled("Quiet.")), { size: 1.5, talk: "quiet" });
 	await world.say(session, "Hello?");
-	assert.match(JSON.stringify(await settled("Hello.")), /He is quiet: answer in as few words/);
+	await settled("Hello.");
+	assert.ok((await world.prompts(session)).length > prompts.length, "how much he talks is another now");
 	const before = (await settled("Hello.")).length;
 	const { at } = await shown((now) => now.at !== null, "he is seen");
 	const [x, y] = [at![0] + 104 * 1.5, at![1] + 114 * 1.5];

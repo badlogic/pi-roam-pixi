@@ -20,7 +20,7 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSColor, NSControl, NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSPanel, NSScreen, NSStandardKeyBindingResponding, NSTextFieldDelegate,
     NSTextView, NSView, NSWindowCollectionBehavior, NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
 };
-use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGFloat, CGRect};
+use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGFloat, CGRect};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo,
     CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowName, kCGWindowNumber, kCGWindowOwnerName,
@@ -31,7 +31,7 @@ use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRe
 use crate::app::{App, Bubble};
 use crate::form::CANVAS;
 use crate::wire::{self, Heard, REQUEST};
-use crate::world::{Point, Rect, Screen, Window, World, point, rect};
+use crate::world::{Point, Rect, Screen, Sleeps, Window, World, point, rect};
 use bubble::Shown;
 use key::Key;
 use light::Lamp;
@@ -62,6 +62,7 @@ struct Here {
     key: Key,
     before: Instant,
     screens_at: Option<Instant>,
+    sleeps: Sleeps,
     /// The main screen's height: AppKit counts up from its bottom, everything else down from its top.
     height: f32,
     /// Counts the frames, so only the last timer set makes one.
@@ -106,6 +107,7 @@ pub fn run(app: App) -> ! {
             key: Key::default(),
             before: Instant::now(),
             screens_at: None,
+            sleeps: Sleeps::default(),
             height: 0.0,
             round: 0,
         });
@@ -116,6 +118,9 @@ pub fn run(app: App) -> ! {
             Heard::Message(wire::VOICE, rate, samples) => act(|here| here.app.speaks(rate, &samples)),
             #[cfg(feature = "hands")]
             Heard::Message(wire::HAND, _, body) if body.starts_with(b"{\"keys\"") => keys(&body),
+            // His window leaves the screen and comes back, as macOS has it on the way to another desktop.
+            #[cfg(feature = "hands")]
+            Heard::Message(wire::HAND, _, body) if body.starts_with(b"{\"gone\"") => act(|here| if body.ends_with(b"true}") { here.body.orderOut(None) } else { here.body.orderFrontRegardless() }),
             #[cfg(feature = "hands")]
             Heard::Message(wire::HAND, _, body) => act(|here| here.app.by_hand(&body, &here.world)),
             Heard::Message(..) => {}
@@ -295,6 +300,7 @@ impl Here {
         }
         self.world.pointer = self.pointer();
         self.world.hidden = !self.seen();
+        self.world.away = self.sleeps.slept() || self.world.hidden && !cfg!(feature = "always-seen") && is_locked();
         self.world.still = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
         // Those from before stay for the moment he still doubts it: he would fall off his window whenever the screen is locked.
         if !self.world.hidden {
@@ -358,6 +364,18 @@ impl Here {
         let kept = self.bubble.as_ref().is_some_and(|b| b.hovered);
         self.app.keep(kept);
     }
+}
+
+/// Whether the screen is locked, or another person's session is on it.
+fn is_locked() -> bool {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGSessionCopyCurrentDictionary() -> *mut CFDictionary<CFString, CFType>;
+    }
+    let Some(about) = std::ptr::NonNull::new(unsafe { CGSessionCopyCurrentDictionary() }) else { return true };
+    let about = unsafe { CFRetained::from_raw(about) };
+    let says = |key: &str| about.get(&CFString::from_str(key)).and_then(|v| v.downcast_ref::<CFBoolean>().map(CFBoolean::as_bool));
+    says("CGSSessionScreenIsLocked") == Some(true) || says("kCGSSessionOnConsoleKey") == Some(false)
 }
 
 /// The windows of other programs that are on the screen now, the front one first. Their titles need a permission he doesn't

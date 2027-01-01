@@ -68,6 +68,6 @@ A window is `{ window, app, title, frame: [x, y, width, height] }`; `title` is e
 | `dropped` | `window`, with `pid`, the process, and `at`, where in the window | somebody set him down on a window and left him there. Until the next `busy` he looks at it |
 | `stopped` | `id` | somebody stopped something he does on the side |
 | `thrown` | | somebody threw him |
-| `talk` | `mode`, `mic`, `voice` | somebody used the buttons in his bubble or the key, or it ended as nobody can see him. It is done already |
+| `talk` | `mode`, `mic`, `voice` | somebody used the buttons in his bubble or the key, or it ended as nobody is there: the screen is locked, or the computer slept. It is done already |
 | `mic` | `is`: `closed`, `asks`, `open`, `denied`, `missing` | what became of the microphone |
 | `hushed` | | the light in his bubble stopped what he said aloud, or nobody can hear him now: the screen is locked, or somebody is in a call |

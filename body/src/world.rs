@@ -69,8 +69,10 @@ pub struct World {
     /// The front one first; his own are not among them.
     pub windows: Vec<Window>,
     pub pointer: Point,
-    /// Nobody could see him: the screen is locked or off, or an app fills it.
+    /// Nobody could see him: the screen is locked or off, an app fills it, or he is on the way to another desktop.
     pub hidden: bool,
+    /// Nobody is there: the screen is locked, another person has it, or the computer slept until just now.
+    pub away: bool,
     /// The system is set to less motion.
     pub still: bool,
 }
@@ -117,6 +119,26 @@ impl World {
         }
         let by = |fits: &dyn Fn(&Window) -> bool| self.windows.iter().find(|w| fits(w));
         want.parse().ok().and_then(|id| self.window(id)).or_else(|| by(&|w| w.app.to_lowercase() == want)).or_else(|| by(&|w| w.title.to_lowercase() == want)).or_else(|| by(&|w| w.app.to_lowercase().contains(&want))).or_else(|| by(&|w| w.title.to_lowercase().contains(&want)))
+    }
+}
+
+/// Tells from the wall clock whether the computer slept since the last look: nothing runs meanwhile.
+pub struct Sleeps(std::time::SystemTime);
+
+/// No frame takes so long, in seconds.
+const SLEPT: u64 = 15;
+
+impl Default for Sleeps {
+    fn default() -> Sleeps {
+        Sleeps(std::time::SystemTime::now())
+    }
+}
+
+impl Sleeps {
+    pub fn slept(&mut self) -> bool {
+        let now = std::time::SystemTime::now();
+        let before = std::mem::replace(&mut self.0, now);
+        now.duration_since(before).is_ok_and(|gap| gap.as_secs() >= SLEPT)
     }
 }
 
