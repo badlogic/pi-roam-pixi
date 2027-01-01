@@ -17,7 +17,7 @@ it("reads no code, no tables and no addresses, and no more than his bubble shows
 	assert.equal(languageOf("Line 13. The temperature is in quotes."), "en");
 });
 
-it("says aloud what he is told to and what he answers, until a click, a new word or the switch stops him", async () => {
+it("says aloud what he is told to and what he answers, until the light, a new word or the switch stops him", async () => {
 	const speech = await speechServer();
 	const world = await World.open([FAKE_VOICE]);
 	try {
@@ -40,9 +40,10 @@ it("says aloud what he is told to and what he answers, until a click, a new word
 		await world.say(session, "Look into it");
 		await shown(({ speaks }) => speaks, "he speaks");
 		assert.deepEqual(speech.said, ["One moment.", "I look into it.", "It takes a while.", "Then I tell you."]);
-		const { at } = await shown((now) => now.at !== null, "he is seen");
-		await hand({ press: [at![0] + 104, at![1] + 114] }, { release: true });
-		await shown(({ speaks }) => !speaks, "a click stops him");
+		await click();
+		await shown(({ speaks, bubble }) => speaks && bubble === null, "a click only closes his bubble");
+		await hand({ button: "talk" });
+		await shown(({ speaks }) => !speaks, "the light stops him");
 		for (let left = 50; speech.cancels === 0 && left > 0; left--)
 			await new Promise((resolve) => setTimeout(resolve, 100));
 		assert.equal(speech.cancels, 1, "the speech server is told, too");
@@ -84,6 +85,12 @@ it("works as before without the plugin or before speech is set up, and says what
 	}
 });
 
+/** A click on him. */
+async function click(): Promise<void> {
+	const { at: corner } = await shown((state) => state.at !== null, "he is seen");
+	await hand({ press: [corner![0] + 104, corner![1] + 114] }, { release: true });
+}
+
 /** Until `test` holds, looked at ten times a second. */
 async function until(test: () => boolean | Promise<boolean>, what: string): Promise<void> {
 	for (let left = 100; !(await test()); left--) {
@@ -91,7 +98,13 @@ async function until(test: () => boolean | Promise<boolean>, what: string): Prom
 		await new Promise((resolve) => setTimeout(resolve, 100));
 	}
 }
-const SWITCH = { talk: 0, mic: 1, voice: 2, end: 3 } as const;
+/** Turns `mode` on at his bubble, as soon as his body knows that there is speech. */
+const turnOn = (mode: "talk" | "dictate") =>
+	until(async () => {
+		await hand({ button: mode });
+		return (await shown(() => true, "")).talk.mode === mode;
+	}, `${mode} is on`);
+const now = async () => (await shown(() => true, "")).talk;
 
 it("is talked with: what is said arrives, the answer is read, real words over it stop him, noise doesn't", async () => {
 	const speech = await speechServer();
@@ -104,31 +117,35 @@ it("is talked with: what is said arrives, the answer is read, real words over it
 		]);
 		await world.makePixi(session);
 		await world.where(session, ({ kind }) => kind === "here", "he is here");
-		const phase = () => world.read(session, async (read) => read.conversing.value.phase);
 		await hand({ mic: 640 });
 		assert.equal(speech.open(), 0, "nobody hears anything before it is turned on");
-		await until(async () => {
-			await hand({ switch: SWITCH.talk });
-			return (await phase()) !== "off";
-		}, "somebody turned it on at his side");
-		await until(async () => (await phase()) === "listening", "he listens");
-		assert.deepEqual((await shown(({ bar }) => bar?.[0] === true, "the switches")).bar, [
-			true,
-			true,
-			false,
-			true,
-			false,
-		]);
+		await turnOn("talk");
+		await until(async () => (await now()).phase === "listening", "he listens");
+		assert.match(
+			(await shown(({ light }) => light !== null, "the light")).light!,
+			/Listening, mic: true, voice: true/,
+		);
 		await hand({ mic: 640 });
 		await until(() => speech.listened === 640, "what the microphone hears goes to the room");
 
 		speech.begins();
-		await shown(({ bar }) => bar?.[4] === true, "he shows that he hears somebody");
+		await shown(({ talk }) => talk.phase === "hearing", "he shows that he hears somebody");
 		speech.says("what time");
+		await click();
+		await shown(
+			({ bubble }) => bubble?.mine === "what time",
+			"opened, the bubble shows the words while they are said",
+		);
 		speech.ends("What time is it?");
 		await until(() => speech.said.length === 6, "the answer is read sentence by sentence");
 		assert.equal(speech.said[1], "The sun is high.");
-		await shown(({ speaks }) => speaks, "he speaks");
+		const { bubble } = await shown(({ speaks, bubble }) => speaks && bubble?.text !== "", "he speaks");
+		assert.deepEqual([bubble?.mine, bubble?.text.slice(0, 11)], ["What time is it?", "It is noon."]);
+		await click();
+		await shown(
+			({ bubble, speaks, talk }) => bubble === null && speaks && talk.mode === "talk",
+			"closed, it goes on",
+		);
 		// A cough, and his own echo.
 		speech.begins();
 		speech.ends("");
@@ -143,29 +160,57 @@ it("is talked with: what is said arrives, the answer is read, real words over it
 		speech.ends("No wait, please tell me something else entirely.");
 		await until(() => speech.said.length === 7, "and are answered");
 		assert.equal(speech.said[6], "Then not.");
+		assert.equal((await shown(({ speaks }) => speaks, "he says it")).bubble, null, "and his bubble stays closed");
 
-		await hand({ switch: SWITCH.voice });
-		await shown(({ bar, speaks }) => bar?.[3] === false && !speaks, "muted");
+		await hand({ button: "voice" });
+		await shown(
+			({ talk, speaks, light }) => !talk.voice && !speaks && light?.includes("voice: false") === true,
+			"muted",
+		);
 		speech.begins();
 		speech.ends("And now?");
-		await shown(({ bubble }) => bubble?.text === "As you like.", "he still writes");
-		assert.equal(speech.said.length, 7, "but says nothing");
-		await hand({ switch: SWITCH.mic }, { mic: 640 });
-		await shown(({ bar }) => bar?.[1] === false, "the microphone is closed");
+		await shown(
+			({ bubble }) => bubble?.text === "As you like." && bubble.mine === "And now?",
+			"his bubble opens with it",
+		);
+		assert.equal(speech.said.length, 7, "but he says nothing");
+		await hand({ button: "mic" }, { mic: 640 });
+		await shown(({ talk }) => !talk.mic, "the microphone is closed");
 		assert.equal(speech.listened, 640);
-		assert.deepEqual(await world.read(session, async (read) => ({ ...read.conversing.value, phase: "" })), {
-			on: true,
-			mic: false,
-			voice: false,
-			phase: "",
-		});
 
 		await hand({ hidden: true });
-		await until(async () => (await phase()) === "off", "locked, it ends");
+		await until(async () => (await now()).mode === "write", "locked, it ends");
 		await until(() => speech.open() === 0, "and leaves the room");
 		await hand({ hidden: false });
 		await new Promise((resolve) => setTimeout(resolve, 1500));
-		assert.equal(await phase(), "off", "it doesn't begin again by itself");
+		assert.equal((await now()).mode, "write", "it doesn't begin again by itself");
+	} finally {
+		speech.close();
+		assert.deepEqual(await world.close(), []);
+	}
+});
+
+it("writes what is dictated into his field, also with the bubble closed, and sends it only when told to", async () => {
+	const speech = await speechServer();
+	const world = await World.open([FAKE_VOICE]);
+	try {
+		const session = await world.session(["Noted."]);
+		await world.makePixi(session);
+		await world.where(session, ({ kind }) => kind === "here", "he is here");
+		await turnOn("dictate");
+		await until(async () => (await now()).phase === "listening", "he listens");
+		speech.begins();
+		speech.says("buy milk");
+		speech.ends("Buy milk.");
+		speech.begins();
+		speech.ends("And bread.");
+		await click();
+		await shown(({ bubble }) => bubble?.draft === "Buy milk. And bread.", "both stand in the field");
+		await hand({ button: "send" });
+		await shown(({ bubble }) => bubble?.text === "Noted." && bubble.mine === "Buy milk. And bread.", "the answer");
+		assert.deepEqual([(await now()).mode, speech.said], ["dictate", []]);
+		await hand({ button: "dictate" });
+		await until(() => speech.open() === 0, "it ends with its button");
 	} finally {
 		speech.close();
 		assert.deepEqual(await world.close(), []);
@@ -181,19 +226,19 @@ for (const version of ["0.4.0", "0.4.1"] as const)
 			const session = await world.session(["Fine."]);
 			await world.makePixi(session);
 			await world.where(session, ({ kind }) => kind === "here", "he is here");
-			const phase = () => world.read(session, async (read) => read.conversing.value.phase);
-			await world.edit(session, (edit, ctx) => edit.converse({ on: true, mic: true, voice: true }, ctx));
-			await until(async () => (await phase()) === "listening", "it is on, from his tab");
+			const isOff = async () => (await now()).mode === "write";
+			await turnOn("talk");
+			await until(async () => (await now()).phase === "listening", "it is on, from his tab");
 			assert.match(fakeVoice.rooms.at(-1)!.room, version === "0.4.0" ? /^p2-roam-/ : /^p2-pixi-/);
 			page(true);
-			await until(async () => (await phase()) === "off", "the page comes in: he leaves");
+			await until(async () => await isOff(), "the page comes in: he leaves");
 			await shown(
 				({ bubble }) => bubble?.text.startsWith("Somebody talks or dictates in Pi") === true,
 				"and says why",
 			);
-			await world.edit(session, (edit, ctx) => edit.converse({ on: true, mic: true, voice: true }, ctx));
+			await hand({ button: "talk" });
 			await until(() => speech.open() === 0, "he does not begin while it is there");
-			await until(async () => (await phase()) === "off", "off");
+			await until(async () => await isOff(), "off");
 			await world.edit(session, (edit, ctx) => edit.setSpeaks({ speaks: true }, ctx));
 			await hand({ typed: "hi" });
 			await shown(({ bubble }) => bubble?.text === "Fine.", "he writes his answer");
@@ -201,9 +246,9 @@ for (const version of ["0.4.0", "0.4.1"] as const)
 			assert.deepEqual(speech.said, [], "but doesn't read it into what somebody says there");
 			page(false);
 			await new Promise((resolve) => setTimeout(resolve, 1500));
-			assert.equal(await phase(), "off", "he waits for a click");
-			await world.edit(session, (edit, ctx) => edit.converse({ on: true, mic: true, voice: true }, ctx));
-			await until(async () => (await phase()) === "listening", "and listens again");
+			assert.ok(await isOff(), "he waits for a click");
+			await turnOn("talk");
+			await until(async () => (await now()).phase === "listening", "and listens again");
 		} finally {
 			speech.close();
 			assert.deepEqual(await world.close(), []);

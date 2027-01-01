@@ -5,6 +5,7 @@
 // the microphone hears. The page's engine of that plugin (`voice/engine.ts`) is the model; what it does for a browser is left out.
 
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
+import { Record } from "./record.ts";
 import { responses } from "./voice/answers.ts";
 import { ECHO_TAIL_MS, Interruption, type Sounded } from "./voice/interruption.ts";
 import { isStopCommand, SpeechChunker } from "./voice/speech-text.ts";
@@ -21,8 +22,12 @@ export type TalkDeps = {
 	readonly ears: Ears;
 	send(text: string, requestId: string): Promise<unknown>;
 	stop(): Promise<{ readonly restored: readonly string[] }>;
-	/** Another phase, or what was heard so far. */
-	shows(phase: Phase, heard: string): void;
+	/** Another phase. */
+	shows(phase: Phase): void;
+	/** What the person said, as it is understood so far, and his answer as far as it is written; `thinks`: it is on its way. */
+	exchange(mine: string, text: string, thinks: boolean): void;
+	/** The session, for the log. */
+	readonly name: string;
 	ended(why: string): void;
 	log(message: string): void;
 };
@@ -70,8 +75,19 @@ export class Talk {
 	#isHearing = false;
 	/** Muted, he writes only: nothing is asked of the room. */
 	#isMute = false;
+	/** What was said last, as it was understood. */
 	#heard = "";
-	#shown = "";
+	/** What is being said, not understood for good. */
+	#hearing = "";
+	/** Seconds since the last word when it was understood. */
+	#silence = 0;
+	/** The last entry when somebody spoke last: what came after is the answer. */
+	#asked = -1;
+	#shown: Phase | undefined;
+	/** The exchange as it was last told. */
+	#told = "";
+	#view: ConversationView | undefined;
+	#record: Record | undefined;
 	#timer: ReturnType<typeof setTimeout> | undefined;
 	#isOver = false;
 	readonly #interruption: Interruption;
@@ -96,7 +112,16 @@ export class Talk {
 			log: deps.log,
 		});
 		this.#transcripts = new PendingTranscripts({
-			target: () => (this.#isOver ? undefined : deps),
+			target: () =>
+				this.#isOver
+					? undefined
+					: {
+							send: async (text, requestId) => {
+								await deps.send(text, requestId);
+								this.#record?.mark("arrived");
+							},
+							stop: () => deps.stop(),
+						},
 			busy: () => this.#isBusy,
 			log: deps.log,
 			onError: deps.log,
@@ -132,9 +157,17 @@ export class Talk {
 		if (on) this.cut("muted");
 	}
 
+	/** The person wrote `text` instead of saying it: its answer is read, too. */
+	typed(text: string): void {
+		this.#hearing = "";
+		this.#heard = text;
+		this.#asked = this.#last();
+	}
+
 	/** Says something besides his answers, after what he is saying. */
 	say(sentences: readonly string[]): void {
-		const answer = `say${++this.#count}`;
+		// A room says an id once, also when the talk before this one asked for it.
+		const answer = `say${Date.now().toString(36)}x${++this.#count}`;
 		for (const [index, text] of sentences.entries()) this.#ask({ id: `${answer}-${index}`, text });
 	}
 
@@ -144,6 +177,7 @@ export class Talk {
 		for (const key of this.#keys) this.#done.add(key);
 		this.#chunkers.clear();
 		if (!this.#speaks()) return;
+		this.#record?.tell(`not heard, cut: ${why}`, this.#view);
 		this.#deps.log(`speech cut: ${why}`);
 		this.#waiting.length = 0;
 		this.#inRoom.clear();
@@ -194,6 +228,8 @@ export class Talk {
 			if (last?.id === sound.id) this.#sounded[this.#sounded.length - 1] = { ...last, to: this.#playsUntil };
 			else this.#sounded = [...this.#sounded, { id: sound.id, text, from, to: this.#playsUntil }].slice(-REMEMBERS);
 			this.#deps.ears.play(this.#rate, sound.samples);
+			this.#record?.mark("sound");
+			this.#record?.tell("heard", this.#view);
 			this.#show();
 			return;
 		}
@@ -211,15 +247,15 @@ export class Talk {
 				break;
 			case "speech_start":
 				this.#isHearing = true;
-				this.#heard = "";
 				this.#interruption.speechStart();
 				break;
 			case "speech_end":
 				this.#isHearing = false;
 				break;
 			case "interim":
-				this.#heard = event.text ?? "";
-				this.#interruption.interim(this.#heard);
+				this.#interruption.interim(event.text ?? "");
+				// Over his speech it may be his own voice coming back.
+				if (!this.#speaks() && event.text) this.#hears(event.text);
 				break;
 			case "final": {
 				const { text, stopped } = this.#interruption.final(
@@ -227,7 +263,9 @@ export class Talk {
 					event.unfinished,
 					event.silence,
 				);
+				this.#silence = event.silence ?? 0;
 				if (text !== undefined) this.#deliver(text, stopped);
+				else this.#tell();
 				break;
 			}
 			case "error":
@@ -240,20 +278,32 @@ export class Talk {
 		this.#show();
 	}
 
+	/** The last entry there is. */
+	#last(): number {
+		return this.#view?.entries.reduce((most, { id }) => Math.max(most, id), -1) ?? -1;
+	}
+
 	/** Words of somebody's: "stop", or a message. */
 	#deliver(text: string, stopped: boolean): void {
-		this.#heard = text;
+		this.#hearing = "";
 		if (isStopCommand(text) && (stopped || this.#isBusy || this.#speaks())) {
 			this.cut("stop");
 			if (this.#isBusy) void this.#deps.stop().catch((error) => this.#deps.log(`stop failed: ${String(error)}`));
 			return;
 		}
 		this.cut("a new message");
+		this.#record?.tell("not heard, another word came", this.#view);
+		this.#heard = text;
+		this.#asked = this.#last();
+		this.#record = new Record(this.#deps.name, this.#silence, this.#asked);
+		this.#tell();
 		this.#transcripts.push(text, !stopped);
 	}
 
 	#onView(view: ConversationView | null): void {
 		if (view === null || this.#isOver) return;
+		this.#view = view;
+		this.#record?.look(view);
 		const answers = responses(view);
 		this.#isBusy = Boolean((view.docs["pi.live"] as { readonly run?: unknown } | undefined)?.run);
 		this.#baseline ??= {
@@ -278,10 +328,43 @@ export class Talk {
 				this.#chunkers.delete(key);
 			}
 		}
+		this.#tell();
 		this.#show();
 	}
 
+	/** Somebody is saying something new: it stands in the bubble at once. */
+	#hears(text: string): void {
+		this.#hearing = text;
+		this.#tell();
+	}
+
+	/** Tells the exchange when it is another. */
+	#tell(): void {
+		if (this.#isOver) return;
+		const isNew = this.#hearing !== "";
+		const mine = isNew ? this.#hearing : this.#heard;
+		const view = this.#view;
+		const answers =
+			isNew || view === undefined
+				? []
+				: responses(view).filter(
+						({ key, entry }) => key !== this.#baseline?.live && (entry === undefined || entry > this.#asked),
+					);
+		const text = answers.findLast((answer) => answer.text.trim() !== "")?.text ?? "";
+		const thinks =
+			!isNew &&
+			mine !== "" &&
+			text === "" &&
+			(this.#isBusy || this.#transcripts.size > 0 || this.#record?.isOpen === true);
+		const now = `${thinks}\n${mine}\n${text}`;
+		if (now === this.#told || (mine === "" && text === "")) return;
+		this.#told = now;
+		this.#deps.exchange(mine, text, thinks);
+	}
+
 	#ask(sentence: Sentence): void {
+		this.#record?.mark("sentence");
+		if (this.#isMute) this.#record?.tell("he is muted", this.#view);
 		if (this.#isMute || this.#isOver) return;
 		this.#waiting.push(sentence);
 		this.#fill();
@@ -312,9 +395,8 @@ export class Talk {
 		// Nobody says when the last sound was heard: it is known from how long it is.
 		if (phase === "speaking" && this.#inRoom.size === 0 && this.#waiting.length === 0)
 			this.#timer = setTimeout(() => this.#show(), Math.max(20, this.#playsUntil - Date.now() + 20));
-		const now = `${phase} ${this.#heard}`;
-		if (now === this.#shown) return;
-		this.#shown = now;
-		this.#deps.shows(phase, this.#heard);
+		if (phase === this.#shown) return;
+		this.#shown = phase;
+		this.#deps.shows(phase);
 	}
 }

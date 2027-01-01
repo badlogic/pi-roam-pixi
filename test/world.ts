@@ -336,9 +336,17 @@ export type Shown = {
 	readonly wears: string | null;
 	readonly work: string | null;
 	readonly speaks: boolean;
-	/** The switches at his side: on, microphone, no microphone given, voice, somebody heard; none while they aren't shown. */
-	readonly bar: readonly boolean[] | null;
-	readonly bubble: { readonly text: string; readonly hint: string | null; readonly buttons: readonly string[] } | null;
+	/** How talking and dictating stand, and the light at him while his bubble is closed. */
+	readonly talk: { readonly mode: string; readonly mic: boolean; readonly voice: boolean; readonly phase: string };
+	readonly light: string | null;
+	readonly bubble: {
+		readonly mine: string;
+		readonly text: string;
+		readonly thinks: boolean;
+		readonly hint: string | null;
+		readonly draft: string;
+		readonly buttons: string[];
+	} | null;
 };
 
 /** Does what a person at the computer would. */

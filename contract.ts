@@ -93,16 +93,13 @@ export const VoiceState = oneOf("ready", "going", "unset", "missing");
 /** Whether he can speak (see `VoiceState`). */
 export type VoiceState = Static<typeof VoiceState>;
 
-/** A conversation by voice now: whether it is on, his microphone open and his voice heard, and what he is at in it. */
-export const Conversing = obj({
+/** What version 3 showed of a talk. */
+const Conversing = obj({
 	on: bool(),
 	mic: bool(),
 	voice: bool(),
 	phase: oneOf("off", "starting", "listening", "hearing", "thinking", "speaking"),
 });
-
-/** A conversation by voice now (see `Conversing`). */
-export type Conversing = Static<typeof Conversing>;
 
 /** The letter of the key that mutes the microphone during one. */
 export const KeyLetter = str({ pattern: "^[A-Z]$" });
@@ -121,8 +118,8 @@ const CreatureKindV2 = CreatureKindV1.evolve((e) =>
 		}),
 );
 
-/** The creature one can talk with. */
-export const CreatureKind = CreatureKindV2.evolve((e) =>
+/** The creature one can talk with; what was on showed in his tab. */
+const CreatureKindV3 = CreatureKindV2.evolve((e) =>
 	e
 		.addState("conversing", Conversing)
 		.addState("key", KeyLetter)
@@ -146,6 +143,19 @@ export const CreatureKind = CreatureKindV2.evolve((e) =>
 		.changeTick("edit", {
 			gives: ["read", "setOut", "setUp", "change", "back", "save", "forget", "setSpeaks", "converse", "setKey"],
 		}),
+);
+
+/** The creature one talks with at his bubble alone. */
+export const CreatureKind = CreatureKindV3.evolve((e) =>
+	e
+		.changeTick("read", {
+			gives: ["out", "where", "wears", "saved", "before", "size", "talk", "speaks", "voiceState", "key"],
+		})
+		.changeTick("edit", {
+			gives: ["read", "setOut", "setUp", "change", "back", "save", "forget", "setSpeaks", "setKey"],
+		})
+		.removeState("conversing")
+		.removeMethod("converse"),
 );
 
 /** A creature's id. */

@@ -15,7 +15,7 @@ import {
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
-import { Conversing, CreatureId, Whereabouts } from "./contract.ts";
+import { CreatureId, Whereabouts } from "./contract.ts";
 import { Wears } from "./looks.ts";
 import { pixiPlugin } from "./plugin.ts";
 import { Command } from "./protocol.ts";
@@ -46,7 +46,6 @@ export const CreatureState = pixiPlugin.local("keeping", {
 		/** Whose he is. */
 		owner: method(obj({}), str()),
 		setWhere: method(obj({ where: Whereabouts }), nul()),
-		setConversing: method(obj({ now: Conversing }), nul()),
 	},
 });
 

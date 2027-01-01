@@ -39,8 +39,10 @@ When its input ends, the body ends. Logs go to standard error.
 | `go` | `window`: its number, its app's name, or a part of either name | `{ on }` once he is there |
 | `mood` | `mood`: `calm`, `happy`, `sad`, `angry`, `love`, `surprised`, `sleepy`; `seconds` | `{}` |
 | `hush` | | `{}`: what he says aloud stops at once |
-| `talk` | `can`: whether there can be a conversation by voice, `on`, `mic`: the microphone is open, `voice`: his answers are heard, `key`: a letter | `{}`: the switches stand so. While it is on the key mutes the microphone, with Control, Option and Command on a Mac, Ctrl, Alt and Shift on Windows. `hidden`: he can't be seen |
-| `hears` | `on` | `{}`: somebody speaks to him now |
+| `show` | `mine`, `text`, `thinks`, `open` | `{}`: what the person said and his answer, or that one is on its way, stand in the bubble. `open`: it opens for them, as with `say` |
+| `talk` | `can`: whether there is speech to talk and dictate with, `mode`: `write` (nothing is on), `talk`, `dictate`, `mic`: the microphone is open, `voice`: his answers are heard, `key`: a letter | `{}`: it stands so. While one is on the key mutes the microphone, with Control, Option and Command on a Mac, Ctrl, Alt and Shift on Windows. `hidden`: he can't be seen |
+| `phase` | `phase`: `starting`, `listening`, `hearing`, `thinking`, `speaking` | `{}`: what goes on meanwhile, for his face and his light |
+| `dictated` | `text`, `done` | `{}`: words for the end of the field, in place of the last that weren't `done` |
 | `busy` | `on`, `work`: `think` (as if left out), `read`, `write`, `run`, `wait`; `answered` | `{}`: he thinks, under a sign for what the session does. Off with `answered` he is glad of the answer, then looks at the person; without it he only stops |
 
 A window is `{ window, app, title, frame: [x, y, width, height] }`; `title` is empty where the system doesn't tell.
@@ -58,11 +60,11 @@ A window is `{ window, app, title, frame: [x, y, width, height] }`; `title` is e
 
 | `event` | With | When |
 | --- | --- | --- |
-| `clicked` | | somebody clicked him; a field opens or closes, nothing is said yet |
+| `clicked` | | somebody clicked him; his bubble opens or closes |
 | `said` | `text` | somebody wrote to him |
 | `answered` | `ask`, and `button`, `text` or `closed: true` | a question was answered or closed |
 | `dropped` | `window` | somebody set him down on a window |
 | `thrown` | | somebody threw him |
-| `talk` | `on`, `mic`, `voice` | somebody used the switches at his side or the key, or it ended as nobody can see him. It is done already |
+| `talk` | `mode`, `mic`, `voice` | somebody used the buttons in his bubble or the key, or it ended as nobody can see him. It is done already |
 | `mic` | `is`: `closed`, `asks`, `open`, `denied`, `missing` | what became of the microphone |
-| `hushed` | | a click stopped what he said aloud, or nobody can hear him now: the screen is locked, or somebody is in a call |
+| `hushed` | | the light in his bubble stopped what he said aloud, or nobody can hear him now: the screen is locked, or somebody is in a call |

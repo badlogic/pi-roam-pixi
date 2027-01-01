@@ -62,11 +62,11 @@ const THROWN_MS = 2 * 60_000;
 const CAN_MS = 5 * 60_000;
 const CANNOT_MS = 30_000;
 /** What his empty field says. */
-const HINT = `Write to ${NAME}…`;
+const HINT = `Message ${NAME}…`;
 
 /** What he says when a conversation ended by itself. */
 const WHY: Readonly<Record<Ended, string>> = {
-	page: "Somebody talks or dictates in Pi, so I stopped listening here. When that is off, click the microphone beside me to go on.",
+	page: "Somebody talks or dictates in Pi, so I stopped here. When that is off, click me and turn it on again.",
 	missing: "I can't talk yet: speech has to be set up in Pi first. My tab there says how.",
 	gone: "The speech service went away. Try again in a moment.",
 	denied:
@@ -88,6 +88,8 @@ type Out = {
 	readonly talk: () => Talk;
 	/** The agent works on something he brought: until its answer is in his bubble. */
 	following: Promise<void> | undefined;
+	/** What the person said last, for over the answer. */
+	mine: string;
 	/** What he shows of the session's work now. */
 	work: Work | undefined;
 	thrownAt: number;
@@ -108,19 +110,12 @@ export class Keeper {
 		this.#connections = connections;
 	}
 
-	/** Begins, changes or ends the conversation by voice with the creature of `session`. */
-	converse(session: SessionId, switches: Switches): void {
-		const out = this.#out.get(session);
-		if (out === undefined)
-			throw invalid("args", `${NAME} is not on a desktop now`, { message: messages.message("notOut") });
-		this.#converse(out, switches, false);
-	}
-
-	#converse(out: Out, switches: Switches, isHis: boolean): void {
+	/** Begins, changes or ends talking or dictating, as somebody did at his bubble. */
+	#converse(out: Out, switches: Switches): void {
 		out.voice.stop();
 		void this.#runtime()
 			.host.root(async (root) => {
-				out.conversation.set(switches, isHis, root);
+				out.conversation.set(switches, true, root);
 				// What it reads of the session ends with this root.
 				await out.body.ended;
 			}, this.#background())
@@ -138,6 +133,12 @@ export class Keeper {
 		switch (command.do) {
 			case "say":
 				out.speak(command.text);
+				// What he says aloud in a talk doesn't open his bubble.
+				if (out.conversation.isAloud)
+					return out.body.ask(
+						{ do: "show", mine: "", text: bubbleText(command.text), thinks: false, open: false },
+						ctx,
+					);
 				return out.body.ask({ do: "say", text: bubbleText(command.text), hint: HINT }, ctx);
 			case "ask": {
 				const ask = uuidv7();
@@ -293,7 +294,7 @@ export class Keeper {
 				for (;;) {
 					const can = (await voiceStateAt(this.#door(), place, root)) === "ready";
 					const key = shown.key.value;
-					if (!out.conversation.isOn) out.body.tell({ do: "talk", can, ...OFF, key });
+					if (out.conversation.mode === "write") out.body.tell({ do: "talk", can, ...OFF, key });
 					const { context: turn, cancel: stop } = withCancel(context);
 					await Promise.race([
 						sleep(can ? CAN_MS : CANNOT_MS, turn),
@@ -361,18 +362,16 @@ export class Keeper {
 			session,
 			ears,
 			sets: (now) => body.tell({ do: "talk", can: true, ...now, key: key() }),
-			hears: (on) => body.tell({ do: "hears", on }),
-			send: (words, requestId) => this.#bring(session, out!, spokenText(words), requestId),
+			shows: (phase) => body.tell({ do: "phase", phase }),
+			// Muted, his answer would be lost in a closed bubble: it opens once the answer is whole (`#follow`).
+			exchange: (mine, text, thinks) => body.tell({ do: "show", mine, text: bubbleText(text), thinks, open: false }),
+			dictated: (text, done) => body.tell({ do: "dictated", text, done }),
+			send: (words, requestId) => this.#bring(session, out!, spokenText(words), requestId, words),
 			stop: () =>
 				this.#runtime().host.root(
 					async (inner) => (await inner.get(SessionControl, { session })).stop({}, inner),
 					this.#background(),
 				),
-			shows: (now) =>
-				void kept.setConversing({ now }, root).catch((error) => {
-					if (root.abortSignal?.aborted !== true)
-						reportWarning(`pixi: his tab does not show the conversation: ${whyOf(error)}`, root);
-				}),
 			ended: (why) => body.tell({ do: "say", text: WHY[why], hint: HINT }),
 		});
 		void body.ended.then(() => {
@@ -380,7 +379,7 @@ export class Keeper {
 			talked.close();
 		});
 		const speak = (text: string) => {
-			if (talked.isOn) talked.say(text);
+			if (talked.mode === "talk") talked.say(text);
 			else if (speaks()) void voice.say(text, root).catch((error) => reportSilence(error, root));
 		};
 		out = {
@@ -392,6 +391,7 @@ export class Keeper {
 			questions: new Map(),
 			talk,
 			following: undefined,
+			mine: "",
 			work: undefined,
 			thrownAt: 0,
 		};
@@ -400,15 +400,16 @@ export class Keeper {
 
 	/** Something happened to him: the session's agent hears of it. */
 	async #happened(session: SessionId, out: Out, event: BodyEvent): Promise<void> {
-		// Whoever writes, or clicks him while he talks, has heard enough.
 		if (event.event === "mic") return out.conversation.mic(event.is);
 		if (event.event === "talk") {
-			const { on, mic, voice } = event;
-			return this.#converse(out, { on, mic, voice }, true);
+			const { mode, mic, voice } = event;
+			return this.#converse(out, { mode, mic, voice });
 		}
-		if (event.event !== "thrown") {
+		// Whoever writes has heard enough; a click only opens and closes his bubble.
+		if (event.event === "said" || event.event === "answered" || event.event === "hushed") {
 			out.voice.stop();
 			out.conversation.cut(event.event);
+			if (event.event === "said") out.conversation.typed(event.text);
 		}
 		if (event.event === "thrown") {
 			if (out.talk() === "quiet") return;
@@ -419,7 +420,7 @@ export class Keeper {
 		if (event.event === "answered") out.questions.delete(event.ask);
 		if (text === undefined) return;
 		try {
-			await this.#bring(session, out, text, uuidv7());
+			await this.#bring(session, out, text, uuidv7(), event.event === "said" ? event.text : "");
 		} catch (error) {
 			showWork(out, undefined, false);
 			out.body.tell({ do: "say", text: "That didn't reach the session. Have a look in Pi.", hint: HINT });
@@ -427,8 +428,12 @@ export class Keeper {
 		}
 	}
 
-	/** Brings the session's agent `text`, and once it is there its answer into his bubble; resolves when it arrived. */
-	async #bring(session: SessionId, out: Out, text: string, requestId: string): Promise<void> {
+	/**
+	 * Brings the session's agent `text`, and once it is there its answer into his bubble, under `mine`, what the person said;
+	 * resolves when it arrived.
+	 */
+	async #bring(session: SessionId, out: Out, text: string, requestId: string, mine: string): Promise<void> {
+		out.mine = mine;
 		const since = Date.now();
 		const arrived = Promise.withResolvers<void>();
 		this.#runtime()
@@ -470,9 +475,10 @@ export class Keeper {
 				if (answer !== undefined && Number(answer.at) >= since) {
 					const text = bubbleText(answer.text);
 					if (text !== "") {
-						out.body.tell({ do: "say", text, hint: HINT });
-						// In a conversation it was read while it was written.
-						if (!out.conversation.isOn) out.speak(answer.text);
+						const { isAloud, mode } = out.conversation;
+						out.body.tell({ do: "show", mine: out.mine, text, thinks: false, open: !isAloud });
+						// In a talk it was read while it was written.
+						if (mode !== "talk") out.speak(answer.text);
 					}
 					isAnswered = true;
 					return;

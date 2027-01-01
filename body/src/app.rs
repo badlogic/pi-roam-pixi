@@ -4,70 +4,66 @@
 use serde_json::{Value, json};
 
 use crate::NAME;
-use crate::bar::{Bar, Switch};
+use crate::composer::{Button, Composer, Mode};
 use crate::life::{Life, News, POSE, Place};
 use crate::clay::Clay;
 use crate::figure::{Aloud, Figure};
 use crate::icons::Phase;
+use crate::light::Light;
 use crate::mind::{Mind, Turn};
 use crate::form::{BASE, CANVAS, Worn, afford};
 use crate::sound::{Mic, Sound};
 use crate::wire::{Request, Said, Work};
 use crate::world::{Point, Rect, Window, World, point};
 
-/// What the field is for just now.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Mode {
-    #[default]
-    Write,
-    /// They talk with each other.
-    Talk,
-    /// What is said goes into the field.
-    Dictate,
-}
-
-/// The buttons beside the field, as in Pi's own composer.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Composer {
-    /// There is speech: one can talk and dictate.
-    pub can: bool,
-    pub mode: Mode,
-    pub phase: Phase,
-    /// The person's microphone is open, and he is heard.
-    pub mic: bool,
-    pub voice: bool,
-}
-
 /// What stands in his bubble.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bubble {
-    /// Another number, another bubble.
+    /// Another number, another bubble; while it is the same only what stands in it changes.
     pub id: u32,
     /// What the person said or wrote last, as it was understood; it stands over his answer.
     pub mine: String,
-    /// His words. Empty: only a field to write in.
+    /// His words.
     pub text: String,
     /// An answer is on its way.
     pub thinks: bool,
-    /// What is beside the field.
-    pub composer: Composer,
-    /// What an empty field says; none: no field.
+    /// What an empty field says; none: no field, only the buttons of a question.
     pub hint: Option<String>,
-    /// The first is the one Return presses while there is no field.
+    /// What stands in the field, and a number that is another whenever it is not the person who wrote it there.
+    pub draft: String,
+    pub drafted: u32,
+    pub composer: Composer,
+    /// The answers to a question; the first is the one Return presses while there is no field.
     pub buttons: Vec<String>,
-    /// A person asked for it, so the keyboard goes there at once. A bubble of his own never takes it.
+    /// A person opened it, so the keyboard goes there at once. A bubble of his own never takes it.
     pub wanted: bool,
-    ask: Option<String>,
-    /// On his clock; none: it stays until somebody answers or closes it.
-    until: Option<f32>,
 }
 
-#[cfg(feature = "pictures")]
-impl Bubble {
-    /// One to look at.
-    pub fn picture(mine: &str, text: &str, thinks: bool, composer: Composer) -> Bubble {
-        Bubble { id: 1, mine: mine.into(), text: text.into(), thinks, composer, hint: Some(format!("Message {NAME}…")), buttons: Vec::new(), wanted: false, ask: None, until: None }
-    }
+/// A question that waits for its answer.
+struct Ask {
+    ask: String,
+    id: u32,
+    text: String,
+    buttons: Vec<String>,
+    hint: Option<String>,
+}
+
+/// The last exchange with a person: what stands in the bubble over the field.
+#[derive(Default)]
+struct Exchange {
+    mine: String,
+    text: String,
+    thinks: bool,
+    /// On his clock.
+    at: f32,
+}
+
+/// The bubble is open on the exchange.
+struct Open {
+    id: u32,
+    wanted: bool,
+    /// On his clock; none: until somebody closes it.
+    until: Option<f32>,
 }
 
 /// How far the bubble's tail reaches, and how round its corners are, in his own points.
@@ -100,8 +96,8 @@ pub struct Frame<'a> {
     /// To draw; none: the picture there is still right.
     pub clay: Option<&'a Clay>,
     pub bubble: Option<&'a Bubble>,
-    /// The switches of the conversation, `App::bar_at` where.
-    pub bar: Option<Bar>,
+    /// The light at him, `App::light_at` where; while it moves, every frame another picture.
+    pub light: Option<Light>,
     /// Ask for the next one after so many seconds, or as soon as anything happens.
     pub next: f32,
 }
@@ -113,12 +109,17 @@ pub struct App {
     talk: Talk,
     /// What was last told of the microphone.
     mic: Mic,
-    /// Until when the switches stay though nobody points at him, on his clock.
-    pointed: f32,
-    /// Something he said, which goes by itself.
-    word: Option<Bubble>,
-    /// Questions that stand, the oldest first. They wait while he says something.
-    asks: Vec<Bubble>,
+    exchange: Exchange,
+    open: Option<Open>,
+    /// Questions that stand, the oldest first. They wait while the bubble is open on something else.
+    asks: Vec<Ask>,
+    /// What stands in the field, also while the bubble is closed.
+    draft: String,
+    drafted: u32,
+    /// How much at its end is dictated and may still be understood in another way.
+    unsure: usize,
+    /// The bubble as it was last shown.
+    bubble: Option<Bubble>,
     /// Requests that wait for him to get to a window.
     going: Vec<(u32, u64)>,
     /// The bubble is looked at or written in: it stays.
@@ -142,15 +143,21 @@ pub struct App {
     last: u32,
 }
 
-/// The conversation by voice, as the plugin and the person set it.
+/// Talking and dictating, as the plugin and the person set it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Talk {
     can: bool,
-    on: bool,
+    mode: Mode,
     mic: bool,
     voice: bool,
-    hears: bool,
+    phase: Phase,
     key: Option<char>,
+}
+
+impl Talk {
+    fn is_on(&self) -> bool {
+        self.mode != Mode::Write
+    }
 }
 
 /// How small and how large people may have him.
@@ -159,8 +166,12 @@ const SIZES: (f32, f32) = (0.6, 2.0);
 /// How often a hidden him looks whether he can be seen again.
 const HIDDEN: f32 = 1.0;
 
-/// How often he looks whether he is still heard.
+/// How often he looks whether he is still heard, and how it is with the microphone.
 const SPEAKS: f32 = 0.1;
+const LISTENS: f32 = 0.25;
+
+/// What was said so long ago no longer stands in the bubble when it is opened.
+const OLD: f32 = 600.0;
 
 /// So long he doubts it: a system takes a moment to notice that he came back onto a screen.
 const DOUBTS: f32 = 0.5;
@@ -172,9 +183,13 @@ impl App {
             sound,
             talk: Talk::default(),
             mic: Mic::Closed,
-            pointed: -1.0,
-            word: None,
+            exchange: Exchange::default(),
+            open: None,
             asks: Vec::new(),
+            draft: String::new(),
+            drafted: 0,
+            unsure: 0,
+            bubble: None,
             going: Vec::new(),
             kept: false,
             hint: format!("Write to {NAME}…"),
@@ -210,13 +225,13 @@ impl App {
             self.drawn = 0.0;
             self.life.stay();
             self.said.extend(self.going.drain(..).map(|(id, _)| hidden(id)));
-            return Frame { at: None, unit: self.life.unit, clay: None, bubble: None, bar: None, next: HIDDEN };
+            return Frame { at: None, unit: self.life.unit, clay: None, bubble: None, light: None, next: HIDDEN };
         }
         if !self.here {
             self.here = true;
             self.life.enter(world);
         }
-        self.life.talking = self.word.is_some() || !self.asks.is_empty() || self.talk.on;
+        self.life.talking = self.open.is_some() || !self.asks.is_empty() || self.talk.is_on();
         self.life.lively = !world.still;
         self.life.step(seconds, world);
         self.hear(world);
@@ -224,18 +239,17 @@ impl App {
         self.talk_aloud(speaks);
         self.think();
         self.tell_mic();
-        if let (true, Some(Bubble { until: Some(until), .. })) = (speaks, &mut self.word) {
+        if let (true, Some(Open { until: Some(until), .. })) = (speaks, &mut self.open) {
             // It stays as long as he says it, and a moment more.
             *until = until.max(self.life.time + 1.5);
         }
-        if !self.kept && self.word.as_ref().and_then(|b| b.until).is_some_and(|until| self.life.time > until) {
-            self.word = None;
+        let kept = self.kept || !self.draft.is_empty();
+        if !kept && self.open.as_ref().and_then(|open| open.until).is_some_and(|until| self.life.time > until) {
+            self.open = None;
         }
-        // Where one points at him, or came from there to the switch.
-        let bar = self.bar_at(world);
-        if self.talk.can && (self.touches(world.pointer) || self.life.time < self.pointed && bar.holds(world.pointer)) {
-            self.pointed = self.life.time + 1.5;
-        }
+        let light = self.light();
+        let moves = self.talk.is_on() && self.talk.phase != Phase::Listening;
+        let listens = if speaks || moves { SPEAKS } else if self.talk.is_on() { LISTENS } else { f32::MAX };
         let changed = self.pose();
         let (feet, unit) = (self.life.feet, self.life.unit);
         let settled = self.worn.as_ref().is_none_or(Worn::settled) && !self.figure.moves();
@@ -243,9 +257,12 @@ impl App {
             at: Some(point(feet.x - CANVAS / 2.0 * unit, feet.y - BASE * unit)),
             unit,
             clay: changed.then_some(&self.clay),
-            bubble: self.word.as_ref().or(self.asks.first()),
-            bar: self.bar(),
-            next: self.life.pace().min(if settled { f32::MAX } else { POSE }).min(if speaks || self.talk.on { SPEAKS } else { f32::MAX }),
+            bubble: {
+                self.bubble = self.shows(speaks);
+                self.bubble.as_ref()
+            },
+            light,
+            next: self.life.pace().min(if settled { f32::MAX } else { POSE }).min(listens),
         }
     }
 
@@ -265,7 +282,8 @@ impl App {
 
     /// What goes on aloud between him and a person now.
     fn talk_aloud(&mut self, speaks: bool) {
-        let Talk { on, mic, hears, .. } = self.talk;
+        let Talk { mic, phase, .. } = self.talk;
+        let (on, hears) = (self.talk.is_on(), self.talk.is_on() && phase == Phase::Hearing);
         let time = self.life.time;
         let (now, stays) = match () {
             () if speaks => (Aloud::Speaks, 0.3),
@@ -332,7 +350,14 @@ impl App {
             Some(("typed", text)) => self.typed(text.as_str().unwrap()),
             Some(("chosen", at)) => self.chosen(at.as_u64().unwrap() as usize),
             Some(("closed", _)) => self.closed(),
-            Some(("switch", at)) => self.switched([Switch::Talk, Switch::Mic, Switch::Voice, Switch::End][at.as_u64().unwrap() as usize]),
+            Some(("written", text)) => self.wrote(text.as_str().unwrap()),
+            Some(("button", name)) => self.pressed(match name.as_str().unwrap() {
+                "talk" => Button::Talk,
+                "dictate" => Button::Dictate,
+                "mic" => Button::Mic,
+                "voice" => Button::Voice,
+                _ => Button::Send,
+            }),
             other => panic!("no hand does {other:?}"),
         }
     }
@@ -340,6 +365,12 @@ impl App {
     /// Whether he is saying something aloud.
     pub fn is_heard(&self) -> bool {
         self.sound.plays()
+    }
+
+    /// How talking and dictating stand, for tests.
+    pub fn talk_now(&self) -> Value {
+        let Talk { mode, mic, voice, phase, .. } = self.talk;
+        json!({ "mode": format!("{mode:?}").to_lowercase(), "mic": mic, "voice": voice, "phase": format!("{phase:?}").to_lowercase() })
     }
 
     /// Whether the microphone is open.
@@ -422,9 +453,15 @@ impl App {
     pub fn keep(&mut self, on: bool) {
         self.kept = on;
         // Then he gives it a moment more.
-        if let Some(Bubble { until: Some(until), .. }) = &mut self.word {
+        if let Some(Open { until: Some(until), .. }) = &mut self.open {
             *until = until.max(self.life.time + 3.0);
         }
+    }
+
+    /// What stands in the field is another now: the person wrote.
+    pub fn wrote(&mut self, text: &str) {
+        self.draft = text.into();
+        self.unsure = 0;
     }
 
     /// Return in the field.
@@ -434,33 +471,77 @@ impl App {
             return;
         }
         self.life.notice();
-        let event = match self.take() {
-            Some(Bubble { ask: Some(ask), .. }) => json!({ "event": "answered", "ask": ask, "text": text }),
-            _ => json!({ "event": "said", "text": text }),
-        };
-        self.said.push(Said::Event(event));
+        self.fill(String::new());
+        if self.open.is_none() && !self.asks.is_empty() {
+            let Ask { ask, .. } = self.asks.remove(0);
+            self.said.push(Said::Event(json!({ "event": "answered", "ask": ask, "text": text })));
+            return;
+        }
+        // It stays open: the answer comes to where the question was asked.
+        self.exchange = Exchange { mine: text.into(), text: String::new(), thinks: true, at: self.life.time };
+        self.opens(true, None);
+        self.said.push(Said::Event(json!({ "event": "said", "text": text })));
     }
 
-    /// Button `at` of the bubble.
+    /// Button `at` of a question.
     pub fn chosen(&mut self, at: usize) {
         self.life.notice();
-        let Some(Bubble { ask: Some(ask), buttons, .. }) = self.take() else { return };
-        if let Some(button) = buttons.get(at) {
+        let button = self.asks.first().and_then(|ask| ask.buttons.get(at)).cloned();
+        if let (None, Some(button)) = (&self.open, button) {
+            let Ask { ask, .. } = self.asks.remove(0);
             self.said.push(Said::Event(json!({ "event": "answered", "ask": ask, "button": button })));
         }
     }
 
-    /// The bubble's cross, or Escape in it.
+    /// Escape in the bubble, or a click on him while it is open: it goes, and nothing else ends.
     pub fn closed(&mut self) {
-        if let Some(Bubble { ask: Some(ask), .. }) = self.take() {
+        self.kept = false;
+        if self.open.take().is_none() && !self.asks.is_empty() {
+            let Ask { ask, .. } = self.asks.remove(0);
             self.said.push(Said::Event(json!({ "event": "answered", "ask": ask, "closed": true })));
         }
     }
 
-    /// Takes the bubble that is shown away.
-    fn take(&mut self) -> Option<Bubble> {
-        self.kept = false;
-        self.word.take().or_else(|| (!self.asks.is_empty()).then(|| self.asks.remove(0)))
+    /// Opens the bubble on the exchange, or leaves it open at least as long.
+    fn opens(&mut self, wanted: bool, seconds: Option<f32>) {
+        let until = seconds.map(|seconds| self.life.time + seconds);
+        match &mut self.open {
+            Some(open) => {
+                open.wanted |= wanted;
+                open.until = if open.wanted { None } else { until };
+            }
+            None => {
+                self.last += 1;
+                self.open = Some(Open { id: self.last, wanted, until });
+            }
+        }
+    }
+
+    /// Puts `text` into the field, as no person does.
+    fn fill(&mut self, text: String) {
+        if self.draft != text {
+            self.draft = text;
+            self.drafted += 1;
+        }
+        self.unsure = 0;
+    }
+
+    /// The bubble as it stands now.
+    fn shows(&self, speaks: bool) -> Option<Bubble> {
+        let Talk { can, mode, mic, voice, phase, .. } = self.talk;
+        let phase = match mode {
+            Mode::Write if speaks => Phase::Speaking,
+            Mode::Write => Phase::Listening,
+            _ => phase,
+        };
+        let composer = Composer { can, mode, phase, mic, voice };
+        let bubble = Bubble { draft: self.draft.clone(), drafted: self.drafted, composer, ..Bubble::default() };
+        if let Some(Open { id, wanted, .. }) = self.open {
+            let Exchange { mine, text, thinks, .. } = &self.exchange;
+            return Some(Bubble { id, mine: mine.clone(), text: text.clone(), thinks: *thinks, hint: Some(self.hint.clone()), wanted, ..bubble });
+        }
+        let Ask { id, text, buttons, hint, .. } = self.asks.first()?;
+        Some(Bubble { id: *id, text: text.clone(), buttons: buttons.clone(), hint: hint.clone(), ..bubble })
     }
 
     // ---- his voice
@@ -470,11 +551,11 @@ impl App {
         if self.covered > DOUBTS || !(8_000..=48_000).contains(&rate) {
             return;
         }
-        if self.talk.on && !self.talk.voice {
+        if self.talk.mode == Mode::Talk && !self.talk.voice {
             return;
         }
-        // In a conversation it is he who has the microphone.
-        if !self.talk.on && !self.sound.plays() && self.sound.is_recorded() {
+        // While somebody talks with him or dictates it is he who has the microphone.
+        if !self.talk.is_on() && !self.sound.plays() && self.sound.is_recorded() {
             self.said.push(Said::Event(json!({ "event": "hushed" })));
             return;
         }
@@ -491,50 +572,63 @@ impl App {
         spoke
     }
 
-    // ---- the conversation
+    // ---- talking and dictating
 
-    fn bar(&self) -> Option<Bar> {
-        let Talk { can, on, mic, voice, hears, .. } = self.talk;
-        let deaf = mic && matches!(self.mic, Mic::Denied | Mic::Missing | Mic::Asks);
-        (on || can && self.life.time < self.pointed).then_some(Bar { on, mic, deaf, voice, hears })
+    /// The light at him: only while his bubble, which has one too, is closed.
+    fn light(&self) -> Option<Light> {
+        let Talk { mode, mic, voice, phase, .. } = self.talk;
+        let is_closed = self.open.is_none() && self.asks.is_empty();
+        (self.talk.is_on() && is_closed).then_some(Light { phase, mic, voice: voice || mode == Mode::Dictate })
     }
 
-    /// Where the switches go, and how large they are there: beside him, on his screen.
-    pub fn bar_at(&self, world: &World) -> Rect {
+    /// Where the light goes, and how large it is there: beside his head, on his screen.
+    pub fn light_at(&self, light: Light, world: &World) -> Rect {
         let (body, middle) = (self.life.body(), self.life.middle());
         let (screen, unit) = world.screen(middle).map_or((body, 1.0), |s| (s.work, s.unit));
-        let bar = Bar { on: self.talk.on, mic: true, deaf: false, voice: true, hears: false };
-        let (width, height) = (bar.size().0 * unit, bar.size().1 * unit);
-        let (gap, edge) = (6.0 * unit, 8.0 * unit);
-        let right = body.right() + gap;
-        let x = if right + width <= screen.right() - edge { right } else { body.x - gap - width };
-        let y = (middle.y - height / 2.0).min(screen.bottom() - edge - height).max(screen.y + edge);
-        Rect { x, y, width, height }
+        let (width, height) = (light.size().0 * unit, light.size().1 * unit);
+        let right = body.right() + 2.0 * unit;
+        let x = if right + width <= screen.right() { right } else { body.x - 2.0 * unit - width };
+        Rect { x, y: body.y.max(screen.y), width, height }
     }
 
-    /// Somebody clicked a switch: it is done at once, and the plugin hears of it.
-    pub fn switched(&mut self, switch: Switch) {
-        let Talk { can, on, mic, voice, .. } = self.talk;
-        match switch {
-            Switch::Talk if can && !on => self.talk = Talk { on: true, mic: true, voice: true, hears: false, ..self.talk },
-            Switch::Mic if on => self.talk.mic = !mic,
-            Switch::Voice if on => self.talk.voice = !voice,
-            Switch::End if on => return self.end_talk(),
+    /// Somebody pressed a button of the composer, or the key for the microphone: it is done at once, and the plugin hears of it.
+    pub fn pressed(&mut self, button: Button) {
+        let Talk { can, mode, mic, voice, .. } = self.talk;
+        // Whoever uses it has it open.
+        if let Some(open) = &mut self.open {
+            (open.wanted, open.until) = (true, None);
+        }
+        match (button, mode) {
+            (Button::Send, _) => return self.typed(&self.draft.clone()),
+            // As in the page: while he speaks it stops only that.
+            (Button::Talk, _) if self.sound.plays() => {
+                self.falls_silent();
+                return;
+            }
+            (Button::Talk, Mode::Write) if can => self.begins(Mode::Talk),
+            (Button::Dictate, Mode::Write) if can => self.begins(Mode::Dictate),
+            (Button::Talk, Mode::Talk) | (Button::Dictate, Mode::Dictate) => return self.end_talk(),
+            (Button::Mic, Mode::Talk | Mode::Dictate) => self.talk.mic = !mic,
+            (Button::Voice, Mode::Talk) => self.talk.voice = !voice,
             _ => return,
         }
         self.talks();
         self.tell_talk();
     }
 
-    /// The key that mutes the microphone, while a conversation is on; the system listens for it only then.
+    fn begins(&mut self, mode: Mode) {
+        self.talk = Talk { mode, mic: true, voice: true, phase: Phase::Starting, ..self.talk };
+    }
+
+    /// The key that mutes the microphone while it is used; the system listens for it only then.
     pub fn key(&self) -> Option<char> {
-        self.talk.key.filter(|_| self.talk.on)
+        self.talk.key.filter(|_| self.talk.is_on())
     }
 
     fn end_talk(&mut self) {
-        if self.talk.on {
+        if self.talk.is_on() {
             self.talk = Talk { can: self.talk.can, key: self.talk.key, ..Talk::default() };
-            self.pointed = -1.0;
+            self.unsure = 0;
             self.talks();
             self.sound.hush();
             self.tell_talk();
@@ -543,15 +637,31 @@ impl App {
 
     /// Has the sound follow what was set.
     fn talks(&mut self) {
-        self.sound.listen(self.talk.on && self.talk.mic);
-        if self.talk.on && !self.talk.voice {
+        self.sound.listen(self.talk.is_on() && self.talk.mic);
+        if self.talk.mode == Mode::Talk && !self.talk.voice {
             self.sound.hush();
         }
     }
 
     fn tell_talk(&mut self) {
-        let Talk { on, mic, voice, .. } = self.talk;
-        self.said.push(Said::Event(json!({ "event": "talk", "on": on, "mic": mic, "voice": voice })));
+        let Talk { mode, mic, voice, .. } = self.talk;
+        self.said.push(Said::Event(json!({ "event": "talk", "mode": format!("{mode:?}").to_lowercase(), "mic": mic, "voice": voice })));
+    }
+
+    /// Dictated words go to the end of what stands in the field.
+    fn dictated(&mut self, text: &str, done: bool) {
+        let sure = self.draft.len() - self.unsure;
+        let mut draft = self.draft[..sure].trim_end().to_string();
+        let before = draft.len();
+        let text = text.trim();
+        if !text.is_empty() && before > 0 {
+            draft.push(' ');
+        }
+        draft.push_str(text);
+        // The next words come after these; the space belongs to them.
+        let unsure = if done { 0 } else { draft.len() - before };
+        self.fill(draft);
+        self.unsure = unsure;
     }
 
     /// Says when it is another way with the microphone.
@@ -586,22 +696,29 @@ impl App {
                 return Some(json!({ "on": on, "windows": windows, "hidden": self.is_hidden(world) }));
             }
             Request::Say { text, hint } => {
-                self.hint = hint.clone();
-                // As long as it takes to read, and then some.
-                let seconds = (text.chars().count() as f32 * 0.085).clamp(6.0, 60.0);
+                self.hint = hint;
                 self.life.notice();
-                self.word = Some(self.bubble(text, Some(hint), Vec::new(), None, Some(self.life.time + seconds)));
-                self.kept = false;
+                let seconds = reading(&text);
+                self.exchange = Exchange { mine: String::new(), text, thinks: false, at: self.life.time };
+                self.opens(false, Some(seconds));
+            }
+            Request::Show { mine, text, thinks, open } => {
+                self.life.notice();
+                let seconds = reading(&text);
+                self.exchange = Exchange { mine, text, thinks, at: self.life.time };
+                if open {
+                    self.opens(false, Some(seconds));
+                }
             }
             Request::Ask { ask, text, buttons, hint } => {
                 self.hint = hint.clone();
                 self.life.notice();
                 self.life.wave();
-                let bubble = self.bubble(text, buttons.is_empty().then_some(hint), buttons, Some(ask.clone()), None);
-                self.asks.retain(|b| b.ask.as_ref() != Some(&ask));
-                self.asks.push(bubble);
+                self.last += 1;
+                self.asks.retain(|other| other.ask != ask);
+                self.asks.push(Ask { ask, id: self.last, text, hint: buttons.is_empty().then_some(hint), buttons });
             }
-            Request::Unask { ask } => self.asks.retain(|b| b.ask.as_ref() != Some(&ask)),
+            Request::Unask { ask } => self.asks.retain(|other| other.ask != ask),
             Request::Go { .. } if self.is_hidden(world) => {
                 self.said.push(hidden(id));
                 return None;
@@ -634,16 +751,19 @@ impl App {
                 }
             },
             Request::Hush => self.sound.hush(),
-            Request::Talk { on, .. } if on && self.is_hidden(world) => {
+            Request::Talk { mode, .. } if mode != Mode::Write && self.is_hidden(world) => {
                 self.said.push(hidden(id));
                 return None;
             }
-            Request::Talk { can, on, mic, voice, key } => {
+            Request::Talk { can, mode, mic, voice, key } => {
                 let key = Some(key.to_ascii_uppercase()).filter(char::is_ascii_uppercase);
-                self.talk = Talk { can, on, mic: on && mic, voice: on && voice, hears: on && mic && self.talk.hears, key };
+                let on = mode != Mode::Write;
+                let phase = if self.talk.mode == mode { self.talk.phase } else { Phase::Starting };
+                self.talk = Talk { can, mode, mic: on && mic, voice: on && voice, phase, key };
                 self.talks();
             }
-            Request::Hears { on } => self.talk.hears = on && self.talk.on && self.talk.mic,
+            Request::Phase { phase } => self.talk.phase = phase,
+            Request::Dictated { text, done } => self.dictated(&text, done),
             Request::Busy { on, work, answered } => {
                 self.life.busy = on;
                 self.life.notice();
@@ -655,11 +775,6 @@ impl App {
             }
         }
         Some(json!({}))
-    }
-
-    fn bubble(&mut self, text: String, hint: Option<String>, buttons: Vec<String>, ask: Option<String>, until: Option<f32>) -> Bubble {
-        self.last += 1;
-        Bubble { id: self.last, mine: String::new(), text, thinks: false, composer: Composer::default(), hint, buttons, wanted: false, ask, until }
     }
 
     fn window(&self) -> Option<u64> {
@@ -697,29 +812,22 @@ impl App {
         self.said.extend(mine.into_iter().map(|(id, _)| how(id)));
     }
 
-    /// A click opens what there is to write in, or closes that again.
+    /// A click opens his bubble, or closes it. Nothing else begins or ends with it.
     fn clicked(&mut self) {
-        // While he talks a click only stops him.
-        if self.falls_silent() {
-            return;
-        }
         self.said.push(Said::Event(json!({ "event": "clicked" })));
-        let shown = self.word.as_ref().or(self.asks.first());
-        match shown {
-            Some(bubble) if bubble.wanted => self.closed(),
-            Some(_) => {
-                // The same words again, now with the keyboard.
-                self.last += 1;
-                let id = self.last;
-                let bubble = self.word.as_mut().or(self.asks.first_mut()).expect("shown");
-                (bubble.id, bubble.wanted) = (id, true);
-            }
-            None => {
-                let hint = self.hint.clone();
-                self.word = Some(Bubble { wanted: true, ..self.bubble(String::new(), Some(hint), Vec::new(), None, None) });
-            }
+        if self.open.is_some() || !self.asks.is_empty() {
+            return self.closed();
         }
+        if !self.talk.is_on() && !self.exchange.thinks && self.life.time - self.exchange.at > OLD {
+            self.exchange = Exchange::default();
+        }
+        self.opens(true, None);
     }
+}
+
+/// As long as it takes to read, and then some, in seconds.
+fn reading(text: &str) -> f32 {
+    (text.chars().count() as f32 * 0.085).clamp(6.0, 60.0)
 }
 
 /// Why he goes nowhere: nobody would see it, and out of sight his time stands still.
@@ -885,11 +993,20 @@ mod tests {
         let bubble = app.frame(0.0, &world).bubble.unwrap().clone();
         assert!(bubble.wanted && bubble.text.is_empty() && bubble.hint.is_some());
         app.typed("  ");
+        app.wrote("what");
         app.typed(" what now? ");
         assert_eq!(app.said(), [Said::Event(json!({ "event": "said", "text": "what now?" }))]);
+        let id = bubble.id;
+        let bubble = app.frame(0.0, &world).bubble.unwrap().clone();
+        assert_eq!((bubble.id, bubble.mine.as_str(), bubble.thinks, bubble.draft.as_str()), (id, "what now?", true, ""), "it stays for the answer");
+        ask(&mut app, 1, json!({ "do": "show", "mine": "what now?", "text": "Tea.", "thinks": false, "open": true }), &world);
+        run(&mut app, 120.0, &world);
+        assert_eq!(app.frame(0.0, &world).bubble.map(|b| (b.id, b.text.as_str())), Some((id, "Tea.")), "opened by hand it stays");
+        app.wrote("and");
         click(&mut app, &world);
+        assert!(app.frame(0.0, &world).bubble.is_none(), "the next click closes it");
         click(&mut app, &world);
-        assert!(app.frame(0.0, &world).bubble.is_none(), "the second click closes it");
+        assert_eq!(app.frame(0.0, &world).bubble.map(|b| (b.text.as_str(), b.draft.as_str())), Some(("Tea.", "and")), "nothing of it is lost");
     }
 
     #[test]
@@ -1072,7 +1189,7 @@ mod tests {
     }
 
     #[test]
-    fn a_click_or_a_lock_stops_what_he_says_and_in_a_call_he_says_nothing() {
+    fn the_light_or_a_lock_stops_what_he_says_and_in_a_call_he_says_nothing() {
         let mut world = desk();
         world.windows.clear();
         let heard = std::rc::Rc::<std::cell::RefCell<Heard>>::default();
@@ -1086,8 +1203,11 @@ mod tests {
         run(&mut app, 20.0, &world);
         assert!(app.frame(0.0, &world).bubble.is_some(), "what he says stays as long as he says it");
         let hushed = Said::Event(json!({ "event": "hushed" }));
-        assert_eq!(click(&mut app, &world), [hushed.clone()], "no field opens");
-        assert!(!heard.borrow().plays);
+        assert_eq!(app.frame(0.0, &world).bubble.unwrap().composer.signs(false)[0].3, "Stop what he says");
+        click(&mut app, &world);
+        assert!(heard.borrow().plays && app.frame(0.0, &world).bubble.is_none(), "a click only closes the bubble");
+        app.pressed(Button::Talk);
+        assert_eq!((events(&mut app), heard.borrow().plays), (vec![json!({ "event": "hushed" })], false));
         app.speaks(24_000, &[0; 480]);
         world.hidden = true;
         assert_eq!(run(&mut app, 2.0, &world).1, [hushed.clone()]);
@@ -1104,43 +1224,77 @@ mod tests {
         app.said().into_iter().filter_map(|said| if let Said::Event(event) = said { Some(event) } else { None }).collect()
     }
 
+    /// Turns on what `mode` says, as the plugin does.
+    fn turn(app: &mut App, mode: &str, world: &World) {
+        let on = mode != "write";
+        ask(app, 90, json!({ "do": "talk", "can": true, "mode": mode, "mic": on, "voice": on, "key": "m" }), world);
+    }
+
     #[test]
-    fn the_switches_come_when_one_points_at_him_and_stay_while_somebody_talks_with_him() {
+    fn a_talk_begins_and_ends_with_its_button_and_goes_on_while_the_bubble_is_closed() {
         let mut world = desk();
         let mut app = settled(&world);
-        world.pointer = app.life.middle();
-        run(&mut app, 1.0, &world);
-        assert_eq!(app.bar(), None, "there is no speech here");
-        let off = json!({ "do": "talk", "can": true, "on": false, "mic": false, "voice": false, "key": "m" });
-        ask(&mut app, 5, off, &world);
-        run(&mut app, 0.5, &world);
-        assert_eq!(app.bar().map(|bar| bar.switches()), Some(&[Switch::Talk][..]));
-        let at = app.bar_at(&world);
+        let signs = |app: &mut App, world: &World| -> Vec<Button> { app.frame(0.0, world).bubble.map(|b| b.composer.signs(false).iter().map(|sign| sign.0).collect()).unwrap_or_default() };
+        click(&mut app, &world);
+        assert_eq!(signs(&mut app, &world), [Button::Send], "there is no speech here");
+        turn(&mut app, "write", &world);
+        assert_eq!(signs(&mut app, &world), [Button::Talk, Button::Dictate, Button::Send]);
+        app.said();
+        app.pressed(Button::Talk);
+        assert_eq!(events(&mut app), [json!({ "event": "talk", "mode": "talk", "mic": true, "voice": true })]);
+        assert_eq!(signs(&mut app, &world), [Button::Talk, Button::Voice, Button::Mic, Button::Send]);
+        assert_eq!((app.light(), app.key()), (None, Some('M')), "the composer has one");
+
+        click(&mut app, &world);
+        ask(&mut app, 1, json!({ "do": "phase", "phase": "listening" }), &world);
+        run(&mut app, 60.0, &world);
+        let light = app.light().unwrap();
+        assert_eq!((light, app.talk.mode), (Light { phase: Phase::Listening, mic: true, voice: true }, Mode::Talk), "a closed bubble ends nothing");
+        let at = app.light_at(light, &world);
         assert!(world.screens[0].work.holds(point(at.x, at.y)) && at.x >= app.life.body().right());
-        world.pointer = point(-900.0, 0.0);
-        run(&mut app, 3.0, &world);
-        assert_eq!((app.bar(), app.key()), (None, None), "nobody points at him any more");
-
+        ask(&mut app, 2, json!({ "do": "show", "mine": "Tea?", "text": "Yes.", "thinks": false, "open": false }), &world);
+        assert!(app.frame(0.0, &world).bubble.is_none(), "he says it");
+        app.pressed(Button::Mic);
+        assert!(!app.light().unwrap().mic, "the key works, and it shows");
+        click(&mut app, &world);
+        assert_eq!(app.frame(0.0, &world).bubble.map(|b| (b.mine.as_str(), b.text.as_str())), Some(("Tea?", "Yes.")));
         app.said();
-        app.switched(Switch::Talk);
-        assert_eq!(events(&mut app), [json!({ "event": "talk", "on": true, "mic": true, "voice": true })]);
-        run(&mut app, 3.0, &world);
-        assert_eq!((app.bar().map(|bar| bar.switches().len()), app.key()), (Some(3), Some('M')));
-        app.said();
-        app.switched(Switch::Mic);
-        app.switched(Switch::Voice);
-        assert_eq!(events(&mut app)[1], json!({ "event": "talk", "on": true, "mic": false, "voice": false }));
-        app.switched(Switch::End);
-        assert_eq!(events(&mut app), [json!({ "event": "talk", "on": false, "mic": false, "voice": false })]);
+        app.pressed(Button::Talk);
+        assert_eq!(events(&mut app), [json!({ "event": "talk", "mode": "write", "mic": false, "voice": false })]);
 
-        app.switched(Switch::Talk);
+        app.pressed(Button::Talk);
         app.said();
         world.hidden = true;
         let (_, said) = run(&mut app, 2.0, &world);
-        assert!(said.contains(&Said::Event(json!({ "event": "talk", "on": false, "mic": false, "voice": false }))), "locked, it ends");
+        assert!(said.contains(&Said::Event(json!({ "event": "talk", "mode": "write", "mic": false, "voice": false }))), "locked, it ends");
         world.hidden = false;
         run(&mut app, 2.0, &world);
-        assert!(!app.talk.on, "and never begins by itself");
+        assert!(!app.talk.is_on(), "and never begins by itself");
+    }
+
+    #[test]
+    fn dictated_words_go_into_the_field_also_while_the_bubble_is_closed() {
+        let world = desk();
+        let mut app = settled(&world);
+        turn(&mut app, "dictate", &world);
+        app.wrote("Dear Steffi,");
+        let dictate = |app: &mut App, text: &str, done: bool| ask(app, 1, json!({ "do": "dictated", "text": text, "done": done }), &world);
+        dictate(&mut app, "I am", false);
+        dictate(&mut app, "I'm late", false);
+        assert_eq!(app.draft, "Dear Steffi, I'm late");
+        dictate(&mut app, "I'm late.", true);
+        dictate(&mut app, "Sorry", false);
+        dictate(&mut app, "", true);
+        dictate(&mut app, "See you.", true);
+        click(&mut app, &world);
+        let bubble = app.frame(0.0, &world).bubble.unwrap().clone();
+        assert_eq!((bubble.draft.as_str(), bubble.composer.mode), ("Dear Steffi, I'm late. See you.", Mode::Dictate));
+        app.wrote("Dear Steffi, see you.");
+        dictate(&mut app, "Yours", true);
+        app.said();
+        app.pressed(Button::Send);
+        assert_eq!(events(&mut app), [json!({ "event": "said", "text": "Dear Steffi, see you. Yours" })]);
+        assert_eq!((app.draft.as_str(), app.talk.mode), ("", Mode::Dictate), "it goes on");
     }
 
     #[test]
@@ -1255,7 +1409,7 @@ mod tests {
         look["thinks"] = json!({ "stares": { "lasts": [2, 2] } });
         ask(&mut app, 0, json!({ "do": "wear", "look": look, "size": 1 }), world);
         run(&mut app, 3.0, world);
-        ask(&mut app, 1, json!({ "do": "talk", "can": true, "on": true, "mic": true, "voice": true, "key": "m" }), world);
+        ask(&mut app, 1, json!({ "do": "talk", "can": true, "mode": "talk", "mic": true, "voice": true, "key": "m" }), world);
         run(&mut app, 1.0, world);
         (app, heard)
     }
@@ -1269,9 +1423,9 @@ mod tests {
             app.face()
         };
         assert_eq!(shows(&mut app, 0.5), "listens");
-        ask(&mut app, 2, json!({ "do": "hears", "on": true }), &world);
+        ask(&mut app, 2, json!({ "do": "phase", "phase": "hearing" }), &world);
         assert_eq!(shows(&mut app, 0.3), "hears");
-        ask(&mut app, 3, json!({ "do": "hears", "on": false }), &world);
+        ask(&mut app, 3, json!({ "do": "phase", "phase": "listening" }), &world);
         assert_eq!(shows(&mut app, 0.2), "hears", "between two words");
         ask(&mut app, 4, json!({ "do": "busy", "on": true }), &world);
         assert_eq!(shows(&mut app, 1.5), "think");
@@ -1313,7 +1467,7 @@ mod tests {
         app.release(&world);
         run(&mut app, 3.0, &world);
         assert_eq!(app.face(), "listens");
-        ask(&mut app, 2, json!({ "do": "talk", "can": true, "on": false, "mic": false, "voice": false, "key": "m" }), &world);
+        ask(&mut app, 2, json!({ "do": "talk", "can": true, "mode": "write", "mic": false, "voice": false, "key": "m" }), &world);
         run(&mut app, 0.5, &world);
         assert_eq!(app.face(), "calm");
     }

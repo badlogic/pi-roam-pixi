@@ -21,7 +21,7 @@ import styles from "./pixi.module.css";
 import { Portrait, Stage } from "./stage.tsx";
 
 /** What the view reads of him. */
-export const READS = ["out", "where", "wears", "saved", "before", "speaks", "conversing"] as const;
+export const READS = ["out", "where", "wears", "saved", "before", "speaks"] as const;
 type Held = ThingViewProps<typeof CreatureKind, typeof READS>["held"];
 
 /** The poses to try. */
@@ -160,20 +160,11 @@ export function PixiView({ held }: ThingViewProps<typeof CreatureKind, typeof RE
 /** How often it is looked whether speech is there by now. */
 const AGAIN_MS = 10_000;
 
-const PHASES = {
-	off: "converseNote",
-	starting: "phaseStarting",
-	listening: "phaseListening",
-	hearing: "phaseHearing",
-	thinking: "phaseThinking",
-	speaking: "phaseSpeaking",
-} as const;
-
 /** Whether he says aloud what stands in his bubble; where he can't, what is missing. */
 function Aloud({ held }: { readonly held: Held }) {
 	const { t } = useMessages(messages);
 	const { read, edit } = held.can;
-	const { speaks, conversing, where, out } = held.data;
+	const { speaks } = held.data;
 	const action = useAction(held);
 	const [state, setState] = useState<VoiceState>();
 	const ask = useEffectEvent(async () => {
@@ -190,29 +181,6 @@ function Aloud({ held }: { readonly held: Held }) {
 	return (
 		<div className={styles.aloud}>
 			<RowList>
-				<SwitchRow
-					checked={conversing.on}
-					data={{ "data-pixi-converse": conversing.phase }}
-					description={conversing.on ? t(PHASES[conversing.phase]) : t("converseNote")}
-					disabled={edit === undefined || (!conversing.on && (state !== "ready" || !out || where.kind !== "here"))}
-					label={t("converse")}
-					onChange={(on) => action.run((ctx) => edit!.converse({ on, mic: on, voice: on }, ctx))}
-				/>
-				{conversing.on &&
-					(["mic", "voice"] as const).map((one) => (
-						<SwitchRow
-							checked={conversing[one]}
-							data={{ "data-pixi-switch": one }}
-							disabled={edit === undefined}
-							key={one}
-							label={t(one === "mic" ? "mic" : "hisVoice")}
-							onChange={(next) =>
-								action.run((ctx) =>
-									edit!.converse({ on: true, mic: conversing.mic, voice: conversing.voice, [one]: next }, ctx),
-								)
-							}
-						/>
-					))}
 				<SwitchRow
 					checked={speaks && state === "ready"}
 					data={{ "data-pixi-aloud": state }}

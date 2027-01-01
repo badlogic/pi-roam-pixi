@@ -1,9 +1,10 @@
 //! macOS: a panel for his body, which Metal draws into (`metal.rs`), and one for his bubble
 //! (`bubble.rs`). Neither ever makes this program the one in front. Everything runs on the main thread.
 
-mod bar;
 mod bubble;
 mod ears;
+mod key;
+mod light;
 mod metal;
 mod sound;
 
@@ -21,6 +22,7 @@ use objc2_app_kit::{
 };
 use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGFloat, CGRect};
 use objc2_core_graphics::{
+    CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo,
     CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowName, kCGWindowNumber, kCGWindowOwnerName,
     kCGWindowOwnerPID,
 };
@@ -30,8 +32,9 @@ use crate::app::{App, Bubble};
 use crate::form::CANVAS;
 use crate::wire::{self, Heard, REQUEST};
 use crate::world::{Point, Rect, Screen, Window, World, point, rect};
-use bar::{Key, Switches};
 use bubble::Shown;
+use key::Key;
+use light::Lamp;
 use metal::Metal;
 
 /// Over the windows of programs, under menus (`NSFloatingWindowLevel`); his bubble is over him.
@@ -54,7 +57,8 @@ struct Here {
     body: Retained<Panel>,
     hands: Retained<Hands>,
     bubble: Option<Shown>,
-    switches: Switches,
+    lamp: Lamp,
+    since: Instant,
     key: Key,
     before: Instant,
     screens_at: Option<Instant>,
@@ -97,7 +101,8 @@ pub fn run(app: App) -> ! {
             body,
             hands,
             bubble: None,
-            switches: Switches::new(mtm),
+            lamp: Lamp::new(mtm),
+            since: Instant::now(),
             key: Key::default(),
             before: Instant::now(),
             screens_at: None,
@@ -123,7 +128,8 @@ pub fn run(app: App) -> ! {
 /// Writes his bubble in each of its states to `folder`, light and dark, as AppKit draws it; nothing is shown.
 #[cfg(feature = "pictures")]
 pub fn pictures(folder: &str) {
-    use crate::app::{Composer, Mode, Tail};
+    use crate::app::Tail;
+    use crate::composer::{Composer, Mode};
     use crate::icons::Phase;
     let mtm = MainThreadMarker::new().expect("called by main");
     NSApplication::sharedApplication(mtm).setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
@@ -145,11 +151,19 @@ pub fn pictures(folder: &str) {
     ];
     for dark in [false, true] {
         for (name, mine, text, thinks, draft, composer) in states {
-            let bubble = Bubble::picture(mine, text, thinks, composer);
-            let shown = Shown::new(mtm, &bubble, &hands, draft, dark);
+            let bubble = Bubble { id: 1, mine: mine.into(), text: text.into(), thinks, composer, draft: draft.into(), hint: Some("Message Pixi…".into()), ..Bubble::default() };
+            let shown = Shown::new(mtm, &bubble, &hands, dark);
             shown.write(&format!("{folder}/{name}{}.png", if dark { "-dark" } else { "" }), Tail::Bottom(shown.size.width as f32 / 2.0), dark);
         }
     }
+}
+
+/// Pixels, BGRA from the top left with colours times alpha, as the system takes them.
+fn image(width: usize, height: usize, mut pixels: Vec<u32>) -> Option<CFRetained<CGImage>> {
+    let how = CGImageAlphaInfo::PremultipliedFirst.0 | CGImageByteOrderInfo::Order32Little.0;
+    let space = CGColorSpace::new_device_rgb();
+    let drawn = unsafe { CGBitmapContextCreate(pixels.as_mut_ptr().cast(), width, height, 8, width * 4, space.as_deref(), how) };
+    CGBitmapContextCreateImage(drawn.as_deref())
 }
 
 /// Does something to him, then shows what came of it.
@@ -202,10 +216,14 @@ impl Here {
         if let Some(clay) = frame.clay {
             self.metal.paint(clay);
         }
-        let (bubble, bar) = (frame.bubble.cloned(), frame.bar);
-        self.switches.show(bar, self.app.bar_at(&self.world), self.scale, self.height);
+        let (bubble, light) = (frame.bubble.cloned(), frame.light);
+        let (at, time) = (light.map(|light| self.app.light_at(light, &self.world)).unwrap_or_default(), self.since.elapsed().as_secs_f32());
+        self.lamp.show(light, at, self.scale, self.height, time);
         self.key.set(self.app.key());
         self.speak(mtm, bubble.as_ref());
+        if let Some(shown) = &self.bubble {
+            shown.shine(time);
+        }
         for said in self.app.said() {
             if wire::tell(&mut std::io::stdout().lock(), &said).is_err() {
                 exit(0);
@@ -263,12 +281,10 @@ impl Here {
     fn speak(&mut self, mtm: MainThreadMarker, bubble: Option<&Bubble>) {
         if self.bubble.as_ref().map(|b| b.id) != bubble.map(|b| b.id) {
             let old = self.bubble.take();
-            // What somebody is writing goes on in the next bubble.
-            let draft = old.as_ref().and_then(|b| b.field.as_ref()).map(|f| f.stringValue().to_string()).unwrap_or_default();
             let had_keys = old.as_ref().is_some_and(|b| b.panel.isKeyWindow());
             if let Some(bubble) = bubble {
-                let shown = Shown::new(mtm, bubble, &self.hands, &draft, bubble::is_dark(&self.view()));
-                if bubble.wanted || (had_keys && !draft.is_empty()) {
+                let shown = Shown::new(mtm, bubble, &self.hands, bubble::is_dark(&self.view()));
+                if bubble.wanted || (had_keys && !bubble.draft.is_empty()) {
                     shown.panel.makeKeyAndOrderFront(None);
                     if let Some(field) = &shown.field {
                         shown.panel.makeFirstResponder(Some(field));
@@ -279,6 +295,8 @@ impl Here {
             if let Some(old) = old {
                 old.panel.orderOut(None);
             }
+        } else if let (Some(shown), Some(bubble)) = (&mut self.bubble, bubble) {
+            shown.update(bubble);
         }
         if let Some(shown) = &self.bubble {
             shown.put(self.app.bubble_at(shown.size.width as f32, shown.size.height as f32, &self.world), self.height);
@@ -288,9 +306,9 @@ impl Here {
         }
     }
 
-    /// Whether his bubble is looked at or written in may have changed.
+    /// Whether his bubble is looked at may have changed.
     fn keep(&mut self) {
-        let kept = self.bubble.as_ref().is_some_and(|b| b.hovered || b.field.as_ref().is_some_and(|f| f.stringValue().length() > 0));
+        let kept = self.bubble.as_ref().is_some_and(|b| b.hovered);
         self.app.keep(kept);
     }
 }
@@ -412,9 +430,8 @@ define_class!(
         fn composes(&self, button: &NSButton) {
             let tag = button.tag();
             act(|here| {
-                if tag == bubble::SEND {
-                    let text = here.bubble.as_ref().and_then(|b| b.field.as_ref()).map(|f| f.stringValue().to_string());
-                    here.app.typed(&text.unwrap_or_default());
+                if let Some(button) = here.bubble.as_ref().and_then(|bubble| bubble.button(tag)) {
+                    here.app.pressed(button);
                 }
             });
         }
@@ -435,9 +452,10 @@ define_class!(
         fn text_changed(&self, _notification: &NSNotification) {
             act(|here| {
                 if let Some(bubble) = &mut here.bubble {
+                    here.app.wrote(&bubble.written());
+                    bubble.sign();
                     bubble.lay_out();
                 }
-                here.keep();
             });
         }
 

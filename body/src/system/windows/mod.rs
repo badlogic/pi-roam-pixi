@@ -6,10 +6,10 @@
 
 mod bubble;
 mod desk;
+mod lamp;
 mod ear;
 mod pixels;
 mod sound;
-mod switches;
 
 use std::cell::{Cell, RefCell};
 use std::io::stdout;
@@ -30,7 +30,7 @@ use windows::core::{PCWSTR, w};
 
 use crate::NAME;
 use crate::app::App;
-use crate::bar::Switch;
+use crate::composer::Button;
 use crate::clay::Clay;
 use crate::form::{BASE, CANVAS};
 use crate::life::{HEIGHT, STEP};
@@ -40,7 +40,7 @@ use crate::world::{Point, point};
 use bubble::Speech;
 use desk::Desk;
 use pixels::Picture;
-use switches::Switches;
+use lamp::Lamp;
 
 /// What a person did, or Windows.
 enum Did {
@@ -53,8 +53,6 @@ enum Did {
     Wrote,
     Chosen(usize),
     Closed,
-    /// A switch of the conversation, so many pixels from their top.
-    Switched(f32),
     /// The key for the microphone.
     Muted,
     /// Something about the desktop changed: look at once.
@@ -93,7 +91,8 @@ pub fn run(mut app: App) -> ! {
     unsafe { SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, None, Some(moves), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) };
     let mut desk = Desk::new(him.window);
     let mut speech = Speech::new();
-    let mut switches = Switches::new();
+    let mut lamp = Lamp::new();
+    let began = Instant::now();
     let mut key = None;
     let mut world = desk.look(Point::default());
     // Time he has not lived yet, below 0 where he is ahead.
@@ -125,15 +124,13 @@ pub fn run(mut app: App) -> ! {
                 Did::Drag(at) => app.drag(him.held(at)),
                 Did::Release => app.release(&world),
                 Did::Typed => app.typed(&speech.written()),
-                Did::Wrote => speech.wrote(),
+                Did::Wrote => {
+                    app.wrote(&speech.written());
+                    speech.wrote();
+                }
                 Did::Chosen(at) => app.chosen(at),
                 Did::Closed => app.closed(),
-                Did::Switched(y) => {
-                    if let Some(switch) = switches.at(y) {
-                        app.switched(switch);
-                    }
-                }
-                Did::Muted => app.switched(Switch::Mic),
+                Did::Muted => app.pressed(Button::Mic),
                 Did::Look => {}
             }
         }
@@ -141,7 +138,7 @@ pub fn run(mut app: App) -> ! {
         let steps = (owed / STEP).round();
         owed -= steps * STEP;
         let frame = app.frame(steps * STEP, &world);
-        let (next, bar) = (frame.next, frame.bar);
+        let (next, light) = (frame.next, frame.light);
         him.show(frame.at, frame.unit, frame.clay);
         let (most, scale) = world.screen(him.middle()).map_or((400.0, 1.0), |s| (s.work.height * 0.45, s.unit));
         let talks = frame.bubble.map(|bubble| speech.say(bubble, scale, most));
@@ -156,7 +153,7 @@ pub fn run(mut app: App) -> ! {
                 kept = false;
             }
         }
-        switches.show(bar, app.bar_at(&world));
+        lamp.show(light, light.map(|light| app.light_at(light, &world)).unwrap_or_default(), began.elapsed().as_secs_f32());
         if app.key() != key {
             key = app.key();
             listen_for(him.window, key);

@@ -19,7 +19,7 @@ pub enum Icon {
     Orb(Phase),
 }
 
-/// What goes on while somebody talks with him.
+/// What goes on while somebody talks with him or dictates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Phase {

@@ -158,8 +158,8 @@ fn main() {
             app.frame(STEP, &world);
         }
         if ["listens", "hears", "speaks"].contains(&work) {
-            ask(&mut app, json!({ "do": "talk", "can": true, "on": true, "mic": true, "voice": true, "key": "m" }));
-            ask(&mut app, json!({ "do": "hears", "on": work == "hears" }));
+            ask(&mut app, json!({ "do": "talk", "can": true, "mode": "talk", "mic": true, "voice": true, "key": "m" }));
+            ask(&mut app, json!({ "do": "phase", "phase": if work == "hears" { "hearing" } else { "listening" } }));
         } else {
             ask(&mut app, json!({ "do": "busy", "on": true, "work": work }));
         }

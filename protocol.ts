@@ -68,8 +68,13 @@ export type DeskWindow = Static<typeof DeskWindow>;
 export type BodyEvent =
 	/** `hushed`: somebody stopped what he said aloud, or nobody can hear him now. */
 	| { readonly event: "clicked" | "thrown" | "hushed" }
-	/** Somebody used the switches at his side, or it ended as nobody can see him: how they stand now. */
-	| { readonly event: "talk"; readonly on: boolean; readonly mic: boolean; readonly voice: boolean }
+	/** Somebody used the buttons of his bubble, or it ended as nobody can see him: how talking and dictating stand now. */
+	| {
+			readonly event: "talk";
+			readonly mode: "write" | "talk" | "dictate";
+			readonly mic: boolean;
+			readonly voice: boolean;
+	  }
 	/** What became of the microphone. */
 	| { readonly event: "mic"; readonly is: "closed" | "asks" | "open" | "denied" | "missing" }
 	| { readonly event: "said"; readonly text: string }

@@ -18,7 +18,6 @@ import {
 	ShareList,
 	type Source,
 	type Static,
-	sessionOf,
 	str,
 	type ThingId,
 	ThingsList,
@@ -36,7 +35,6 @@ import {
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
-	Conversing,
 	type CreatureId,
 	CreatureKind,
 	Creatures,
@@ -46,7 +44,6 @@ import {
 	SETUP,
 	Whereabouts,
 } from "./contract.ts";
-import { SILENT } from "./conversation.ts";
 import { serveDesktops } from "./desktops.ts";
 import type { Drawing } from "./drawing.ts";
 import { serveKeeper } from "./keeper.ts";
@@ -67,7 +64,6 @@ type Kept = Static<typeof KEPT>;
 const KEPT = obj({
 	...SETUP,
 	speaks: bool(),
-	conversing: Conversing,
 	key: KeyLetter,
 	out: bool(),
 	where: Whereabouts,
@@ -77,14 +73,14 @@ const KEPT = obj({
 });
 
 /** What came later than the first version, as a new creature has it. */
-const NEWER = { speaks: false, conversing: SILENT, key: "M" };
+const NEWER = { speaks: false, key: "M" };
 
 /**
  * Whether a creature is out, where he is, how he looks, how he looked before (the last one last) and whose he is
  * (the person who made him; made by nobody's hand, he himself). Made, he comes out at once.
  */
 const State = pixiPlugin.thingValue(CreatureKind, "state", {
-	version: 3,
+	version: 4,
 	schema: KEPT,
 	empty: {
 		...NEWER,
@@ -96,8 +92,11 @@ const State = pixiPlugin.thingValue(CreatureKind, "state", {
 		before: [],
 		owner: "",
 	},
-	// Version 1 had no voice, version 2 no conversation.
-	migrate: (old) => ({ ...NEWER, ...(old as Omit<Kept, keyof typeof NEWER>) }),
+	// Version 1 had no voice, version 2 no key; version 3 kept what was on.
+	migrate: (old) => {
+		const { conversing: _, ...kept } = old as Omit<Kept, keyof typeof NEWER> & { readonly conversing?: unknown };
+		return { ...NEWER, ...kept };
+	},
 });
 
 /** How many looks from before are kept. */
@@ -144,12 +143,7 @@ export default defineFacet((host) => {
 				speaks: () => self.derive([state.value], ([now]) => now.speaks),
 				setSpeaks: ({ speaks }, ctx) => state.update((now) => ({ ...now, speaks }), ctx),
 				voiceState: async (_args, ctx) => ({ state: await voiceStateAt(door(), workspace, ctx) }),
-				conversing: () => self.derive([state.value], ([now]) => now.conversing),
 				key: () => self.derive([state.value], ([now]) => now.key),
-				converse: async (switches) => {
-					keeper().converse(sessionOf(workspace), switches);
-					return null;
-				},
 				setKey: ({ key }, ctx) => state.update((now) => ({ ...now, key }), ctx),
 				setOut: ({ out }, ctx) => state.update((now) => ({ ...now, out }), ctx),
 				change: async (change, ctx) => {
@@ -206,7 +200,6 @@ export default defineFacet((host) => {
 			start: (first, ctx) => state.update((now) => ({ ...now, ...first }), ctx),
 			owner: async () => state.value.value.owner || creature,
 			setWhere: ({ where }, ctx) => state.update((now) => ({ ...now, where }), ctx),
-			setConversing: ({ now }, ctx) => state.update((kept) => ({ ...kept, conversing: now }), ctx),
 		};
 	});
 

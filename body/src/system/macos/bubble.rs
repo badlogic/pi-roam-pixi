@@ -6,14 +6,14 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAppearanceCustomization, NSBezierPath, NSButton, NSColor, NSEvent, NSFont, NSFontWeightMedium, NSImage, NSLineBreakMode, NSTextAlignment, NSTextField, NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSAccessibility, NSAppearanceCustomization, NSBezierPath, NSButton, NSColor, NSEvent, NSFont, NSFontWeightMedium, NSImage, NSLineBreakMode, NSTextAlignment, NSTextField, NSTrackingArea, NSTrackingAreaOptions, NSView,
 };
 use objc2_core_foundation::CGFloat;
-use objc2_core_graphics::{CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGImageAlphaInfo, CGImageByteOrderInfo};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::{Hands, LEVEL, Panel};
-use crate::app::{Bubble, CORNER, Composer, Mode, Spot, TAIL, Tail};
+use crate::app::{Bubble, CORNER, Spot, TAIL, Tail};
+use crate::composer::{Button, Sign};
 use crate::icons::{Icon, Phase, SIDE};
 
 /// How wide his text gets, and the room around it.
@@ -34,12 +34,8 @@ const INNER: CGFloat = 10.0;
 /// What the person said is no wider than that.
 const MINE: CGFloat = 240.0;
 
-/// What a button of the composer does; its tag.
-pub const TALK: isize = 0;
-pub const DICTATE: isize = 1;
-pub const MIC: isize = 2;
-pub const VOICE: isize = 3;
-pub const SEND: isize = 4;
+/// The most buttons a composer has.
+const MOST: usize = 4;
 
 /// The bubble on the screen.
 pub struct Shown {
@@ -50,32 +46,30 @@ pub struct Shown {
     /// Without the tail.
     pub size: NSSize,
     back: Retained<Back>,
-    mine: Option<Retained<NSTextField>>,
-    label: Option<Retained<NSTextField>>,
+    mine: Retained<NSTextField>,
+    label: Retained<NSTextField>,
     buttons: Vec<Retained<NSButton>>,
+    /// The composer's: always the same few, hidden where there are fewer.
     composer: Vec<Retained<NSButton>>,
+    signs: Vec<Sign>,
+    dark: bool,
+    now: Bubble,
 }
 
 impl Shown {
-    pub fn new(mtm: MainThreadMarker, bubble: &Bubble, hands: &Hands, draft: &str, dark: bool) -> Shown {
+    pub fn new(mtm: MainThreadMarker, bubble: &Bubble, hands: &Hands, dark: bool) -> Shown {
         let target: &AnyObject = hands.as_ref();
         let back = Back::new(mtm);
-        let label = |text: &str| {
-            let label = NSTextField::wrappingLabelWithString(&NSString::from_str(text), mtm);
+        let label = || {
+            let label = NSTextField::wrappingLabelWithString(&NSString::new(), mtm);
             label.setFont(Some(&NSFont::systemFontOfSize(14.0)));
             label.setSelectable(true);
             back.addSubview(&label);
             label
         };
-        let mine = (!bubble.mine.is_empty()).then(|| label(&bubble.mine));
-        let text = if bubble.thinks && bubble.text.is_empty() { "Thinking…" } else { &bubble.text };
-        let words = (!text.is_empty()).then(|| label(text));
-        if let Some(words) = words.as_ref().filter(|_| bubble.text.is_empty()) {
-            words.setTextColor(Some(&NSColor::secondaryLabelColor()));
-        }
-        let field = bubble.hint.as_ref().map(|hint| {
-            let field = NSTextField::textFieldWithString(&NSString::from_str(draft), mtm);
-            field.setPlaceholderString(Some(&NSString::from_str(hint)));
+        let (mine, words) = (label(), label());
+        let field = bubble.hint.as_ref().map(|_| {
+            let field = NSTextField::textFieldWithString(&NSString::from_str(&bubble.draft), mtm);
             field.setFont(Some(&NSFont::systemFontOfSize(14.0)));
             field.setBordered(false);
             field.setDrawsBackground(false);
@@ -114,14 +108,11 @@ impl Shown {
                 button
             })
             .collect();
-        let composer = if field.is_some() { signs(&bubble.composer, !draft.is_empty()) } else { Vec::new() };
-        let composer = composer
-            .into_iter()
-            .map(|(tag, icon, tone, title)| {
+        let composer = (0..if field.is_some() { MOST } else { 0 })
+            .map(|at| {
                 let round = button("", sel!(composes:));
-                round.setTag(tag);
-                round.setImage(picture(icon, tone.of(dark)).as_deref());
-                round.setToolTip(Some(&NSString::from_str(title)));
+                round.setTag(at as isize);
+                round.setHidden(true);
                 round
             })
             .collect();
@@ -134,9 +125,82 @@ impl Shown {
         let options = NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::ActiveAlways | NSTrackingAreaOptions::InVisibleRect;
         let area = unsafe { NSTrackingArea::initWithRect_options_owner_userInfo(NSTrackingArea::alloc(), NSRect::ZERO, options, Some(target), None) };
         back.addTrackingArea(&area);
-        let mut shown = Shown { id: bubble.id, panel, field, hovered: false, size: NSSize::ZERO, back, mine, label: words, buttons, composer };
-        shown.lay_out();
+        let mut shown = Shown { id: bubble.id, panel, field, hovered: false, size: NSSize::ZERO, back, mine, label: words, buttons, composer, signs: Vec::new(), dark, now: bubble.clone() };
+        shown.fill();
         shown
+    }
+
+    /// What stands in it is another now; what somebody writes, and where he is in it, stays.
+    pub fn update(&mut self, bubble: &Bubble) {
+        if self.now == *bubble {
+            return;
+        }
+        if let Some(field) = self.field.as_ref().filter(|_| self.now.drafted != bubble.drafted) {
+            let text = NSString::from_str(&bubble.draft);
+            // While somebody writes, the text is the editor's.
+            match field.currentEditor() {
+                Some(editor) => editor.setString(&text),
+                None => field.setStringValue(&text),
+            }
+        }
+        self.now = bubble.clone();
+        self.fill();
+    }
+
+    /// The button at `tag` of the composer.
+    pub fn button(&self, tag: isize) -> Option<Button> {
+        self.signs.get(usize::try_from(tag).ok()?).map(|sign| sign.0)
+    }
+
+    /// What stands in the field.
+    pub fn written(&self) -> String {
+        self.field.as_ref().map(|field| field.stringValue().to_string()).unwrap_or_default()
+    }
+
+    /// Puts everything in that `now` says.
+    fn fill(&mut self) {
+        let Bubble { mine, text, thinks, hint, .. } = &self.now;
+        let waits = *thinks && text.is_empty();
+        for (label, text) in [(&self.mine, mine.as_str()), (&self.label, if waits { "Thinking…" } else { text })] {
+            if label.stringValue().to_string() != text {
+                label.setStringValue(&NSString::from_str(text));
+            }
+            label.setHidden(text.is_empty());
+        }
+        let colour = if waits { NSColor::secondaryLabelColor() } else { NSColor::labelColor() };
+        self.label.setTextColor(Some(&colour));
+        if let (Some(field), Some(hint)) = (&self.field, hint) {
+            field.setPlaceholderString(Some(&NSString::from_str(hint)));
+        }
+        self.sign();
+        self.lay_out();
+    }
+
+    /// Gives the composer's buttons their signs; `Send` waits for something to send.
+    pub fn sign(&mut self) {
+        let signs = if self.field.is_some() { self.now.composer.signs(!self.written().trim().is_empty()) } else { Vec::new() };
+        if signs == self.signs {
+            return;
+        }
+        for (at, button) in self.composer.iter().enumerate() {
+            button.setHidden(at >= signs.len());
+            if let Some((_, icon, tone, title)) = signs.get(at) {
+                button.setImage(picture(*icon, tone.colour(self.dark), 0.0).as_deref());
+                let title = NSString::from_str(title);
+                button.setToolTip(Some(&title));
+                button.setAccessibilityLabel(Some(&title));
+            }
+        }
+        self.signs = signs;
+    }
+
+    /// The composer's light as it is `time` seconds after the program began.
+    pub fn shine(&self, time: f32) {
+        for ((_, icon, ..), button) in self.signs.iter().zip(&self.composer) {
+            if matches!(icon, Icon::Orb(phase) if *phase != Phase::Listening) {
+                button.setImage(picture(*icon, 0, time).as_deref());
+            }
+        }
     }
 
     /// Gives everything its place: what the person said, his words, the buttons of a question, the composer.
@@ -149,19 +213,19 @@ impl Shown {
         };
         let words: Vec<CGFloat> = self.buttons.iter().map(|b| (b.intrinsicContentSize().width + BESIDE * 2.0).ceil()).collect();
         let row = words.iter().sum::<CGFloat>() + 8.0 * (words.len().max(1) - 1) as CGFloat;
-        let text = self.label.as_ref().map(|label| tall(label, WIDE, TEXT_LINES));
+        let text = (!self.label.isHidden()).then(|| tall(&self.label, WIDE, TEXT_LINES));
         let wide = if self.field.is_some() { WIDE } else { text.map_or(0.0, |t| t.width).max(row).min(WIDE) };
         let mut boxes = Vec::new();
 
-        if let Some(mine) = &self.mine {
+        if let Some(mine) = Some(&self.mine).filter(|mine| !mine.isHidden()) {
             let size = tall(mine, MINE - INNER * 2.0, TEXT_LINES);
             let frame = place(left + wide - size.width - INNER * 2.0 - 4.0, top, size.width + INNER * 2.0 + 4.0, size.height + 14.0);
             mine.setFrame(place(frame.origin.x + INNER, top + 7.0, size.width + 4.0, size.height));
             boxes.push(Box { frame, kind: Kind::Mine });
             top += frame.size.height + GAP;
         }
-        if let (Some(label), Some(text)) = (&self.label, text) {
-            label.setFrame(place(left - 2.0, top, text.width + 4.0, text.height));
+        if let Some(text) = text {
+            self.label.setFrame(place(left - 2.0, top, text.width + 4.0, text.height));
             top += text.height + GAP;
         }
         let stacked = row > wide;
@@ -181,7 +245,7 @@ impl Shown {
             field.setFrame(place(left + INNER - 2.0, top + INNER, wide - INNER * 2.0 + 4.0, height));
             let below = top + INNER + height + 4.0;
             let mut x = left + wide - 4.0;
-            for button in self.composer.iter().rev() {
+            for button in self.composer[..self.signs.len()].iter().rev() {
                 x -= ROUND;
                 button.setFrame(place(x, below, ROUND, ROUND));
             }
@@ -232,55 +296,10 @@ fn place(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
 }
 
-/// What colour a sign has.
-enum Tone {
-    Ink,
-    /// There is nothing to send.
-    Idle,
-    Sends,
-    Off,
-}
-
-impl Tone {
-    fn of(&self, dark: bool) -> u32 {
-        match (self, dark) {
-            (Tone::Ink, false) => 0x111111,
-            (Tone::Ink, true) => 0xececec,
-            (Tone::Idle, false) => 0x9fb6c2,
-            (Tone::Idle, true) => 0x5d7480,
-            (Tone::Sends, false) => 0x1b6a8e,
-            (Tone::Sends, true) => 0x6cc0e4,
-            (Tone::Off, false) => 0xc4302b,
-            (Tone::Off, true) => 0xff6b64,
-        }
-    }
-}
-
-/// The composer's buttons from left to right, as in Pi's own: what each does, shows and says.
-fn signs(composer: &Composer, written: bool) -> Vec<(isize, Icon, Tone, &'static str)> {
-    let Composer { can, mode, phase, mic, voice } = *composer;
-    let mute = if mic { (MIC, Icon::Mic, Tone::Ink, "Mute your microphone") } else { (MIC, Icon::MicOff, Tone::Off, "Unmute your microphone") };
-    let mut all = match mode {
-        Mode::Write if !can => Vec::new(),
-        Mode::Write => vec![(TALK, Icon::Wave, Tone::Ink, "Talk with him"), (DICTATE, Icon::Dictate, Tone::Ink, "Dictate")],
-        Mode::Dictate => vec![(DICTATE, Icon::Orb(phase), Tone::Ink, "End dictation"), mute],
-        Mode::Talk => {
-            let his = if voice { (VOICE, Icon::Voice, Tone::Ink, "Mute him") } else { (VOICE, Icon::VoiceOff, Tone::Off, "Unmute him") };
-            vec![(TALK, Icon::Orb(phase), Tone::Ink, if phase == Phase::Speaking { "Stop what he says" } else { "End the talk" }), his, mute]
-        }
-    };
-    all.push((SEND, Icon::Send, if written { Tone::Sends } else { Tone::Idle }, "Send"));
-    all
-}
-
 /// A sign as AppKit shows it, sharp on every screen.
-fn picture(icon: Icon, colour: u32) -> Option<Retained<NSImage>> {
+fn picture(icon: Icon, colour: u32, time: f32) -> Option<Retained<NSImage>> {
     let side = (SIDE * 3.0) as usize;
-    let mut pixels = icon.draw(side, colour, 0.0);
-    let how = CGImageAlphaInfo::PremultipliedFirst.0 | CGImageByteOrderInfo::Order32Little.0;
-    let space = CGColorSpace::new_device_rgb();
-    let drawn = unsafe { CGBitmapContextCreate(pixels.as_mut_ptr().cast(), side, side, 8, side * 4, space.as_deref(), how) };
-    let image = CGBitmapContextCreateImage(drawn.as_deref())?;
+    let image = super::image(side, side, icon.draw(side, colour, time))?;
     Some(NSImage::initWithCGImage_size(NSImage::alloc(), &image, NSSize::new(SIDE.into(), SIDE.into())))
 }
 

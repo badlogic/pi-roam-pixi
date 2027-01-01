@@ -101,6 +101,7 @@ pub struct Speech {
     /// The bubble it was made of; it stays when he is hidden for a while.
     made: Option<(u32, f32)>,
     text: String,
+    drafted: u32,
     shown: bool,
     /// It takes the keyboard as soon as it is there.
     wants: bool,
@@ -115,24 +116,29 @@ impl Speech {
         let extra = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         let shell = make(w!("PixiShell"), extra | WS_EX_LAYERED | WS_EX_TRANSPARENT, None, None);
         let inside = make(w!("PixiInside"), extra, Some(shell), Some(inside));
-        Speech { shell, inside, field: None, buttons: Vec::new(), cross: HWND::default(), made: None, text: String::new(), shown: false, wants: false, lines: 1, most: 0, at: None }
+        Speech { shell, inside, field: None, buttons: Vec::new(), cross: HWND::default(), made: None, text: String::new(), drafted: 0, shown: false, wants: false, lines: 1, most: 0, at: None }
     }
 
     /// Makes it say what `bubble` says, `unit` pixels to a point, its text at most `most` pixels high. True: it is a new one.
     pub fn say(&mut self, bubble: &Bubble, unit: f32, most: f32) -> bool {
-        if self.made == Some((bubble.id, unit)) {
+        // Until the composer is drawn here as on a Mac, what the person said stands in quotes over his answer, and there are no buttons
+        // for talking and dictating.
+        let answer = if bubble.thinks && bubble.text.is_empty() { "Thinking…" } else { &bubble.text };
+        let text = if bubble.mine.is_empty() { answer.to_string() } else { format!("“{}”\n{answer}", bubble.mine) };
+        let same = self.made == Some((bubble.id, unit));
+        if same && self.text == text && self.drafted == bubble.drafted {
             return false;
         }
-        // The same words again, for the keyboard or on another screen: what was begun in the field stays.
-        let begun = if self.shown && self.text == bubble.text { self.written() } else { String::new() };
+        let begun = if same && self.drafted == bubble.drafted { self.written() } else { bubble.draft.clone() };
+        let writes = same && self.field.is_some_and(|field| unsafe { GetFocus() } == field);
         self.clear();
-        self.text = bubble.text.clone();
+        (self.text, self.drafted) = (text.clone(), bubble.drafted);
         self.most = most as i32;
         let inside = Inside {
             look: look(unit),
             unit,
             layout: Layout::default(),
-            text: bubble.text.replace('\r', "").encode_utf16().collect(),
+            text: text.replace('\r', "").encode_utf16().collect(),
             hint: bubble.hint.iter().flat_map(|hint| hint.encode_utf16()).collect(),
             long: 0,
             line: 1,
@@ -154,10 +160,10 @@ impl Speech {
             window
         });
         self.made = Some((bubble.id, unit));
-        self.wants = bubble.wanted;
+        self.wants = if same { writes } else { bubble.wanted };
         self.at = None;
         self.arrange();
-        true
+        !same
     }
 
     /// Its size without the tail.

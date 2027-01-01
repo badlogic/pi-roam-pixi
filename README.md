@@ -17,21 +17,25 @@ comes back. Any other session gets one with **+**, New…, or when the agent is 
 Beside the chat you see him alive: try his moods, choose a look, another one's eyes, hands or extras, colours, keep one under
 a name. For everything else ask the agent: a hat, a dog, your grandma.
 
-- **Click** him: a field opens. Return sends, Shift+Return makes a line, Escape closes.
+- **Click** him: his bubble opens. Return sends, Shift+Return makes a line, Escape or another click closes it.
 - **Drag** him; let go gently over a window and the agent hears which one it is.
 - **Throw** him.
 - Left alone he strolls, sits on your windows and falls asleep. He hides while an app fills the screen.
 
 **He speaks**, if you turn it on in his tab: what stands in his bubble he also says, in the voice of the Speech service of this Pi (the
 [Voice mode plugin](https://github.com/badlogic/pi-roam-voice), 0.4.0 or newer; without it he only writes). He reads no code and no
-addresses. Click him, write to him or lock the screen and he stops; while another program on a Mac uses the microphone he says nothing.
+addresses. The light in his bubble stops him, as does writing to him or locking the screen; while another program on a Mac uses the microphone he says nothing.
 
-**Talk with him**: point at him and a microphone appears at his side (or turn it on in his tab). From then on he hears you until you end it:
-speak, and he answers aloud, sentence by sentence while the answer is written. Talk over him and he stops and listens; say "stop" and the
-work stops, too. Three switches stay at his side: your microphone, his voice, the end of it. Red is off. Control+Option+Command+M on a
-Mac, Ctrl+Alt+Shift+M on Windows, mutes your microphone during a conversation; another letter is in his settings. It is off until somebody
-turns it on, also after a restart, and ends when the screen is locked or an app fills it. Voice mode and
-dictation in Pi's page go first: when one is turned on in the same session he stops, says so, and waits for a click.
+**Talk with him, or dictate**: click him, and his bubble opens with the same field and buttons as Pi's own composer. The wave turns on
+talking with each other: speak, and he answers aloud, sentence by sentence while the answer is written. Talk over him and he stops and
+listens; say "stop" and the work stops, too. The microphone with lines turns on dictation: what you say goes into the field, Return sends
+it. While one is on, a coloured light stands in its place, which ends it (while he speaks, it only stops that), and beside it your
+microphone and his voice can be muted.
+
+A click on him only opens and closes the bubble. Closed, talking and dictating go on, and a small light at him shows it, with what is
+muted beside it. Control+Option+Command+M on a Mac, Ctrl+Alt+Shift+M on Windows, mutes your microphone meanwhile; another letter is in his
+settings. Both are off until somebody turns them on, also after a restart, and end when the screen is locked or an app fills it. Voice
+mode and dictation in Pi's page go first: when one is turned on in the same session he stops and says so.
 
 The first time, macOS asks whether Pixi may use the microphone. For the rest he needs no permission. Work inside apps is the
 [computer use plugin](https://github.com/badlogic/pi-roam-computer-use)'s; without it the agent can't look into a window he
@@ -61,7 +65,8 @@ does he.
 | `drawing.wasm`, `drawing.ts` | the program's own drawing for Pi's server and pages, built from `body/wasm` with `npm run drawing` |
 | `saved.ts` | the looks a person saved |
 | `voice.ts`, `voice-door.ts`, `room.ts` | what he says aloud, through the Voice mode plugin |
-| `conversation.ts`, `talk.ts` | a conversation by voice: when it is on, and who speaks when |
+| `conversation.ts`, `talk.ts`, `dictation.ts` | talking and dictating: when they are on, and who speaks when |
+| `record.ts` | where the time went before he answered, a line in the server's log |
 | `voice/` | the Voice mode plugin's own rules for that, taken over: what is read aloud, what interrupts, what waits |
 | `ears/` | Pixi.app: his microphone on a Mac |
 | `work.ts` | what he shows of the session's work |
@@ -96,8 +101,8 @@ microphone in his name. It is signed ad hoc, so macOS takes every other build fo
 His body is built on GitHub and downloaded from there, as most computers can't build it. The plugin runs exactly the one `body.json`
 names, by version and SHA-256, for the Mac (one file for both chips) and Windows.
 
-1. Raise `BODY` in `body/src/wire.rs` (`body-v4`) and commit.
-2. `git tag body-v4 && git push origin refs/tags/body-v4`: the Body workflow builds, checks and publishes both.
+1. Raise `BODY` in `body/src/wire.rs` (`body-v5`) and commit.
+2. `git tag body-v5 && git push origin refs/tags/body-v5`: the Body workflow builds, checks and publishes both.
 3. Put the tag and the two SHA-256 it shows into `body.json`, and commit.
 
 A copy of the plugin can bring its own instead, where nothing is released: `"file": "bodies/pixi-macos"` beside the hash in `body.json`.

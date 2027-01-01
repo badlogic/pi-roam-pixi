@@ -71,13 +71,6 @@ it(
 			await browser.click("[data-pixi-forget-yes]");
 			await browser.wait(`document.querySelector('[data-pixi-look="Night Monday"]') === null`);
 			await has('[data-pixi-aloud="ready"]');
-			await browser.click("[data-pixi-converse]");
-			await has('[data-pixi-converse="listening"]');
-			await has('[data-pixi-switch="mic"]');
-			await pause(300);
-			await shoot(page, "converses");
-			await browser.click("[data-pixi-converse]");
-			await has('[data-pixi-converse="off"]');
 			await browser.click("[data-pixi-aloud]");
 			for (let left = 50; !(await world.read(session, async (read) => read.speaks.value)); left--) {
 				assert.ok(left > 0, "he speaks from now on");

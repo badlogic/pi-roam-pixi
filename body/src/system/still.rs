@@ -1,6 +1,6 @@
 //! No desktop at all, for tests: one screen with two windows, nothing is drawn. What a person would do comes as frames of a
 //! kind only this one knows, `HAND`: `{ "press": [x, y] }`, `{ "drag": [x, y] }`, `{ "release": true }`, `{ "typed": "…" }`,
-//! `{ "chosen": 0 }`, `{ "closed": true }`, `{ "switch": 0 }`, `{ "hidden": true }`, `{ "state": true }`; the last is answered. A frame
+//! `{ "chosen": 0 }`, `{ "closed": true }`, `{ "written": "…" }`, `{ "button": "talk" }`, `{ "hidden": true }`, `{ "state": true }`; the last is answered. A frame
 //! `HEARD` is what somebody says into the microphone: it goes back as it came while that is open.
 
 use std::io::{Write, stdout};
@@ -76,14 +76,14 @@ pub fn run(mut app: App) -> ! {
         let now = Instant::now();
         let frame = app.frame((now - before).as_secs_f32(), &world);
         before = now;
-        let mut state = json!({ "at": frame.at.map(|p| [p.x, p.y]), "bubble": frame.bubble.map(|b| json!({ "text": b.text, "hint": b.hint, "buttons": b.buttons })) });
+        let mut state = json!({ "at": frame.at.map(|p| [p.x, p.y]), "bubble": frame.bubble.map(|b| json!({ "mine": b.mine, "text": b.text, "thinks": b.thinks, "hint": b.hint, "draft": b.draft, "buttons": b.buttons, "mode": format!("{:?}", b.composer.mode).to_lowercase() })) });
         let wait = Duration::from_secs_f32(frame.next);
-        let frame_bar = frame.bar.map(|b| [b.on, b.mic, b.deaf, b.voice, b.hears]);
+        state["light"] = json!(frame.light.map(|l| format!("{l:?}")));
         state["wears"] = json!(app.worn());
         state["work"] = json!(app.work());
         state["face"] = json!(app.face());
         state["speaks"] = json!(app.is_heard());
-        state["bar"] = json!(frame_bar);
+        state["talk"] = app.talk_now();
         flush(&mut app);
         match heard.recv_timeout(wait) {
             Ok(Heard::Message(REQUEST, id, body)) => app.asked(id, &body, &world),

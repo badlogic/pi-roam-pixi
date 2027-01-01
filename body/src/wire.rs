@@ -5,8 +5,11 @@ use std::io::{self, Read, Write};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::composer::Mode;
+use crate::icons::Phase;
+
 /// Which body this is: the tag it is released under (`README.md`, "A new body").
-pub const BODY: &str = "body-v4";
+pub const BODY: &str = "body-v5";
 
 pub const PROTOCOL: u32 = 1;
 
@@ -74,11 +77,16 @@ pub enum Request {
     Wear { look: Value, size: f32 },
     /// Stops what he says aloud, at once.
     Hush,
-    /// A conversation by voice: whether there can be one (`can`) and is one (`on`), whether the microphone is open and his answers are
-    /// heard, and the letter that mutes the microphone while it is on (`KEYS`).
-    Talk { can: bool, on: bool, mic: bool, voice: bool, key: char },
-    /// Somebody speaks to him now, or no longer.
-    Hears { on: bool },
+    /// Shows an exchange in his bubble: what the person said, as it was understood, and his answer, or that one is on its way.
+    /// `open`: the bubble opens for it; else only what stands in it is another.
+    Show { mine: String, text: String, thinks: bool, open: bool },
+    /// Talking and dictating: whether there is speech for it (`can`), what is on, whether the microphone is open and he is heard, and the
+    /// letter that mutes the microphone meanwhile.
+    Talk { can: bool, mode: Mode, mic: bool, voice: bool, key: char },
+    /// What goes on in it now.
+    Phase { phase: Phase },
+    /// Dictated words for the field, in place of the last that weren't `done`.
+    Dictated { text: String, done: bool },
     /// Whether the session works on something, and what it does now; `answered`: it is done, and the answer is there.
     Busy {
         on: bool,
