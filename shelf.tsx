@@ -22,6 +22,9 @@ const offered = (key: string, name: string, wears: Wears): Offered[] => {
 
 const READY_LOOKS = [...READY].flatMap(([key, { name }]) => offered(key, String(name), { look: key, changes: {} }));
 
+/** How many saved looks are seen at once. */
+const SAVED_SHOWN = 9;
+
 export function Shelf({ held }: { readonly held: Held }) {
 	const { t } = useMessages(messages);
 	const { wears, saved } = held.data;
@@ -31,11 +34,15 @@ export function Shelf({ held }: { readonly held: Held }) {
 	const worn = useMemo(() => JSON.stringify(finished(wears)), [wears]);
 	const isOwn = own.find(({ text }) => text === worn);
 	const isOn = isOwn ?? READY_LOOKS.find(({ text }) => text === worn);
+	// So many that the page would be theirs: the rest is a step away.
+	const [isWhole, setWhole] = useState(false);
+	const shown = isWhole || own.length <= SAVED_SHOWN ? own : own.slice(0, SAVED_SHOWN);
+	const all = isOwn === undefined || shown.includes(isOwn) ? shown : [...shown, isOwn];
 	return (
 		<div className={styles.shelf}>
 			{/* biome-ignore lint/a11y/useSemanticElements: a fieldset draws a frame of its own */}
 			<div aria-label={t("looks")} className={styles.tiles} role="group">
-				{[...READY_LOOKS, ...own].map((one) => (
+				{[...READY_LOOKS, ...all].map((one) => (
 					<button
 						aria-label={one.name}
 						aria-pressed={one === isOn}
@@ -50,6 +57,11 @@ export function Shelf({ held }: { readonly held: Held }) {
 					</button>
 				))}
 			</div>
+			{all.length < own.length && (
+				<Button className={styles.more} data-pixi-more="" hierarchy="tertiary" onClick={() => setWhole(true)}>
+					{t("allSaved", own.length)}
+				</Button>
+			)}
 			<Worn
 				forget={isOwn && ((ctx) => edit.forget({ name: isOwn.name }, ctx))}
 				key={worn}

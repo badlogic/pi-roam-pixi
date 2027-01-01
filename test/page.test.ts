@@ -2,7 +2,7 @@
 // names a folder for a picture of it.
 
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
@@ -152,6 +152,53 @@ it(
 			await browser.click("[data-pixi-talk-first]");
 			await hasNot("[data-pixi-talk-first]");
 			assert.equal(await text(), first);
+			assert.deepEqual(browser.errors, []);
+		} finally {
+			await page.close(context);
+		}
+	},
+);
+
+it(
+	"moves with his session to the computer one chooses, into the folder it last had there",
+	{ skip: SKIP, timeout: 90_000 },
+	async () => {
+		const { world, page } = await World.withPage();
+		try {
+			const { browser } = page;
+			const session = await world.session([]);
+			await world.makePixi(session);
+			await world.where(session, ({ kind }) => kind === "here", "here");
+			const garden = await realpath(await mkdtemp(join(world.server.home, "garden-")));
+			await world.worksIn(session, garden);
+			await world.folders(session, (all) => all.at(-1)?.folder === garden);
+			await world.usuallyOnABox({ Laptop: "macos" });
+			await world.worksNowhere(session);
+			await world.where(session, ({ kind }) => kind === "stuck", "nowhere to be");
+			const creature = await world.creature(session);
+			await page.open(`/at/w/${session}/-/~thing/${creature}?app=pi.coding.app`);
+			await browser.wait('document.querySelector("[data-pixi-where=stuck]") !== null');
+			await browser.click("[data-pixi-where]");
+			await browser.settled('[data-pixi-computer="This device"]');
+			const offline = await browser.evaluate(
+				`document.querySelector('[data-pixi-computer="Laptop"]').getAttribute("aria-disabled")`,
+			);
+			assert.equal(offline, "true", "one that doesn't answer can't be chosen");
+			await shoot(page, "stuck");
+			await browser.click('[data-pixi-computer="This device"]');
+			await world.where(session, ({ kind }) => kind === "here", "moved");
+			assert.equal((await world.folders(session, () => true)).at(-1)?.folder, garden);
+			await browser.wait('document.querySelector("[data-pixi-where=here]") !== null');
+			// Gone meanwhile: what Pi says to it is there to read, and he stays where he is.
+			await world.worksNowhere(session);
+			await browser.wait('document.querySelector("[data-pixi-where=stuck]") !== null');
+			await rm(garden, { recursive: true });
+			await browser.click("[data-pixi-where]");
+			await browser.settled('[data-pixi-computer="This device"]');
+			await browser.click('[data-pixi-computer="This device"]');
+			await browser.wait('(document.querySelector("[data-pixi-view] [data-error-line]")?.textContent ?? "") !== ""');
+			await shoot(page, "folder-gone");
+			await browser.wait('document.querySelector("[data-pixi-where=stuck]") !== null');
 			assert.deepEqual(browser.errors, []);
 		} finally {
 			await page.close(context);

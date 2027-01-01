@@ -25,7 +25,7 @@ import { nameOf, Shelf } from "./shelf.tsx";
 import { Stage } from "./stage.tsx";
 
 /** What the view reads of him. */
-export const READS = ["out", "where", "wears", "saved", "before", "personality"] as const;
+export const READS = ["out", "where", "wears", "saved", "before", "personality", "folders"] as const;
 export type Held = ThingViewProps<typeof CreatureKind, typeof READS>["held"];
 
 const DOES = { think: "doesThink", read: "doesRead", write: "doesWrite", run: "doesRun", wait: "doesWait" } as const;

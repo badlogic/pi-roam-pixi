@@ -20,7 +20,8 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { inputAuthor } from "@earendil-works/pi-roam/v1/harness";
+import { inputAuthor, type Location, type LocationInput } from "@earendil-works/pi-roam/v1/harness";
+
 import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import {
 	AgentConversation,
@@ -283,13 +284,23 @@ export class World {
 
 	/** Has `session` work in `folder` of this machine from now on, as the owner. */
 	worksIn(session: SessionId, folder: string): Promise<void> {
+		return this.#moves(session, (now) => ({ machine: now!.machine, folder }));
+	}
+
+	/** The session of `session` works on no machine from now on. */
+	worksNowhere(session: SessionId): Promise<void> {
+		return this.#moves(session, () => null);
+	}
+
+	#moves(session: SessionId, to: (now: Location | null) => LocationInput | null): Promise<void> {
 		return this.as(async (ctx) => {
 			const workspace = session as unknown as WorkspaceId;
 			const things = await ctx.get(ThingsList, { workspace, kind: AgentKind.name, from: "" });
 			const [row] = (await until(things.list, (list) => list.rows.length > 0, within("the agent's row", ctx))).rows;
 			const agent = await ctx.get(AgentKind.contract, { workspace, thing: idOf(AgentKind, row!)! });
-			const { machine } = (await until(agent.location, (now) => now != null, within("where it works", ctx)))!;
-			await withTicks(agent, "configure")!.moveLocation({ location: { machine, folder } }, ctx);
+			const now = await until(agent.location, (place) => place !== undefined, within("where it works", ctx));
+			const conversation = (await until(agent.main, (main) => main != null, within("the main one", ctx)))!;
+			await withTicks(agent, "configure")!.moveLocation({ conversation, location: to(now ?? null) }, ctx);
 		});
 	}
 

@@ -1,5 +1,5 @@
 // Where he is: one quiet line under him. Behind it the computers he could be on, for whoever may move the session: he lives where it
-// works, so choosing one moves it there, into the home folder. Below them what one seldom needs: bringing him back, taking him in.
+// works, so choosing one moves it there, into the folder it last had on it. Below them what one seldom needs: bringing him back, taking him in.
 
 import { Button } from "@earendil-works/elanor-react";
 import type { SessionId, WorkspaceId } from "@earendil-works/pi-roam/v1";
@@ -18,6 +18,7 @@ import {
 import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
 import { useConversationLocation, useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useEffect, useEffectEvent, useState } from "react";
+import type { FolderOn } from "./contract.ts";
 import { type Desktop, desktopsOf } from "./desktop-choice.ts";
 import { messages } from "./messages.ts";
 import { Desktops } from "./own.ts";
@@ -29,7 +30,7 @@ const HOME = ["home"] as const;
 
 export function Place({ held, session }: { readonly held: Held; readonly session: SessionId }) {
 	const { t } = useMessages(messages);
-	const { out, where } = held.data;
+	const { out, where, folders } = held.data;
 	const { edit } = held.can;
 	const action = useAction(held);
 	const popup = usePopup();
@@ -43,7 +44,7 @@ export function Place({ held, session }: { readonly held: Held; readonly session
 		setBringing(false);
 		letOut();
 	}, [isBringing, isIn]);
-	const moving = useMove(session, () => !out && set(true));
+	const moving = useMove(session, folders, () => !out && set(true));
 	const isOut = out || isBringing;
 	const line =
 		moving.to !== undefined
@@ -153,27 +154,34 @@ function Computers(props: {
 	);
 }
 
-/** Moves the session to another computer, as the picker below the chat does, for whoever may (`move`), into the home folder there. */
-function useMove(session: SessionId, onMoved: () => void) {
+/**
+ * Moves the session to another computer, as the picker below the chat does, for whoever may (`move`): into the folder it last had
+ * there (`folders`), else into the home folder. Refused, it stays where it is, and `error` says why.
+ */
+function useMove(session: SessionId, folders: readonly FolderOn[], onMoved: () => void) {
+	const { t } = useMessages(messages);
 	const at = useConversationLocation(session, undefined);
 	const agent = useSessionAgent(session, NOTHING);
 	const configure = agent.kind === "ready" ? agent.held.can.configure : undefined;
 	const action = useAction(configure);
 	const [to, setTo] = useState<Desktop>();
-	const files = useHeld(Files, to && { workspace: session, machine: to.machine }, HOME);
-	const home = files.kind === "ready" ? files.held.data.home : undefined;
 	const [refused, setRefused] = useState<string>();
+	const known = folders.find(({ machine }) => machine === to?.machine)?.folder;
+	const asked = to === undefined || known !== undefined ? undefined : { workspace: session, machine: to.machine };
+	const files = useHeld(Files, asked, HOME);
+	const home = files.kind === "ready" ? files.held.data.home : undefined;
 	const go = useEffectEvent(async () => {
 		if (to === undefined || at.kind !== "ready" || configure === undefined) return;
-		if (home?.kind === "found") {
-			const location = { machine: to.machine, folder: home.home };
+		const folder = known ?? (home?.kind === "found" ? home.home : undefined);
+		if (folder !== undefined) {
+			const location = { machine: to.machine, folder };
 			const moved = await action.run((ctx) => configure.moveLocation({ conversation: at.key, location }, ctx));
 			if (moved.kind === "done") onMoved();
-		} else if (home !== undefined) setRefused(home.details);
-		else setRefused(files.kind === "failed" ? files.error : files.kind === "unavailable" ? files.why : undefined);
+		} else if (home?.kind === "failed") setRefused(home.details);
+		else setRefused(files.kind === "failed" ? files.error : t("unreachable", to.name));
 		setTo(undefined);
 	});
-	const isKnown = to !== undefined && files.kind !== "loading" && (files.kind !== "ready" || home !== undefined);
+	const isKnown = to !== undefined && (known !== undefined || home !== undefined || WRONG.has(files.kind));
 	useEffect(() => {
 		if (isKnown) void go();
 	}, [isKnown]);
@@ -190,3 +198,5 @@ function useMove(session: SessionId, onMoved: () => void) {
 					},
 	};
 }
+
+const WRONG: ReadonlySet<string> = new Set(["failed", "unavailable"]);
