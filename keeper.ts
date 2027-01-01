@@ -55,6 +55,8 @@ const AGAIN_MS = 5_000;
 const AGAIN_MAX_MS = 5 * 60_000;
 /** He stood this long: the next failure starts from the short wait again. */
 const STOOD_MS = 60_000;
+/** A session that has not told within this long where it works is worth a line in the log. */
+const SLOW_MS = 20_000;
 /** How often the session is asked whether its agent is done, while it works on something he brought. */
 const LOOK_MS = 700;
 /** How long a sign over him stays at least: tools can be quicker than an eye. */
@@ -230,6 +232,11 @@ export class Keeper {
 
 	/** One stay: until he is taken in, the session works elsewhere, its agents lose the machine, or he ends. */
 	async #stay(creature: CreatureId, place: WorkspaceId, root: Ctx<PiRoamPrincipal>): Promise<void> {
+		const slow = setTimeout(
+			() => console.log(`[pixi where ${creature.slice(-8)}] still waits for his session to answer`),
+			SLOW_MS,
+		);
+		root.abortSignal?.addEventListener("abort", () => clearTimeout(slow), { once: true });
 		const thing = await root.get(CreatureKind.contract, { workspace: place, thing: creature });
 		const shown = withTicks(thing, "read");
 		const session = sessionOf(place);
@@ -237,11 +244,14 @@ export class Keeper {
 		const [row] = (await until(agents.list, ({ rows }) => rows.length > 0, root)).rows;
 		const agent = await root.get(AgentKind.contract, { workspace: place, thing: idOf(AgentKind, row!)! });
 		if (shown === undefined) throw new Error("his thing can't be read");
-		if (!(await until(shown.out, (out) => out !== undefined, root))) {
+		const isOut = await until(shown.out, (out) => out !== undefined, root);
+		if (!isOut) {
+			clearTimeout(slow);
 			await this.#says(creature, { kind: "away", machine: "", why: "" }, root);
 			await until(shown.out, (out) => out, root);
 		}
 		const location = await until(agent.location, (now) => now !== undefined, root);
+		clearTimeout(slow);
 		if (location === null) throw new SaidError("this session works on no machine", messages.message("noMachine"));
 		const { machine } = location;
 
@@ -649,6 +659,9 @@ export class Keeper {
 
 	/** Writes where he is. */
 	async #says(creature: CreatureId, where: Whereabouts, context: Context): Promise<void> {
+		console.log(
+			`[pixi where ${creature.slice(-8)}] ${where.kind}${where.machine && ` ${where.machine}`}${where.why && `: ${where.why}`}`,
+		);
 		await this.#runtime().host.root(
 			async (root) => (await root.get(CreatureState, { creature })).setWhere({ where }, root),
 			context,
