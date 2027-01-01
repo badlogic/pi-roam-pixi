@@ -8,19 +8,49 @@ use crate::bar::{Bar, Switch};
 use crate::life::{Life, News, POSE, Place};
 use crate::clay::Clay;
 use crate::figure::{Aloud, Figure};
+use crate::icons::Phase;
 use crate::mind::{Mind, Turn};
 use crate::form::{BASE, CANVAS, Worn, afford};
 use crate::sound::{Mic, Sound};
 use crate::wire::{Request, Said, Work};
 use crate::world::{Point, Rect, Window, World, point};
 
+/// What the field is for just now.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Mode {
+    #[default]
+    Write,
+    /// They talk with each other.
+    Talk,
+    /// What is said goes into the field.
+    Dictate,
+}
+
+/// The buttons beside the field, as in Pi's own composer.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Composer {
+    /// There is speech: one can talk and dictate.
+    pub can: bool,
+    pub mode: Mode,
+    pub phase: Phase,
+    /// The person's microphone is open, and he is heard.
+    pub mic: bool,
+    pub voice: bool,
+}
+
 /// What stands in his bubble.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bubble {
     /// Another number, another bubble.
     pub id: u32,
-    /// Empty: only a field to write in.
+    /// What the person said or wrote last, as it was understood; it stands over his answer.
+    pub mine: String,
+    /// His words. Empty: only a field to write in.
     pub text: String,
+    /// An answer is on its way.
+    pub thinks: bool,
+    /// What is beside the field.
+    pub composer: Composer,
     /// What an empty field says; none: no field.
     pub hint: Option<String>,
     /// The first is the one Return presses while there is no field.
@@ -30,6 +60,14 @@ pub struct Bubble {
     ask: Option<String>,
     /// On his clock; none: it stays until somebody answers or closes it.
     until: Option<f32>,
+}
+
+#[cfg(feature = "pictures")]
+impl Bubble {
+    /// One to look at.
+    pub fn picture(mine: &str, text: &str, thinks: bool, composer: Composer) -> Bubble {
+        Bubble { id: 1, mine: mine.into(), text: text.into(), thinks, composer, hint: Some(format!("Message {NAME}…")), buttons: Vec::new(), wanted: false, ask: None, until: None }
+    }
 }
 
 /// How far the bubble's tail reaches, and how round its corners are, in his own points.
@@ -621,7 +659,7 @@ impl App {
 
     fn bubble(&mut self, text: String, hint: Option<String>, buttons: Vec<String>, ask: Option<String>, until: Option<f32>) -> Bubble {
         self.last += 1;
-        Bubble { id: self.last, text, hint, buttons, wanted: false, ask, until }
+        Bubble { id: self.last, mine: String::new(), text, thinks: false, composer: Composer::default(), hint, buttons, wanted: false, ask, until }
     }
 
     fn window(&self) -> Option<u64> {

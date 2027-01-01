@@ -6,26 +6,40 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSBezierPath, NSButton, NSColor, NSEvent, NSFont, NSFontWeightMedium, NSLineBreakMode, NSTextAlignment, NSTextField, NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSAppearanceCustomization, NSBezierPath, NSButton, NSColor, NSEvent, NSFont, NSFontWeightMedium, NSImage, NSLineBreakMode, NSTextAlignment, NSTextField, NSTrackingArea, NSTrackingAreaOptions, NSView,
 };
 use objc2_core_foundation::CGFloat;
+use objc2_core_graphics::{CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGImageAlphaInfo, CGImageByteOrderInfo};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::{Hands, LEVEL, Panel};
-use crate::app::{Bubble, CORNER, Spot, TAIL, Tail};
+use crate::app::{Bubble, CORNER, Composer, Mode, Spot, TAIL, Tail};
+use crate::icons::{Icon, Phase, SIDE};
 
 /// How wide his text gets, and the room around it.
 const WIDE: CGFloat = 280.0;
 const PAD: CGFloat = 14.0;
 const GAP: CGFloat = 10.0;
-/// The cross's square, and a button's height and the room beside its words.
-const CROSS: CGFloat = 18.0;
+/// A button's height and the room beside its words.
 const BUTTON: CGFloat = 27.0;
 const BESIDE: CGFloat = 13.0;
 /// The longest text shown, and the field's most lines: Pi has the rest.
 const TEXT_LINES: CGFloat = 18.0;
 const FIELD_LINES: CGFloat = 5.0;
 const LINE: CGFloat = 17.0;
+
+/// A round button of the composer, and how far it stays from the composer's edge.
+const ROUND: CGFloat = 30.0;
+const INNER: CGFloat = 10.0;
+/// What the person said is no wider than that.
+const MINE: CGFloat = 240.0;
+
+/// What a button of the composer does; its tag.
+pub const TALK: isize = 0;
+pub const DICTATE: isize = 1;
+pub const MIC: isize = 2;
+pub const VOICE: isize = 3;
+pub const SEND: isize = 4;
 
 /// The bubble on the screen.
 pub struct Shown {
@@ -36,22 +50,29 @@ pub struct Shown {
     /// Without the tail.
     pub size: NSSize,
     back: Retained<Back>,
+    mine: Option<Retained<NSTextField>>,
     label: Option<Retained<NSTextField>>,
-    cross: Retained<NSButton>,
     buttons: Vec<Retained<NSButton>>,
+    composer: Vec<Retained<NSButton>>,
 }
 
 impl Shown {
-    pub fn new(mtm: MainThreadMarker, bubble: &Bubble, hands: &Hands, draft: &str) -> Shown {
+    pub fn new(mtm: MainThreadMarker, bubble: &Bubble, hands: &Hands, draft: &str, dark: bool) -> Shown {
         let target: &AnyObject = hands.as_ref();
         let back = Back::new(mtm);
-        let label = (!bubble.text.is_empty()).then(|| {
-            let label = NSTextField::wrappingLabelWithString(&NSString::from_str(&bubble.text), mtm);
+        let label = |text: &str| {
+            let label = NSTextField::wrappingLabelWithString(&NSString::from_str(text), mtm);
             label.setFont(Some(&NSFont::systemFontOfSize(14.0)));
             label.setSelectable(true);
             back.addSubview(&label);
             label
-        });
+        };
+        let mine = (!bubble.mine.is_empty()).then(|| label(&bubble.mine));
+        let text = if bubble.thinks && bubble.text.is_empty() { "Thinking…" } else { &bubble.text };
+        let words = (!text.is_empty()).then(|| label(text));
+        if let Some(words) = words.as_ref().filter(|_| bubble.text.is_empty()) {
+            words.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        }
         let field = bubble.hint.as_ref().map(|hint| {
             let field = NSTextField::textFieldWithString(&NSString::from_str(draft), mtm);
             field.setPlaceholderString(Some(&NSString::from_str(hint)));
@@ -93,24 +114,32 @@ impl Shown {
                 button
             })
             .collect();
-        let cross = button("✕", sel!(closed:));
-        cross.setFont(Some(&NSFont::systemFontOfSize(11.0)));
-        cross.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
-        cross.setToolTip(Some(&NSString::from_str("Close")));
+        let composer = if field.is_some() { signs(&bubble.composer, !draft.is_empty()) } else { Vec::new() };
+        let composer = composer
+            .into_iter()
+            .map(|(tag, icon, tone, title)| {
+                let round = button("", sel!(composes:));
+                round.setTag(tag);
+                round.setImage(picture(icon, tone.of(dark)).as_deref());
+                round.setToolTip(Some(&NSString::from_str(title)));
+                round
+            })
+            .collect();
 
         let panel = Panel::new(mtm, NSSize::new(WIDE, WIDE), LEVEL + 1);
         panel.setHasShadow(true);
         panel.setBecomesKeyOnlyIfNeeded(true);
+        panel.setAllowsToolTipsWhenApplicationIsInactive(true);
         panel.setContentView(Some(&back));
         let options = NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::ActiveAlways | NSTrackingAreaOptions::InVisibleRect;
         let area = unsafe { NSTrackingArea::initWithRect_options_owner_userInfo(NSTrackingArea::alloc(), NSRect::ZERO, options, Some(target), None) };
         back.addTrackingArea(&area);
-        let mut shown = Shown { id: bubble.id, panel, field, hovered: false, size: NSSize::ZERO, back, label, cross, buttons };
+        let mut shown = Shown { id: bubble.id, panel, field, hovered: false, size: NSSize::ZERO, back, mine, label: words, buttons, composer };
         shown.lay_out();
         shown
     }
 
-    /// Gives everything its place: the text and the cross, the field, the buttons.
+    /// Gives everything its place: what the person said, his words, the buttons of a question, the composer.
     pub fn lay_out(&mut self) {
         let edge = CGFloat::from(TAIL);
         let (left, mut top) = (edge + PAD, edge + PAD);
@@ -120,22 +149,20 @@ impl Shown {
         };
         let words: Vec<CGFloat> = self.buttons.iter().map(|b| (b.intrinsicContentSize().width + BESIDE * 2.0).ceil()).collect();
         let row = words.iter().sum::<CGFloat>() + 8.0 * (words.len().max(1) - 1) as CGFloat;
-        let text = self.label.as_ref().map(|label| tall(label, WIDE - CROSS - 4.0, TEXT_LINES));
-        let wide = if self.field.is_some() { WIDE } else { (text.map_or(0.0, |t| t.width) + CROSS + 4.0).max(row).min(WIDE) };
+        let text = self.label.as_ref().map(|label| tall(label, WIDE, TEXT_LINES));
+        let wide = if self.field.is_some() { WIDE } else { text.map_or(0.0, |t| t.width).max(row).min(WIDE) };
         let mut boxes = Vec::new();
 
-        self.cross.setFrame(place(left + wide - CROSS + 5.0, top - 5.0, CROSS, CROSS));
+        if let Some(mine) = &self.mine {
+            let size = tall(mine, MINE - INNER * 2.0, TEXT_LINES);
+            let frame = place(left + wide - size.width - INNER * 2.0 - 4.0, top, size.width + INNER * 2.0 + 4.0, size.height + 14.0);
+            mine.setFrame(place(frame.origin.x + INNER, top + 7.0, size.width + 4.0, size.height));
+            boxes.push(Box { frame, kind: Kind::Mine });
+            top += frame.size.height + GAP;
+        }
         if let (Some(label), Some(text)) = (&self.label, text) {
             label.setFrame(place(left - 2.0, top, text.width + 4.0, text.height));
             top += text.height + GAP;
-        }
-        if let Some(field) = &self.field {
-            // Alone it shares its row with the cross.
-            let wide = if self.label.is_some() { wide } else { wide - CROSS - 4.0 };
-            let height = tall(field, wide - 16.0, FIELD_LINES).height;
-            field.setFrame(place(left + 8.0, top + 5.0, wide - 16.0, height));
-            boxes.push(Box { frame: place(left, top, wide, height + 10.0), kind: Kind::Field });
-            top += height + 10.0 + GAP;
         }
         let stacked = row > wide;
         let mut x = left;
@@ -149,11 +176,39 @@ impl Shown {
                 x += own + 8.0;
             }
         }
+        if let Some(field) = &self.field {
+            let height = tall(field, wide - INNER * 2.0, FIELD_LINES).height;
+            field.setFrame(place(left + INNER - 2.0, top + INNER, wide - INNER * 2.0 + 4.0, height));
+            let below = top + INNER + height + 4.0;
+            let mut x = left + wide - 4.0;
+            for button in self.composer.iter().rev() {
+                x -= ROUND;
+                button.setFrame(place(x, below, ROUND, ROUND));
+            }
+            boxes.push(Box { frame: place(left, top, wide, below + ROUND + 4.0 - top), kind: Kind::Field });
+            top = below + ROUND + 4.0 + GAP;
+        }
         self.size = NSSize::new(wide + PAD * 2.0, top - GAP + PAD - edge);
         self.back.ivars().boxes.replace(boxes);
         self.panel.setContentSize(NSSize::new(self.size.width + edge * 2.0, self.size.height + edge * 2.0));
         self.back.setNeedsDisplay(true);
         self.panel.invalidateShadow();
+    }
+
+    /// Writes it as a picture to `file`, twice as large, without ever showing it.
+    #[cfg(feature = "pictures")]
+    pub fn write(&self, file: &str, tail: Tail, dark: bool) {
+        use objc2_app_kit::{NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSBitmapImageFileType};
+        let name = unsafe { if dark { NSAppearanceNameDarkAqua } else { NSAppearanceNameAqua } };
+        self.panel.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+        self.back.ivars().tail.replace(Some(tail));
+        let all = self.back.bounds();
+        let Some(picture) = self.back.bitmapImageRepForCachingDisplayInRect(all) else { return };
+        self.back.cacheDisplayInRect_toBitmapImageRep(all, &picture);
+        let png = unsafe { picture.representationUsingType_properties(NSBitmapImageFileType::PNG, &objc2_foundation::NSDictionary::new()) };
+        if let Some(png) = png {
+            png.writeToFile_atomically(&NSString::from_str(file), true);
+        }
     }
 
     /// Puts it where the shared part says; `height` is the main screen's.
@@ -177,6 +232,58 @@ fn place(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
 }
 
+/// What colour a sign has.
+enum Tone {
+    Ink,
+    /// There is nothing to send.
+    Idle,
+    Sends,
+    Off,
+}
+
+impl Tone {
+    fn of(&self, dark: bool) -> u32 {
+        match (self, dark) {
+            (Tone::Ink, false) => 0x111111,
+            (Tone::Ink, true) => 0xececec,
+            (Tone::Idle, false) => 0x9fb6c2,
+            (Tone::Idle, true) => 0x5d7480,
+            (Tone::Sends, false) => 0x1b6a8e,
+            (Tone::Sends, true) => 0x6cc0e4,
+            (Tone::Off, false) => 0xc4302b,
+            (Tone::Off, true) => 0xff6b64,
+        }
+    }
+}
+
+/// The composer's buttons from left to right, as in Pi's own: what each does, shows and says.
+fn signs(composer: &Composer, written: bool) -> Vec<(isize, Icon, Tone, &'static str)> {
+    let Composer { can, mode, phase, mic, voice } = *composer;
+    let mute = if mic { (MIC, Icon::Mic, Tone::Ink, "Mute your microphone") } else { (MIC, Icon::MicOff, Tone::Off, "Unmute your microphone") };
+    let mut all = match mode {
+        Mode::Write if !can => Vec::new(),
+        Mode::Write => vec![(TALK, Icon::Wave, Tone::Ink, "Talk with him"), (DICTATE, Icon::Dictate, Tone::Ink, "Dictate")],
+        Mode::Dictate => vec![(DICTATE, Icon::Orb(phase), Tone::Ink, "End dictation"), mute],
+        Mode::Talk => {
+            let his = if voice { (VOICE, Icon::Voice, Tone::Ink, "Mute him") } else { (VOICE, Icon::VoiceOff, Tone::Off, "Unmute him") };
+            vec![(TALK, Icon::Orb(phase), Tone::Ink, if phase == Phase::Speaking { "Stop what he says" } else { "End the talk" }), his, mute]
+        }
+    };
+    all.push((SEND, Icon::Send, if written { Tone::Sends } else { Tone::Idle }, "Send"));
+    all
+}
+
+/// A sign as AppKit shows it, sharp on every screen.
+fn picture(icon: Icon, colour: u32) -> Option<Retained<NSImage>> {
+    let side = (SIDE * 3.0) as usize;
+    let mut pixels = icon.draw(side, colour, 0.0);
+    let how = CGImageAlphaInfo::PremultipliedFirst.0 | CGImageByteOrderInfo::Order32Little.0;
+    let space = CGColorSpace::new_device_rgb();
+    let drawn = unsafe { CGBitmapContextCreate(pixels.as_mut_ptr().cast(), side, side, 8, side * 4, space.as_deref(), how) };
+    let image = CGBitmapContextCreateImage(drawn.as_deref())?;
+    Some(NSImage::initWithCGImage_size(NSImage::alloc(), &image, NSSize::new(SIDE.into(), SIDE.into())))
+}
+
 /// Something drawn below a control.
 struct Box {
     frame: NSRect,
@@ -184,6 +291,7 @@ struct Box {
 }
 
 enum Kind {
+    Mine,
     Field,
     First,
     Other,
@@ -224,12 +332,12 @@ define_class!(
             shape.stroke();
             for Box { frame, kind } in self.ivars().boxes.borrow().iter() {
                 match kind {
-                    Kind::Field => NSColor::textBackgroundColor(),
+                    Kind::Mine | Kind::Field => grey(self),
                     Kind::First => NSColor::controlAccentColor(),
                     Kind::Other => NSColor::quaternaryLabelColor(),
                 }
                 .setFill();
-                let inner = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(*frame, 8.0, 8.0);
+                let inner = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(*frame, if matches!(kind, Kind::Mine | Kind::Field) { 4.0 } else { 8.0 }, if matches!(kind, Kind::Mine | Kind::Field) { 4.0 } else { 8.0 });
                 inner.fill();
                 if let Kind::Field = kind {
                     inner.setLineWidth(0.5);
@@ -239,6 +347,17 @@ define_class!(
         }
     }
 );
+
+/// The grey of Pi's composer and of what a person wrote.
+fn grey(view: &Back) -> Retained<NSColor> {
+    let white = if is_dark(view) { 0.24 } else { 0.933 };
+    NSColor::colorWithSRGBRed_green_blue_alpha(white, white, white, 1.0)
+}
+
+/// Whether the system is set to dark.
+pub fn is_dark(view: &NSView) -> bool {
+    view.effectiveAppearance().name().to_string().contains("Dark")
+}
 
 impl Back {
     fn new(mtm: MainThreadMarker) -> Retained<Back> {

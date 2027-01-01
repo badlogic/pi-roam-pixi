@@ -10,6 +10,7 @@ pub mod clay;
 pub mod figure;
 pub mod form;
 pub mod grain;
+pub mod icons;
 pub mod life;
 pub mod look;
 pub mod mind;

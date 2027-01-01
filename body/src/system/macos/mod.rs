@@ -120,6 +120,38 @@ pub fn run(app: App) -> ! {
     exit(0);
 }
 
+/// Writes his bubble in each of its states to `folder`, light and dark, as AppKit draws it; nothing is shown.
+#[cfg(feature = "pictures")]
+pub fn pictures(folder: &str) {
+    use crate::app::{Composer, Mode, Tail};
+    use crate::icons::Phase;
+    let mtm = MainThreadMarker::new().expect("called by main");
+    NSApplication::sharedApplication(mtm).setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
+    let hands = Hands::new(mtm);
+    let write = Composer { can: true, ..Composer::default() };
+    let talk = |phase| Composer { can: true, mode: Mode::Talk, phase, mic: true, voice: true };
+    let (asked, answer) = ("What is on my calendar today?", "Two things: the dentist at three, and dinner with Steffi at seven.");
+    let states: [(&str, &str, &str, bool, &str, Composer); 10] = [
+        ("open", "", "", false, "", write),
+        ("writing", "", "", false, "What is on my calendar today?", write),
+        ("answered", asked, answer, false, "", write),
+        ("dictating", "", "", false, "What is on my calendar", Composer { mode: Mode::Dictate, phase: Phase::Hearing, mic: true, ..write }),
+        ("listens", "", "", false, "", talk(Phase::Listening)),
+        ("hears", "What is on my", "", false, "", talk(Phase::Hearing)),
+        ("thinks", asked, "", true, "", talk(Phase::Thinking)),
+        ("speaks", asked, answer, false, "", talk(Phase::Speaking)),
+        ("mic-off", asked, answer, false, "", Composer { mic: false, ..talk(Phase::Listening) }),
+        ("voice-off", asked, answer, false, "", Composer { voice: false, ..talk(Phase::Listening) }),
+    ];
+    for dark in [false, true] {
+        for (name, mine, text, thinks, draft, composer) in states {
+            let bubble = Bubble::picture(mine, text, thinks, composer);
+            let shown = Shown::new(mtm, &bubble, &hands, draft, dark);
+            shown.write(&format!("{folder}/{name}{}.png", if dark { "-dark" } else { "" }), Tail::Bottom(shown.size.width as f32 / 2.0), dark);
+        }
+    }
+}
+
 /// Does something to him, then shows what came of it.
 fn act(what: impl FnOnce(&mut Here)) {
     // AppKit may call from inside a call of ours: then the frame under way shows it, or the next.
@@ -224,6 +256,10 @@ impl Here {
         rect(r.origin.x as f32, self.height - (r.origin.y + r.size.height) as f32, r.size.width as f32, r.size.height as f32)
     }
 
+    fn view(&self) -> Retained<NSView> {
+        self.body.contentView().expect("his body has one")
+    }
+
     fn speak(&mut self, mtm: MainThreadMarker, bubble: Option<&Bubble>) {
         if self.bubble.as_ref().map(|b| b.id) != bubble.map(|b| b.id) {
             let old = self.bubble.take();
@@ -231,7 +267,7 @@ impl Here {
             let draft = old.as_ref().and_then(|b| b.field.as_ref()).map(|f| f.stringValue().to_string()).unwrap_or_default();
             let had_keys = old.as_ref().is_some_and(|b| b.panel.isKeyWindow());
             if let Some(bubble) = bubble {
-                let shown = Shown::new(mtm, bubble, &self.hands, &draft);
+                let shown = Shown::new(mtm, bubble, &self.hands, &draft, bubble::is_dark(&self.view()));
                 if bubble.wanted || (had_keys && !draft.is_empty()) {
                     shown.panel.makeKeyAndOrderFront(None);
                     if let Some(field) = &shown.field {
@@ -371,9 +407,16 @@ define_class!(
             act(|here| here.app.chosen(usize::try_from(at).unwrap_or(0)));
         }
 
-        #[unsafe(method(closed:))]
-        fn closed(&self, _sender: Option<&AnyObject>) {
-            act(|here| here.app.closed());
+        /// A button of the composer.
+        #[unsafe(method(composes:))]
+        fn composes(&self, button: &NSButton) {
+            let tag = button.tag();
+            act(|here| {
+                if tag == bubble::SEND {
+                    let text = here.bubble.as_ref().and_then(|b| b.field.as_ref()).map(|f| f.stringValue().to_string());
+                    here.app.typed(&text.unwrap_or_default());
+                }
+            });
         }
 
         #[unsafe(method(mouseEntered:))]

@@ -11,6 +11,8 @@ publish = false
 always-seen = []
 # A test's hand reaches him over the protocol, as in the program without a desktop.
 hands = []
+# Writes the bubble in all its states as pictures: the program with a folder as its argument (Mac).
+pictures = []
 
 [dependencies]
 serde = { version = "=1.0.228", features = ["derive"] }

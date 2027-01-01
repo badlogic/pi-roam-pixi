@@ -22,6 +22,8 @@
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::{run, sound};
+#[cfg(all(feature = "pictures", target_os = "macos"))]
+pub use macos::pictures;
 
 #[cfg(windows)]
 mod windows;
