@@ -9,6 +9,7 @@ import { enter, type Whose } from "./room.ts";
 import { type Phase, Talk } from "./talk.ts";
 import { type Ears, spokenOf } from "./voice.ts";
 import type { DoorNow } from "./voice-door.ts";
+import { speakAs } from "./voice-mode.ts";
 
 /** What is on: nothing (`write`), a talk or a dictation; whether the microphone is open and he is heard. */
 export type Switches = {
@@ -47,6 +48,8 @@ export class Conversation {
 	#switches = OFF;
 	#talk: Talk | Dictation | undefined;
 	#stopView: (() => void) | undefined;
+	/** Ends what the agent is told of the talk. */
+	#stopSpeaking: AbortController | undefined;
 
 	constructor(deps: ConversationDeps) {
 		this.#deps = deps;
@@ -116,6 +119,8 @@ export class Conversation {
 
 	#close(): void {
 		this.#round++;
+		this.#stopSpeaking?.abort();
+		this.#stopSpeaking = undefined;
 		this.#stopView?.();
 		this.#stopView = undefined;
 		this.#talk?.close();
@@ -144,6 +149,9 @@ export class Conversation {
 			this.#talk = new Dictation({ socket: room, dictated, shows, ended });
 			return;
 		}
+		this.#stopSpeaking = new AbortController();
+		await speakAs(session, whose.conversation, this.#stopSpeaking.signal, ctx);
+		if (isOver()) return room.close();
 		const feed = await ctx.get(AgentConversation, { session, conversation: whose.conversation as never });
 		const view = withTicks(feed, "read")?.view;
 		if (view === undefined) throw new Error("the conversation can't be read");
@@ -164,7 +172,11 @@ export class Conversation {
 			exchange: this.#deps.exchange,
 			name: session.slice(-8),
 			ended,
-			log: (message) => console.log(`[pixi talk ${session.slice(-8)}] ${message}`),
+			log: (message) => {
+				// That a message waits and goes is in the record's times.
+				if (!/^(transcript queued|send|sent)\b/.test(message))
+					console.log(`[pixi talk ${session.slice(-8)}] ${message}`);
+			},
 		});
 		this.#talk = talk;
 		if (!this.#switches.voice) talk.mute(true);

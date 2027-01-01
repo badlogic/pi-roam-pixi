@@ -56,6 +56,12 @@ it("says aloud what he is told to and what he answers, until the light, a new wo
 			fakeVoice.rooms.map(({ person }) => person.language),
 			["en", "de"],
 		);
+		const read = (await world.entries(session, () => true, "")).map(({ model }) => JSON.stringify(model ?? ""));
+		assert.match(
+			read.join(),
+			/is read aloud there, too: short, plain spoken sentences/,
+			"the agent writes for the ear",
+		);
 		await world.edit(session, (edit, ctx) => edit.setSpeaks({ speaks: false }, ctx));
 		await shown(({ speaks }) => !speaks, "the switch stops him in the middle");
 		await world.archive(session, true);
@@ -177,6 +183,16 @@ it("is talked with: what is said arrives, the answer is read, real words over it
 		await hand({ button: "mic" }, { mic: 640 });
 		await shown(({ talk }) => !talk.mic, "the microphone is closed");
 		assert.equal(speech.listened, 640);
+
+		const systems = async () =>
+			(await world.entries(session, () => true, ""))
+				.map(({ model }) => JSON.stringify(model ?? ""))
+				.filter((text) => text.includes('"role":"system"'));
+		assert.match(
+			(await systems()).join(),
+			/THE PERSON IS TALKING TO YOU BY VOICE/,
+			"the agent knows that it is talked with",
+		);
 
 		await hand({ hidden: true });
 		await until(async () => (await now()).mode === "write", "locked, it ends");

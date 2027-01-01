@@ -66,6 +66,7 @@ does he.
 | `saved.ts` | the looks a person saved |
 | `voice.ts`, `voice-door.ts`, `room.ts` | what he says aloud, through the Voice mode plugin |
 | `conversation.ts`, `talk.ts`, `dictation.ts` | talking and dictating: when they are on, and who speaks when |
+| `voice-mode.ts` | has the agent speak as in Pi's voice mode while it is talked with, with that plugin's own instructions |
 | `record.ts` | where the time went before he answered, a line in the server's log |
 | `voice/` | the Voice mode plugin's own rules for that, taken over: what is read aloud, what interrupts, what waits |
 | `ears/` | Pixi.app: his microphone on a Mac |

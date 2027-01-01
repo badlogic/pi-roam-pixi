@@ -66,7 +66,7 @@ export const PIXI_DESCRIPTION = `${NAME}, a small creature on the desktop of the
 /** How to use the tools, on demand. */
 export const PIXI_INSTRUCTIONS =
 	`People at the computer write to you through ${NAME}, set him down on a window or throw him; it reaches you as a ` +
-	"message, and your final answer to it shows in his bubble by itself. Use say for a word in between or unasked. " +
+	"message, and your final answer to it shows in his bubble by itself. Use say for a word in between or unasked, not while you are talked with. " +
 	"ask answers at once: what they choose comes later as a message. He only shows and tells; to work inside an app use " +
 	"the computer use tools, if you have them. His look is data: look_read with `guide: true` says how to write one, " +
 	"look_change changes it, on the desktop at once, and answers a picture: look at it before you say it is done. Asked " +
