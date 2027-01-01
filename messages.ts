@@ -85,9 +85,10 @@ export const messages = pixiPlugin.messages({
 		unreadNote: "Programs, with commas between. Private windows and password fields he never reads either.",
 		aloud: "Speaks aloud",
 		ready: "What stands in his bubble. His voice is chosen in the Speech service.",
-		going: "Speech is being set up on this Pi: a moment more.",
-		unset: "Nobody set speech up on this Pi yet: open the Speech service in Global.",
-		missing: "He needs the Voice mode plugin for it: Plugins, Add, git:github.com/badlogic/pi-roam-voice.",
+		going: "He can't talk yet: speech is being set up on this Pi. That takes a few minutes.",
+		unset: "He can't talk yet: an Admin of Global sets speech up in Global's Settings, under Speech service.",
+		missing:
+			"He can't talk: he needs the Voice mode plugin, 0.4.3 or newer. Under Plugins in Global's Settings, turn it on, update it, or add git:github.com/badlogic/pi-roam-voice.",
 		notASession: `${NAME} belongs in a session: make him there.`,
 		// Why he can't be on the desktop.
 		noMachine: "this session works on no machine",
@@ -198,9 +199,10 @@ export const messages = pixiPlugin.messages({
 		unreadNote: "Programme, durch Kommas getrennt. Private Fenster und Passwortfelder liest er auch nie.",
 		aloud: "Spricht laut",
 		ready: "Was in seiner Blase steht. Seine Stimme wählt man im Sprachdienst.",
-		going: "Die Sprache wird auf diesem Pi gerade eingerichtet: einen Moment noch.",
-		unset: "Auf diesem Pi hat noch niemand die Sprache eingerichtet: Öffne den Sprachdienst in Global.",
-		missing: "Dafür braucht er das Plugin Voice mode: Plugins, Hinzufügen, git:github.com/badlogic/pi-roam-voice.",
+		going: "Er kann noch nicht sprechen: Die Sprache wird auf diesem Pi gerade eingerichtet. Das dauert ein paar Minuten.",
+		unset: "Er kann noch nicht sprechen: Ein Admin von Global richtet die Sprache in den Einstellungen von Global ein, unter Sprachdienst.",
+		missing:
+			"Er kann nicht sprechen: Er braucht das Plugin Voice mode, 0.4.3 oder neuer. Schalte es in den Einstellungen von Global unter Plugins ein, aktualisiere es oder füge git:github.com/badlogic/pi-roam-voice hinzu.",
 		notASession: `${NAME} gehört in eine Sitzung: Leg ihn dort an.`,
 		noMachine: "diese Sitzung arbeitet auf keinem Rechner",
 		noDesktop: (machine: string) => `${machine} ist weder ein Mac noch ein Windows-PC`,

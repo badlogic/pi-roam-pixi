@@ -48,6 +48,7 @@ import {
 import type { ConversationView, EntryRecord } from "@earendil-works/pi-roam/v1/web";
 import { type CreatureId, CreatureKind, type FolderOn, type Whereabouts } from "../contract.ts";
 import { KnownSystems } from "../own.ts";
+import { FAKE_VOICE, fakeVoice, resetVoice } from "./fake-voice.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -71,7 +72,12 @@ async function prepared(others: readonly string[] = []) {
 	process.env.PIXI_REAL_BODY = join(ROOT, "body/target/release/desktop-creature");
 	process.env.PIXI_BODY_LINUX = join(ROOT, "test/body.mjs");
 	process.env.PIXI_HANDS = join(folder, "hands.sock");
-	return { folder, plugins: [plugin, TEST_MODEL_PROVIDER, ...others] };
+	if (!others.includes(FAKE_VOICE)) {
+		// He requires that plugin; where a test says nothing of it, speech isn't set up.
+		resetVoice();
+		fakeVoice.state = "unasked";
+	}
+	return { folder, plugins: [plugin, TEST_MODEL_PROVIDER, ...new Set([FAKE_VOICE, ...others])] };
 }
 
 /** A server with the plugin, whose machine has the body without a desktop. */

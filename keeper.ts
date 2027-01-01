@@ -12,6 +12,7 @@ import {
 	type FacetHost,
 	idOf,
 	invalid,
+	type PersonId,
 	type PiRoamPrincipal,
 	reportWarning,
 	SelectionList,
@@ -46,8 +47,8 @@ import { pixiPlugin } from "./plugin.ts";
 import { type BodyEvent, type Command, type DroppedOn, KIND } from "./protocol.ts";
 import { SaidError } from "./said-error.ts";
 import { findSystem, install } from "./systems.ts";
-import { reportSilence, Voice } from "./voice.ts";
-import { type DoorNow, voiceStateAt } from "./voice-door.ts";
+import { type Part, reportSilence, Voice } from "./voice.ts";
+import { type DoorNow, isOutdated, voiceStateAt } from "./voice-door.ts";
 import { bubbleText, messageOf, spokenText } from "./words.ts";
 import { type Aside, asidesOf, endOf, type Work, workOf } from "./work.ts";
 
@@ -73,7 +74,13 @@ const HINT = `Message ${NAME}…`;
 /** What he says when a conversation ended by itself. */
 const WHY: Readonly<Record<Ended, string>> = {
 	page: "Somebody talks or dictates in Pi, so I stopped here. When that is off, click me and turn it on again.",
-	missing: "I can't talk yet: speech has to be set up in Pi first. My settings there say how.",
+	missing:
+		"I can't talk: I need the Voice mode plugin for it, and it isn't here or is turned off. In Global's Settings, under Plugins, turn it on or add git:github.com/badlogic/pi-roam-voice. You can always write to me.",
+	outdated:
+		"I can't talk yet: the Voice mode plugin is too old for me, I need 0.4.3 or newer. Update it in Global's Settings, under Plugins. You can always write to me.",
+	going: "I can't talk yet: speech is still being set up on this Pi. Try again in a few minutes, and write to me meanwhile.",
+	unset: "I can't talk yet: speech isn't set up on this Pi, or it doesn't run. An Admin of Global sees to that in Global's Settings, under Speech service. You can always write to me.",
+	taken: "Somebody else talks with this agent just now. Try again when they are done.",
 	gone: "The speech service went away. Try again in a moment.",
 	denied:
 		"I'm not allowed to hear you: this computer's privacy settings have a switch for me at Microphone. You can always write to me.",
@@ -81,6 +88,9 @@ const WHY: Readonly<Record<Ended, string>> = {
 	mayNot: "You may no longer write to this session, so I stopped here.",
 	failed: "That didn't work. Try again, or write to me.",
 };
+
+/** The most of his voice in one frame, in bytes: a whole number of samples, far below what his body takes at once. */
+const PIECE = 1 << 18;
 
 /** What he says of a window he doesn't read. */
 const PRIVATE = "I don't look at this one: it's private.";
@@ -92,6 +102,9 @@ type Out = {
 	readonly speak: (text: string) => void;
 	readonly voice: Voice;
 	readonly conversation: Conversation;
+	/** The session, and whether there is speech there, as his body was told last. */
+	readonly place: WorkspaceId;
+	can: boolean;
 	readonly machine: string;
 	readonly questions: Map<string, string>;
 	/** How much he says by himself, now. */
@@ -129,10 +142,18 @@ export class Keeper {
 
 	/** Begins, changes or ends talking or dictating, as somebody did at his bubble. */
 	#converse(out: Out, switches: Switches): void {
+		const isHis = out.can;
 		out.voice.stop();
 		void this.#runtime()
 			.host.root(async (root) => {
-				out.conversation.set(switches, true, root);
+				if (!out.can) {
+					// His body only asks: it opens no microphone where nobody would hear it.
+					const door = this.#door();
+					const state = isOutdated(door) ? "outdated" : await voiceStateAt(door, out.place, root);
+					if (state !== "ready") return out.body.tell({ do: "say", text: WHY[state], hint: HINT });
+					out.can = true;
+				}
+				out.conversation.set(switches, isHis, root);
 				// What it reads of the session ends with this root.
 				await out.body.ended;
 			}, this.#background())
@@ -324,6 +345,7 @@ export class Keeper {
 			const tells = async (): Promise<undefined> => {
 				for (;;) {
 					const can = (await voiceStateAt(this.#door(), place, root)) === "ready";
+					out.can = can;
 					const key = shown.key.value;
 					if (out.conversation.mode === "write") out.body.tell({ do: "talk", can, ...OFF, key });
 					const { context: turn, cancel: stop } = withCancel(context);
@@ -399,10 +421,23 @@ export class Keeper {
 			(samples) => out?.conversation.hear(samples),
 		);
 		const ears = {
-			play: (rate: number, samples: Uint8Array) => body.send(KIND.voice, rate, samples),
+			play: (rate: number, samples: Uint8Array) => {
+				for (let at = 0; at < samples.length; at += PIECE)
+					body.send(KIND.voice, rate, samples.subarray(at, at + PIECE));
+			},
 			hush: () => body.tell({ do: "hush" }),
 		};
-		const voice = new Voice(this.#door, () => whose, ears);
+		const part: Part = (fn, during) => this.#runtime().host.root(fn, withAbortSignal(during, this.#background()));
+		const voice = new Voice({
+			door: this.#door,
+			session,
+			person: whose.person as PersonId,
+			ears,
+			part,
+			failed: (error) => reportSilence(error, root),
+		});
+		/** The last answer his bubble opened for: closed again, it stays so. */
+		let opened = "";
 		const talked = new Conversation({
 			door: this.#door,
 			whose,
@@ -410,30 +445,31 @@ export class Keeper {
 			ears,
 			sets: (now) => body.tell({ do: "talk", can: true, ...now, key: key() }),
 			shows: (phase) => body.tell({ do: "phase", phase }),
-			// Muted, his answer would be lost in a closed bubble: it opens once the answer is whole (`#follow`).
-			exchange: (mine, text, thinks) => body.tell({ do: "show", mine, text: bubbleText(text), thinks, open: false }),
+			// Muted, his answer would be lost in a closed bubble: it opens once the answer is whole.
+			exchange: (mine, text, thinks, isDone) => {
+				const open = isDone && text !== "" && text !== opened && !talked.isAloud;
+				if (open) opened = text;
+				body.tell({ do: "show", mine, text: bubbleText(text), thinks, open });
+			},
 			dictated: (text, done) => body.tell({ do: "dictated", text, done }),
 			send: (words, requestId) => this.#bring(session, out!, spokenText(words), requestId, words),
-			stop: () =>
-				this.#runtime().host.root(
-					async (inner) => (await inner.get(SessionControl, { session })).stop({}, inner),
-					this.#background(),
-				),
-			part: (fn, during) => this.#runtime().host.root(fn, withAbortSignal(during, this.#background())),
+			part,
 			ended: (why) => body.tell({ do: "say", text: WHY[why], hint: HINT }),
 		});
 		void body.ended.then(() => {
-			voice.close();
+			voice.stop();
 			talked.close();
 		});
 		const speak = (text: string) => {
 			if (talked.mode === "talk") talked.say(text);
-			else if (speaks()) void voice.say(text, root).catch((error) => reportSilence(error, root));
+			else if (speaks()) voice.say(text);
 		};
 		out = {
 			body,
 			voice,
 			conversation: talked,
+			place,
+			can: false,
 			speak,
 			machine: name,
 			questions: new Map(),
@@ -567,11 +603,10 @@ export class Keeper {
 				const answer = answers.at(-1);
 				if (answer !== undefined && Number(answer.at) >= since) {
 					const text = bubbleText(answer.text);
-					if (text !== "") {
-						const { isAloud, mode } = out.conversation;
-						out.body.tell({ do: "show", mine: out.mine, text, thinks: false, open: !isAloud });
-						// In a talk it was read while it was written.
-						if (mode !== "talk") out.speak(answer.text);
+					// In a talk it was shown and read while it was written.
+					if (text !== "" && out.conversation.mode !== "talk") {
+						out.body.tell({ do: "show", mine: out.mine, text, thinks: false, open: true });
+						out.speak(answer.text);
 					}
 					isAnswered = true;
 					return;

@@ -212,6 +212,9 @@ it(
 				`document.querySelector('[data-pixi-computer="Laptop"]').getAttribute("aria-disabled")`,
 			);
 			assert.equal(offline, "true", "one that doesn't answer can't be chosen");
+			await browser.wait(
+				`document.querySelector("[data-pixi-voice=unset]")?.textContent.includes("an Admin of Global sets speech up")`,
+			);
 			await shoot(page, "stuck");
 			await browser.click('[data-pixi-computer="This device"]');
 			await world.where(session, ({ kind }) => kind === "here", "moved");

@@ -12,15 +12,15 @@ import {
 	useMessages,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useEffectEvent, useId, useState } from "react";
-import type { CreatureKind, Talk, VoiceState } from "./contract.ts";
+import { useId, useState } from "react";
+import type { CreatureKind, Talk } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./pixi.module.css";
+import { useVoice } from "./use-voice.ts";
 
 /** What they read. */
 export const SETTINGS_READS = ["size", "talk", "speaks", "looks", "unread", "key"] as const;
 type Props = ThingSettingsProps<typeof CreatureKind, typeof SETTINGS_READS>;
-type Held = Props["held"];
 
 const SIZES = [
 	{ value: "small", size: 0.7 },
@@ -104,27 +104,6 @@ export function PixiSettings({ held, readOnly }: Props) {
 			<ErrorLine text={action.error} />
 		</>
 	);
-}
-
-/** How often it is looked whether speech is there by now. */
-const AGAIN_MS = 10_000;
-
-/** Whether he can speak, asked again until he can. */
-function useVoice(held: Held): VoiceState | undefined {
-	const { read } = held.can;
-	const action = useAction(held);
-	const [state, setState] = useState<VoiceState>();
-	const ask = useEffectEvent(async () => {
-		const answer = await action.overlap((ctx) => read?.voiceState({}, ctx));
-		if (answer.kind === "done" && answer.value !== undefined) setState(answer.value.state);
-	});
-	useEffect(() => {
-		void ask();
-		if (state === "ready") return;
-		const timer = setInterval(() => void ask(), AGAIN_MS);
-		return () => clearInterval(timer);
-	}, [state]);
-	return state;
 }
 
 /** The programs he never reads, in a line, saved when one leaves it. */

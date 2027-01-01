@@ -141,8 +141,8 @@ pub fn pictures(folder: &str) {
     let mtm = MainThreadMarker::new().expect("called by main");
     NSApplication::sharedApplication(mtm).setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
     let hands = Hands::new(mtm);
-    let write = Composer { can: true, ..Composer::default() };
-    let talk = |phase| Composer { can: true, mode: Mode::Talk, phase, mic: true, voice: true };
+    let write = Composer::default();
+    let talk = |phase| Composer { mode: Mode::Talk, phase, mic: true, voice: true };
     let (asked, answer) = ("What is on my calendar today?", "Two things: the dentist at three, and dinner with Steffi at seven.");
     let long = &(1..40).map(|n| format!("{n}. A sentence of an answer that is longer than one wants to read.")).collect::<Vec<_>>().join("\n");
     let states: [(&str, &str, &str, bool, &str, Composer); 13] = [

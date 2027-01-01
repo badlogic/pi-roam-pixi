@@ -266,7 +266,7 @@ it("makes the agent talk as his look does and as much as he is set to; quiet, a 
 	assert.ok(prompts.at(-1)! > 1000, `his character is among the prompts: ${prompts.join()}`);
 	await world.say(session, "Be quieter, and larger");
 	const { neverRead, ...rest } = answerOf(await settled("Quiet.")) as { neverRead: string[] };
-	assert.deepEqual(rest, { size: 1.5, talk: "quiet", speaks: false, voice: "missing", reads: true });
+	assert.deepEqual(rest, { size: 1.5, talk: "quiet", speaks: false, voice: "unset", reads: true });
 	assert.ok(neverRead.length > 0);
 	await world.say(session, "Hello?");
 	await settled("Hello.");
@@ -312,7 +312,7 @@ it("is set up by its agent: speaking aloud, reading windows, and what it never r
 		world.entries(session, (all) => JSON.stringify(all.at(-1)?.model ?? "").includes(words), words);
 	await world.say(session, "Talk out loud, stop reading my windows, never Slack, and Bitwarden is fine");
 	const neverRead = [...before.filter((name) => name !== "Bitwarden"), "Slack"];
-	const now = { size: 1, talk: "normal", speaks: true, voice: "missing", reads: false, neverRead };
+	const now = { size: 1, talk: "normal", speaks: true, voice: "unset", reads: false, neverRead };
 	assert.deepEqual(answerOf(await settled("Set.")), now);
 	assert.deepEqual(await world.read(session, async (read) => read.unread.value), neverRead);
 	await world.say(session, "How is it set?");

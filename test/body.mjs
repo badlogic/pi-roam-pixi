@@ -7,7 +7,17 @@ import { rmSync } from "node:fs";
 import { createServer } from "node:net";
 
 const body = spawn(process.env.PIXI_REAL_BODY, { stdio: ["pipe", "pipe", "inherit"] });
-process.stdin.pipe(body.stdin);
+// Frames whole, as a hand's go in between.
+let coming = Buffer.alloc(0);
+process.stdin.on("data", (chunk) => {
+	coming = Buffer.concat([coming, chunk]);
+	while (coming.length >= 4 && coming.length >= coming.readUInt32LE(0) + 4) {
+		const end = coming.readUInt32LE(0) + 4;
+		body.stdin.write(coming.subarray(0, end));
+		coming = coming.subarray(end);
+	}
+});
+process.stdin.on("end", () => body.stdin.end());
 body.on("close", (code) => process.exit(code ?? 1));
 
 const STATE = 0xffff_fff0;

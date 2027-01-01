@@ -9,7 +9,7 @@ use crate::composer::Mode;
 use crate::icons::Phase;
 
 /// Which body this is: the tag it is released under (`README.md`, "A new body").
-pub const BODY: &str = "body-v12";
+pub const BODY: &str = "body-v13";
 
 pub const PROTOCOL: u32 = 1;
 

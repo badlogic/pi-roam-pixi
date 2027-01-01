@@ -28,7 +28,7 @@ It stays with him whatever he looks like; the text before and the one he came wi
 - Left alone he strolls, sits on your windows and falls asleep. He hides while an app fills the screen.
 
 **He speaks**, if you ask him to or turn it on in his settings: what stands in his bubble he also says, in the voice of the Speech service of this Pi (the
-[Voice mode plugin](https://github.com/badlogic/pi-roam-voice), 0.4.0 or newer; without it he only writes). He reads no code and no
+[Voice mode plugin](https://github.com/badlogic/pi-roam-voice), the newest; without it he only writes). He reads no code and no
 addresses. The light in his bubble stops him, as does writing to him or locking the screen; while another program on a Mac uses the microphone he says nothing.
 
 **Talk with him, or dictate**: click him, and his bubble opens with the same field and buttons as Pi's own composer. The wave turns on
@@ -79,13 +79,10 @@ does he.
 | `tools.ts`, `picture.ts` | the agents' tools: him on the desktop, how he looks, and a session with one of his own |
 | `drawing.wasm`, `drawing.ts` | the program's own drawing for Pi's server and pages, built from `body/wasm` with `npm run drawing` |
 | `saved.ts` | the looks a person saved |
-| `voice.ts`, `voice-door.ts`, `room.ts` | what he says aloud, through the Voice mode plugin |
-| `conversation.ts`, `talk.ts`, `dictation.ts` | talking and dictating: when they are on, and who speaks when |
-| `voice-mode.ts` | has the agent speak as in Pi's voice mode while it is talked with, with that plugin's own instructions |
-| `may-send.ts` | ends a talk when its person may no longer write to the session |
+| `voice-door.ts`, `voice.ts` | the Voice mode plugin's door, and what he reads aloud through it |
+| `conversation.ts` | talking: when it is on, and what of it goes to his body; the talk itself is that plugin's |
+| `dictation.ts`, `room.ts` | dictating into his field |
 | `look-at.ts`, `outline.ts`, `eyes.ts`, `computer-door.ts` | a window he is set down on: read, made short, told |
-| `record.ts` | where the time went before he answered, a line in the server's log |
-| `voice/` | the Voice mode plugin's own rules for that, taken over: what is read aloud, what interrupts, what waits |
 | `ears/` | Pixi.app: his microphone on a Mac |
 | `work.ts` | what he shows of the session's work, and what its subagents do as what he does on the side |
 | `pixi-view.tsx`, `stage.tsx` | his page: him alive, with what he says above him |

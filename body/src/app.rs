@@ -617,13 +617,13 @@ impl App {
 
     /// The bubble as it stands now.
     fn shows(&self, speaks: bool) -> Option<Bubble> {
-        let Talk { can, mode, mic, voice, phase, .. } = self.talk;
+        let Talk { mode, mic, voice, phase, .. } = self.talk;
         let phase = match mode {
             Mode::Write if speaks => Phase::Speaking,
             Mode::Write => Phase::Listening,
             _ => phase,
         };
-        let composer = Composer { can, mode, phase, mic, voice };
+        let composer = Composer { mode, phase, mic, voice };
         let bubble = Bubble { draft: self.draft.clone(), drafted: self.drafted, composer, asides: self.asides(), ..Bubble::default() };
         if let Some(Open { id, wanted, .. }) = self.open {
             let Exchange { mine, text, thinks, .. } = &self.exchange;
@@ -695,8 +695,13 @@ impl App {
                 self.falls_silent();
                 return;
             }
-            (Button::Talk, Mode::Write) if can => self.begins(Mode::Talk),
-            (Button::Dictate, Mode::Write) if can => self.begins(Mode::Dictate),
+            // Without speech here nothing begins and no microphone opens: the plugin hears of the wish, and says what is missing.
+            (Button::Talk | Button::Dictate, Mode::Write) if !can => {
+                let mode = if matches!(button, Button::Talk) { "talk" } else { "dictate" };
+                return self.said.push(Said::Event(json!({ "event": "talk", "mode": mode, "mic": true, "voice": true })));
+            }
+            (Button::Talk, Mode::Write) => self.begins(Mode::Talk),
+            (Button::Dictate, Mode::Write) => self.begins(Mode::Dictate),
             (Button::Talk, Mode::Talk) | (Button::Dictate, Mode::Dictate) => return self.end_talk(),
             (Button::Mic, Mode::Talk | Mode::Dictate) => self.talk.mic = !mic,
             (Button::Voice, Mode::Talk) => self.talk.voice = !voice,
@@ -1516,7 +1521,11 @@ mod tests {
         let mut app = settled(&world);
         let signs = |app: &mut App, world: &World| -> Vec<Button> { app.frame(0.0, world).bubble.map(|b| b.composer.signs(false).iter().map(|sign| sign.0).collect()).unwrap_or_default() };
         click(&mut app, &world);
-        assert_eq!(signs(&mut app, &world), [Button::Send], "there is no speech here");
+        assert_eq!(signs(&mut app, &world), [Button::Talk, Button::Dictate, Button::Send]);
+        app.said();
+        app.pressed(Button::Talk);
+        assert_eq!(events(&mut app), [json!({ "event": "talk", "mode": "talk", "mic": true, "voice": true })], "there is no speech here: he asks");
+        assert!(!app.talk.is_on(), "and nothing begins");
         turn(&mut app, "write", &world);
         assert_eq!(signs(&mut app, &world), [Button::Talk, Button::Dictate, Button::Send]);
         app.said();

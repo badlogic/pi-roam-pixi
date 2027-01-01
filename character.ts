@@ -56,7 +56,7 @@ export function characterSection(
 /**
  * What the agent reads while his written answers are read aloud, too (`speaks`), a section of its own that comes and goes: how the
  * Voice mode plugin has answers written for the ear (its `worker.ts`, `VOICE_PROMPT`, 0.4.1). While somebody talks with him the
- * plugin's own section is there (`voice-mode.ts`).
+ * plugin's own section is there, which its talk brings (`conversation.ts`).
  */
 export function aloudSection(
 	things: readonly { readonly ref: Reference<typeof CreatureKind.contract> }[],

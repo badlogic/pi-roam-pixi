@@ -1,6 +1,7 @@
-// Talking with whoever sits at the computer (`talk.ts`), or taking down what they dictate (`dictation.ts`): from the button in his
-// bubble until it is pressed again, nobody can see him, the page of Pi takes the conversation over, or something is missing. His
-// bubble may be closed meanwhile. It is off until somebody turns it on, and never comes back by itself.
+// Talking with whoever sits at the computer, or taking down what they dictate (`dictation.ts`): from the button in his bubble until it is
+// pressed again, nobody can see him, the page of Pi takes the conversation over, or something is missing. His bubble may be closed
+// meanwhile. It is off until somebody turns it on, and never comes back by itself. The talk itself is run by the Voice mode plugin
+// (`SpeechDoor.talk`): who speaks when, what interrupts, what is read aloud. Here is when it is on, and what of it goes to his body.
 
 import {
 	type Ctx,
@@ -8,17 +9,15 @@ import {
 	type PiRoamPrincipal,
 	reportWarning,
 	type SessionId,
-	withTicks,
+	sleep,
+	untilAborted,
 } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
+import type { VoiceState } from "./contract.ts";
 import { Dictation } from "./dictation.ts";
-import { untilMayNot } from "./may-send.ts";
 import { enter, type Whose } from "./room.ts";
-import { type Phase, Talk } from "./talk.ts";
-import { type Ears, spokenOf } from "./voice.ts";
-import type { DoorNow } from "./voice-door.ts";
-import { type Part, speakAs } from "./voice-mode.ts";
+import { type Ears, type Part, SPOKEN_MAX } from "./voice.ts";
+import { type DoorNow, isOutdated, type Talk, type TalkEnd, type TalkPhase, voiceStateAt } from "./voice-door.ts";
 
 /** What is on: nothing (`write`), a talk or a dictation; whether the microphone is open and he is heard. */
 export type Switches = {
@@ -28,28 +27,43 @@ export type Switches = {
 };
 export const OFF: Switches = { mode: "write", mic: false, voice: false };
 
-/** Why it ended, where nobody ended it. */
-export type Ended = "page" | "missing" | "gone" | "denied" | "microphone" | "mayNot" | "failed";
+/** What goes on, for his face and his light; `starting`: it isn't on yet. */
+export type Phase = "starting" | TalkPhase;
+
+/** Why it ended, where nobody ended it; `outdated`: the Voice mode plugin is too old for him. */
+export type Ended =
+	| Exclude<TalkEnd, "missing" | "replaced">
+	| Exclude<VoiceState, "ready">
+	| "outdated"
+	| "denied"
+	| "microphone";
 
 export type ConversationDeps = {
 	readonly door: DoorNow;
 	readonly whose: Whose;
 	readonly session: SessionId;
 	readonly ears: Ears;
+	/** Runs what goes on beside a talk and ends with it. */
+	readonly part: Part;
 	/** Tells his body how the switches stand, and what goes on. */
 	sets(now: Switches): void;
 	shows(phase: Phase): void;
-	/** What stands in his bubble now (`TalkDeps.exchange`), and words for its field. */
-	exchange(mine: string, text: string, thinks: boolean): void;
+	/**
+	 * What stands in his bubble now: what the person said, as it is understood so far, and his answer as far as it is written. `thinks`: it
+	 * is on its way; `isDone`: that is all of it.
+	 */
+	exchange(mine: string, text: string, thinks: boolean, isDone: boolean): void;
+	/** Words for the field. */
 	dictated(text: string, done: boolean): void;
 	/** A message to the session, in the words somebody said. */
 	send(text: string, requestId: string): Promise<unknown>;
-	stop(): Promise<unknown>;
-	/** Runs what goes on beside a talk and ends with it. */
-	readonly part: Part;
 	/** It ended by itself. */
 	ended(why: Ended): void;
 };
+
+/** How often the door is looked for again while that plugin is being replaced, and how long. */
+const AGAIN_MS = 200;
+const REPLACED_MS = 10_000;
 
 /** The one conversation of a creature that is out. */
 export class Conversation {
@@ -57,10 +71,10 @@ export class Conversation {
 	/** Each start another: what comes late from an old one is dropped. */
 	#round = 0;
 	#switches = OFF;
-	#talk: Talk | Dictation | undefined;
-	#stopView: (() => void) | undefined;
-	/** Ends what the agent is told of the talk. */
-	#stopSpeaking: AbortController | undefined;
+	#talk: Talk | undefined;
+	#dictation: Dictation | undefined;
+	/** Ends the talk, also while it begins. */
+	#during: AbortController | undefined;
 
 	constructor(deps: ConversationDeps) {
 		this.#deps = deps;
@@ -81,23 +95,18 @@ export class Conversation {
 		this.#switches = next.mode === "write" ? OFF : next;
 		if (!isHis) this.#deps.sets(this.#switches);
 		if (before.mode === next.mode) {
-			if (this.#talk instanceof Talk && before.voice !== next.voice) this.#talk.mute(!next.voice);
-			if (before.mic && !next.mic) this.#talk?.deaf();
+			if (before.voice !== next.voice) this.#talk?.mute(!next.voice);
+			if (before.mic && !next.mic) (this.#talk ?? this.#dictation)?.deaf();
 			return;
 		}
 		this.#close();
-		if (next.mode === "write") return;
-		const round = ++this.#round;
-		void this.#start(round, ctx).catch((error) => {
-			if (round !== this.#round || ctx.abortSignal?.aborted === true) return;
-			reportWarning(`pixi: the conversation did not start: ${String(error)}`, ctx);
-			this.#end("failed");
-		});
+		if (next.mode === "talk") this.#begin(ctx);
+		if (next.mode === "dictate") this.#dictate(ctx);
 	}
 
 	/** What the microphone hears. */
 	hear(samples: Uint8Array): void {
-		if (this.#switches.mic) this.#talk?.hear(samples);
+		if (this.#switches.mic) (this.#talk ?? this.#dictation)?.hear(samples);
 	}
 
 	/** What became of the microphone. */
@@ -109,17 +118,17 @@ export class Conversation {
 
 	/** Says `text`, an agent's Markdown, besides his answers. */
 	say(text: string): void {
-		if (this.#talk instanceof Talk) this.#talk.say(spokenOf(text));
+		this.#talk?.say(text, SPOKEN_MAX);
 	}
 
-	/** The person wrote instead of speaking. */
+	/** The person wrote `text` instead of saying it; empty: the agent is to answer something else. */
 	typed(text: string): void {
-		if (this.#talk instanceof Talk) this.#talk.typed(text);
+		this.#talk?.typed(text);
 	}
 
 	/** What he says stops; the conversation goes on. */
 	cut(why: string): void {
-		if (this.#talk instanceof Talk) this.#talk.cut(why);
+		this.#talk?.cut(why);
 	}
 
 	/** His body is gone. */
@@ -130,12 +139,12 @@ export class Conversation {
 
 	#close(): void {
 		this.#round++;
-		this.#stopSpeaking?.abort();
-		this.#stopSpeaking = undefined;
-		this.#stopView?.();
-		this.#stopView = undefined;
+		this.#during?.abort();
+		this.#during = undefined;
 		this.#talk?.close();
 		this.#talk = undefined;
+		this.#dictation?.close();
+		this.#dictation = undefined;
 	}
 
 	#end(why: Ended): void {
@@ -144,67 +153,89 @@ export class Conversation {
 		this.#deps.ended(why);
 	}
 
-	async #start(round: number, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
-		const { whose, session, door, ears, part } = this.#deps;
+	/** Ends it unless it is over since `round`, in words of why there is no speech here. */
+	async #endMissing(round: number, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+		const { door, whose } = this.#deps;
+		const state = isOutdated(door()) ? "outdated" : await voiceStateAt(door(), whose.workspace, ctx);
+		if (round === this.#round) this.#end(state === "ready" ? "gone" : state);
+	}
+
+	#failed(round: number, error: unknown, ctx: Ctx): void {
+		if (round !== this.#round || ctx.abortSignal?.aborted === true) return;
+		reportWarning(`pixi: the conversation did not start: ${String(error)}`, ctx);
+		this.#end("failed");
+	}
+
+	/** Has the Voice mode plugin run a talk, until this round is over. */
+	#begin(ctx: Ctx<PiRoamPrincipal>): void {
+		const round = ++this.#round;
+		const during = new AbortController();
+		this.#during = during;
 		const isOver = () => round !== this.#round;
-		const room = await enter(door, whose, "en", () => !isOver() && this.#end("page"), ctx);
-		if (isOver()) {
-			if (room instanceof WebSocket) room.close();
-			return;
-		}
-		if (room === undefined) return this.#end("missing");
-		if (room === "page") return this.#end("page");
-		const ended = () => !isOver() && this.#end("gone");
-		if (this.mode === "dictate") {
-			const { dictated, shows } = this.#deps;
-			this.#talk = new Dictation({ socket: room, dictated, shows, ended });
-			return;
-		}
-		const speaking = new AbortController();
-		this.#stopSpeaking = speaking;
-		const conversation = whose.conversation as ConversationKey;
-		const person = whose.person as PersonId;
+		const { door, session, whose, ears, part, shows, exchange, send } = this.#deps;
+		const ended = (why: TalkEnd): void => {
+			if (isOver()) return;
+			if (why === "missing") void this.#endMissing(round, ctx).catch((error) => this.#failed(round, error, ctx));
+			else if (why === "replaced") void this.#again(round, ctx);
+			else this.#end(why);
+		};
 		void part(async (own) => {
-			await untilMayNot(whose.workspace, person, own);
-			if (!isOver()) this.#end("mayNot");
-		}, speaking.signal).catch((error) => {
-			if (!speaking.signal.aborted)
-				reportWarning(`pixi: who may send to ${session} can't be followed: ${String(error)}`, ctx);
-		});
-		await speakAs(door(), { session, conversation, person }, part, speaking.signal, ctx);
-		if (isOver()) return room.close();
-		const feed = await ctx.get(AgentConversation, { session, conversation });
-		const view = withTicks(feed, "read")?.view;
-		if (view === undefined) throw new Error("the conversation can't be read");
-		const watch = await view.watch(ctx);
-		if (isOver()) {
-			void watch.stop();
-			return room.close();
+			const talk = await door()?.talk?.(
+				{
+					session,
+					conversation: whose.conversation as ConversationKey,
+					person: whose.person as PersonId,
+					send,
+					play: (rate, samples) => !isOver() && ears.play(rate, samples),
+					hush: () => !isOver() && ears.hush(),
+					phase: (now) => !isOver() && shows(now),
+					words: ({ mine, answer, thinks, done }) => !isOver() && exchange(mine, answer, thinks, done),
+					ended,
+				},
+				own,
+			);
+			if (talk === undefined) return ended("missing");
+			if (typeof talk === "string") return ended(talk);
+			if (isOver()) return talk.close();
+			this.#talk = talk;
+			if (!this.#switches.voice) talk.mute(true);
+			await untilAborted(own).finally(() => talk.close());
+		}, during.signal).catch((error) => !during.signal.aborted && this.#failed(round, error, ctx));
+	}
+
+	/** The Voice mode plugin is being replaced: nobody ended the talk, so it begins anew with the next one's door. */
+	async #again(round: number, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+		this.#talk = undefined;
+		this.#during?.abort();
+		this.#deps.shows("starting");
+		for (let waited = 0; waited < REPLACED_MS; waited += AGAIN_MS) {
+			await sleep(AGAIN_MS, ctx).catch(() => {});
+			if (round !== this.#round || ctx.abortSignal?.aborted === true) return;
+			if (this.#deps.door()?.talk !== undefined) return this.#begin(ctx);
 		}
-		const talk = new Talk({
-			socket: room,
-			ears,
-			send: this.#deps.send,
-			stop: async () => {
-				await this.#deps.stop();
-				return { restored: [] };
-			},
-			shows: this.#deps.shows,
-			exchange: this.#deps.exchange,
-			name: session.slice(-8),
-			ended,
-			log: (message) => {
-				// That a message waits and goes is in the record's times.
-				if (!/^(transcript queued|send|sent)\b/.test(message))
-					console.log(`[pixi talk ${session.slice(-8)}] ${message}`);
-			},
-		});
-		this.#talk = talk;
-		if (!this.#switches.voice) talk.mute(true);
-		this.#stopView = () => void watch.stop();
-		talk.follow(watch.value);
-		watch.start(async (call) => {
-			if (call.kind === "value") talk.follow(call.value);
-		});
+		await this.#endMissing(round, ctx).catch((error) => this.#failed(round, error, ctx));
+	}
+
+	/** Has what is said go into his field, until this round is over. */
+	#dictate(ctx: Ctx<PiRoamPrincipal>): void {
+		const round = ++this.#round;
+		const isOver = () => round !== this.#round;
+		const { door, whose, dictated, shows } = this.#deps;
+		const start = async () => {
+			const room = await enter(door, whose, () => !isOver() && this.#end("page"), ctx);
+			if (isOver()) {
+				if (room instanceof WebSocket) room.close();
+				return;
+			}
+			if (room === undefined) return this.#endMissing(round, ctx);
+			if (room === "page") return this.#end("page");
+			this.#dictation = new Dictation({
+				socket: room,
+				dictated,
+				shows,
+				ended: () => !isOver() && this.#end("gone"),
+			});
+		};
+		void start().catch((error) => this.#failed(round, error, ctx));
 	}
 }

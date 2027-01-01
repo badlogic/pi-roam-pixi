@@ -23,6 +23,7 @@ import styles from "./pixi.module.css";
 import { Place } from "./place.tsx";
 import { nameOf, Shelf } from "./shelf.tsx";
 import { Stage } from "./stage.tsx";
+import { useVoice } from "./use-voice.ts";
 
 /** What the view reads of him. */
 export const READS = ["out", "where", "wears", "saved", "before", "personality", "folders"] as const;
@@ -43,6 +44,7 @@ export function PixiView({ held, workspace }: ThingViewProps<typeof CreatureKind
 	const { edit } = held.can;
 	const action = useAction(held);
 	const look = useMemo(() => finished(wears), [wears]);
+	const voice = useVoice(held);
 	// The wall and the floor behind him are in a breath of his own colours.
 	const { red, yellow } = (look?.colours ?? {}) as Readonly<Record<string, string>>;
 	return (
@@ -88,6 +90,11 @@ export function PixiView({ held, workspace }: ThingViewProps<typeof CreatureKind
 						)}
 					</div>
 					<Place held={held} session={session} />
+					{voice !== undefined && voice !== "ready" && (
+						<p className={styles.hint} data-pixi-voice={voice}>
+							{t(voice)}
+						</p>
+					)}
 				</div>
 				<div className={styles.rest}>
 					{edit !== undefined && <Shelf held={held} />}

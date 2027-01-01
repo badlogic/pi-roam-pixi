@@ -19,8 +19,6 @@ pub enum Mode {
 /// How the field stands.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Composer {
-    /// There is speech: one can talk and dictate.
-    pub can: bool,
     pub mode: Mode,
     /// While nothing is on, `Speaking`: he reads something aloud.
     pub phase: Phase,
@@ -74,15 +72,13 @@ pub type Sign = (Button, Icon, Tone, &'static str);
 impl Composer {
     /// The buttons from left to right; `written`: something stands in the field.
     pub fn signs(&self, written: bool) -> Vec<Sign> {
-        let Composer { can, mode, phase, mic, voice } = *self;
+        let Composer { mode, phase, mic, voice } = *self;
         let speaks = phase == Phase::Speaking;
         let light = |title| (Button::Talk, Icon::Orb(phase), Tone::Ink, title);
         let mute = if mic { (Button::Mic, Icon::Mic, Tone::Ink, "Mute your microphone") } else { (Button::Mic, Icon::MicOff, Tone::Off, "Unmute your microphone") };
         let dictate = (Button::Dictate, Icon::Dictate, Tone::Ink, "Dictate");
         let mut all = match mode {
-            Mode::Write if speaks && can => vec![light("Stop what he says"), dictate],
-            Mode::Write if speaks => vec![light("Stop what he says")],
-            Mode::Write if !can => Vec::new(),
+            Mode::Write if speaks => vec![light("Stop what he says"), dictate],
             Mode::Write => vec![(Button::Talk, Icon::Wave, Tone::Ink, "Talk with him"), dictate],
             Mode::Dictate => vec![(Button::Dictate, Icon::Orb(phase), Tone::Ink, "End dictation"), mute],
             Mode::Talk => {

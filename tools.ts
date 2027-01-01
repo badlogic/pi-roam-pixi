@@ -289,8 +289,8 @@ export function pixiTools(session: SessionId): CodeModeTool[] {
 				"Sets, when a person asks for it, how large he is (`size`, 0.6 to 2, 1 as drawn), how much he says by himself (`talk`: quiet, " +
 				"normal, chatty), whether he says aloud what stands in his bubble (`speaks`), whether he reads the windows he is set down on " +
 				"(`reads`), and apps or sites he never reads (`neverRead`: names to add; `mayRead`: names to take off). Answers all of it as it " +
-				"is now, with `{}` changing nothing; `voice`: whether he can speak here (going: soon; unset: speech isn't set up; missing: no " +
-				"Voice mode plugin).",
+				"is now, with `{}` changing nothing; `voice`: whether he can speak here (going: soon; unset: speech isn't set up or fails; " +
+				"missing: no Voice mode plugin, or one too old).",
 			parameters: obj({
 				size: opt(SETUP.size),
 				talk: opt(SETUP.talk),
