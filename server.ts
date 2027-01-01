@@ -38,6 +38,7 @@ import {
 	type CreatureId,
 	CreatureKind,
 	Creatures,
+	FolderOn,
 	KeyLetter,
 	PIXI_SWITCHES,
 	PixiToolsKind,
@@ -71,6 +72,7 @@ const KEPT = obj({
 	looks: bool(),
 	unread: Unread,
 	personality: KeptPersonality,
+	folders: arr(FolderOn),
 	out: bool(),
 	where: Whereabouts,
 	wears: Wears,
@@ -79,14 +81,14 @@ const KEPT = obj({
 });
 
 /** What came later than the first version, as a new creature has it. */
-const NEWER = { speaks: false, key: "M", looks: true, unread: [...UNREAD], personality: FRESH };
+const NEWER = { speaks: false, key: "M", looks: true, unread: [...UNREAD], personality: FRESH, folders: [] };
 
 /**
  * Whether a creature is out, where he is, how he looks, how he looked before (the last one last) and whose he is
  * (the person who made him; made by nobody's hand, he himself). Made, he comes out at once.
  */
 const State = pixiPlugin.thingValue(CreatureKind, "state", {
-	version: 6,
+	version: 7,
 	schema: KEPT,
 	empty: {
 		...NEWER,
@@ -99,7 +101,7 @@ const State = pixiPlugin.thingValue(CreatureKind, "state", {
 		owner: "",
 	},
 	// Version 1 had no voice, version 2 no key; version 3 kept what was on; version 4 did not look at windows;
-	// until version 5 how he talks was his look's, and what people told him about it a change of the look.
+	// until version 5 how he talks was his look's, and what people told him about it a change of the look; version 6 knew no folders.
 	migrate: (old) => {
 		const { conversing: _, ...kept } = old as Omit<Kept, keyof typeof NEWER> & { readonly conversing?: unknown };
 		return { ...NEWER, personality: inherited(kept.wears.changes), ...kept };
@@ -108,6 +110,9 @@ const State = pixiPlugin.thingValue(CreatureKind, "state", {
 
 /** How many looks from before are kept. */
 const BEFORE_MAX = 20;
+
+/** On how many computers he remembers his session's folder. */
+const FOLDERS_MAX = 20;
 
 /** How long the words on how he speaks may be. */
 const SPEAKS_MAX = 600;
@@ -155,6 +160,7 @@ export default defineFacet((host) => {
 				unread: () => self.derive([state.value], ([now]) => now.unread),
 				setLooks: ({ looks, unread }, ctx) =>
 					state.update((now) => ({ ...now, looks: looks ?? now.looks, unread: unread ?? now.unread }), ctx),
+				folders: () => self.derive([state.value], ([now]) => now.folders),
 				personality: () => self.derive([state.value], ([now]) => told(now.personality)),
 				setPersonality: async ({ text, from }, ctx) => {
 					// Looked at in the update itself: two may write at once.
@@ -229,6 +235,13 @@ export default defineFacet((host) => {
 			start: (first, ctx) => state.update((now) => ({ ...now, ...first }), ctx),
 			owner: async () => state.value.value.owner || creature,
 			setWhere: ({ where }, ctx) => state.update((now) => ({ ...now, where }), ctx),
+			worksIn: (place, ctx) =>
+				state.update((now) => {
+					const last = now.folders.at(-1);
+					if (last?.machine === place.machine && last.folder === place.folder) return now;
+					const others = now.folders.filter(({ machine }) => machine !== place.machine);
+					return { ...now, folders: [...others, place].slice(-FOLDERS_MAX) };
+				}, ctx),
 		};
 	});
 

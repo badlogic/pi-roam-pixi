@@ -193,7 +193,7 @@ const CreatureKindV5 = CreatureKindV4.evolve((e) =>
 export const PersonalityChange = obj({ isChanged: bool(), text: Personality });
 
 /** The creature with a personality of his own, apart from his look. */
-export const CreatureKind = CreatureKindV5.evolve((e) =>
+const CreatureKindV6 = CreatureKindV5.evolve((e) =>
 	e
 		/** The text that counts now, whether it is the one he came with, and how many there are to go back to. */
 		.addState("personality", obj({ text: Personality, isDefault: bool(), before: int() }))
@@ -235,6 +235,37 @@ export const CreatureKind = CreatureKindV5.evolve((e) =>
 				"setLooks",
 				"setPersonality",
 				"backPersonality",
+			],
+		}),
+);
+
+/** The folder a session works in on a computer. */
+export const FolderOn = obj({ machine: str(), folder: str() });
+
+/** The folder a session works in on a computer (see `FolderOn`). */
+export type FolderOn = Static<typeof FolderOn>;
+
+/** The creature who knows his session's way back: where it worked on each computer. */
+export const CreatureKind = CreatureKindV6.evolve((e) =>
+	e
+		/** The folder his session had last on each computer it was on, the latest last. */
+		.addState("folders", arr(FolderOn))
+		.changeTick("read", {
+			gives: [
+				"out",
+				"where",
+				"wears",
+				"saved",
+				"before",
+				"size",
+				"talk",
+				"speaks",
+				"voiceState",
+				"key",
+				"looks",
+				"unread",
+				"personality",
+				"folders",
 			],
 		}),
 );

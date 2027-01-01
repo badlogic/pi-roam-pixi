@@ -244,6 +244,10 @@ export class Keeper {
 		const [row] = (await until(agents.list, ({ rows }) => rows.length > 0, root)).rows;
 		const agent = await root.get(AgentKind.contract, { workspace: place, thing: idOf(AgentKind, row!)! });
 		if (shown === undefined) throw new Error("his thing can't be read");
+		void this.#remembers(creature, agent, root).catch((error) => {
+			if (root.abortSignal?.aborted !== true)
+				reportWarning(`pixi: ${creature} can't remember where his session works: ${whyOf(error)}`, root);
+		});
 		const isOut = await until(shown.out, (out) => out !== undefined, root);
 		if (!isOut) {
 			clearTimeout(slow);
@@ -654,6 +658,15 @@ export class Keeper {
 				`pixi: what he does on the side for ${session} was not stopped: ${whyOf(error)}`,
 				this.#background(),
 			);
+		}
+	}
+
+	/** Has him remember in which folder his session works on each computer, until `context` ends. */
+	async #remembers(creature: CreatureId, agent: AgentOf, context: Ctx<PiRoamPrincipal>): Promise<void> {
+		const { worksIn } = await context.get(CreatureState, { creature });
+		for (let last: { machine: string; folder: string } | null | undefined; ; ) {
+			last = await until(agent.location, (now) => now !== undefined && now !== last, context);
+			if (last) await worksIn({ machine: last.machine, folder: last.folder }, context);
 		}
 	}
 

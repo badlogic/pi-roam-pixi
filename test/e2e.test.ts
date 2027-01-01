@@ -281,6 +281,18 @@ it("makes the agent talk as his look does and as much as he is set to; quiet, a 
 	assert.equal((await settled("Hello.")).length, before, "nobody was told of the throw");
 });
 
+it("remembers the folder its session works in on each computer, also while it is taken in", async () => {
+	const session = await world.session([COME, "Out."]);
+	await world.say(session, "Let Pixi out");
+	await world.where(session, ({ kind }) => kind === "here", "he is here");
+	const [first, ...none] = await world.folders(session, (now) => now.length > 0);
+	assert.deepEqual(none, []);
+	await world.setOut(session, false);
+	await world.worksIn(session, "/tmp");
+	const now = await world.folders(session, ([one]) => one?.folder !== first!.folder);
+	assert.deepEqual(now, [{ ...first, folder: "/tmp" }], "one for each computer, the last");
+});
+
 it("is set up by its agent: speaking aloud, reading windows, and what it never reads", async () => {
 	const session = await world.session([
 		COME,

@@ -43,7 +43,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView, EntryRecord } from "@earendil-works/pi-roam/v1/web";
-import { type CreatureId, CreatureKind, type Whereabouts } from "../contract.ts";
+import { type CreatureId, CreatureKind, type FolderOn, type Whereabouts } from "../contract.ts";
 import { KnownSystems } from "../own.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -267,6 +267,29 @@ export class World {
 			const seen = await seenOf(session, ctx);
 			await until(seen.saved, (now) => now !== undefined, within("what he is", ctx));
 			return read(seen);
+		});
+	}
+
+	/** The folders the creature of `session` remembers, once they pass `test`. */
+	folders(session: SessionId, test: (folders: readonly FolderOn[]) => boolean): Promise<readonly FolderOn[]> {
+		return this.as(async (ctx) =>
+			until(
+				withTicks(await creatureOf(session, ctx), "read")!.folders,
+				(now) => now !== undefined && test(now),
+				within("his folders", ctx),
+			),
+		);
+	}
+
+	/** Has `session` work in `folder` of this machine from now on, as the owner. */
+	worksIn(session: SessionId, folder: string): Promise<void> {
+		return this.as(async (ctx) => {
+			const workspace = session as unknown as WorkspaceId;
+			const things = await ctx.get(ThingsList, { workspace, kind: AgentKind.name, from: "" });
+			const [row] = (await until(things.list, (list) => list.rows.length > 0, within("the agent's row", ctx))).rows;
+			const agent = await ctx.get(AgentKind.contract, { workspace, thing: idOf(AgentKind, row!)! });
+			const { machine } = (await until(agent.location, (now) => now != null, within("where it works", ctx)))!;
+			await withTicks(agent, "configure")!.moveLocation({ location: { machine, folder } }, ctx);
 		});
 	}
 
