@@ -1,5 +1,5 @@
 //! What he does on the side while he is free: with one hand, as somebody leafs through papers during a chat. Here is what he has on
-//! the go and where he is in it; `things.rs` forms it.
+//! the go and where he is in it; `things.rs` forms it. Hanging he has no other pose for the session's own work: it is among them then.
 
 use crate::life::POSE;
 use crate::wire::{Aside, Ended, Work};
@@ -21,8 +21,18 @@ const HELD: f32 = 1.0 / 6.0;
 pub struct OnTheSide<'a> {
     pub now: &'a [(Aside, f32)],
     pub ended: Option<(Ended, f32)>,
+    /// The session's own work, while he hangs.
+    pub own: Option<Own>,
     /// See `Shown::off`.
     pub off: f32,
+}
+
+/// What the session itself does: since when, and since when no more, on his clock.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Own {
+    pub work: Work,
+    pub since: f32,
+    pub over: Option<f32>,
 }
 
 /// What of it is in a picture.
@@ -87,9 +97,19 @@ impl OnTheSide<'_> {
         self.ended.map_or(since, |(_, ended)| since.max(ended + ENDS))
     }
 
+    /// The session's own, also while it goes: when nothing else is in his hand it takes a moment.
+    fn own(&self, time: f32) -> Option<Own> {
+        self.own.filter(|own| own.over.is_none_or(|over| self.now.is_empty() && time - over < COMES))
+    }
+
+    /// All there is to show, the session's own first.
+    fn all(&self, time: f32) -> impl Iterator<Item = (Work, f32)> {
+        self.own(time).map(|own| (own.work, own.since)).into_iter().chain(self.now.iter().map(|(aside, since)| (aside.work, *since)))
+    }
+
     /// Whether something comes or ends: then it moves as he does.
     fn is_changing(&self, time: f32) -> bool {
-        self.end(time).is_some() || self.now.iter().any(|(_, since)| time - self.came(*since) < COMES)
+        self.end(time).is_some() || self.own(time).is_some_and(|own| own.over.is_some()) || self.all(time).any(|(_, since)| time - self.came(since) < COMES)
     }
 
     /// In how many seconds another picture of it is due.
@@ -97,7 +117,7 @@ impl OnTheSide<'_> {
         let far = time % EVERY;
         match () {
             () if self.is_changing(time) => POSE,
-            () if self.now.is_empty() => f32::MAX,
+            () if self.all(time).next().is_none() => f32::MAX,
             () if far < WORKS => HELD,
             () => EVERY - far,
         }
@@ -107,7 +127,8 @@ impl OnTheSide<'_> {
     pub fn at(&self, time: f32, lively: bool) -> Shown {
         let mut all = Shown::default();
         let end = self.end(time);
-        if self.now.is_empty() && end.is_none() {
+        let count = self.all(time).count();
+        if count == 0 && end.is_none() {
             return all;
         }
         all.off = self.off;
@@ -117,17 +138,18 @@ impl OnTheSide<'_> {
             let far = ((time - since) / ENDS).clamp(0.0, 1.0);
             let far = if lively { (far * ENDS / POSE).floor() * POSE / ENDS } else { 0.5 };
             // His hand goes back in the last quarter, where nothing else waits for it.
-            all.at_it = if lively && self.now.is_empty() { crate::space::soft((1.0 - far) * 4.0) } else { 1.0 };
+            all.at_it = if lively && count == 0 { crate::space::soft((1.0 - far) * 4.0) } else { 1.0 };
             all.end = Some((end, far));
             return all;
         }
-        let since = self.now.iter().map(|(_, since)| self.came(*since)).fold(f32::MAX, f32::min);
-        all.at_it = if lively { crate::space::soft((time - since + POSE) / COMES) } else { 1.0 };
-        let shown = if self.now.len() > SHOWN { SHOWN - 1 } else { self.now.len() };
-        for (place, (aside, _)) in all.things.iter_mut().zip(&self.now[..shown]) {
-            *place = Some(aside.work);
+        let since = self.all(time).map(|(_, since)| self.came(since)).fold(f32::MAX, f32::min);
+        let goes = self.own(time).and_then(|own| own.over).map_or(1.0, |over| 1.0 - (time - over) / COMES);
+        all.at_it = if lively { crate::space::soft(((time - since + POSE) / COMES).min(goes)) } else { 1.0 };
+        let shown = if count > SHOWN { SHOWN - 1 } else { count };
+        for (place, (work, _)) in all.things.iter_mut().zip(self.all(time).take(shown)) {
+            *place = Some(work);
         }
-        all.many = if self.now.len() > SHOWN { self.now.len() } else { 0 };
+        all.many = if count > SHOWN { count } else { 0 };
         all
     }
 }
@@ -170,6 +192,21 @@ mod tests {
         let at = |now: &[(Aside, f32)]| OnTheSide { now, ..OnTheSide::default() }.at(5.0, true);
         assert_eq!((at(&three).count(), at(&three).many), (3, 0));
         assert_eq!((at(&seven).count(), at(&seven).many), (2, 7));
+    }
+
+    #[test]
+    fn hanging_he_has_the_sessions_own_work_in_his_hand_and_lets_go_of_it_when_it_is_over() {
+        let now = all(&[Work::Run; 3], 0.0);
+        let own = |over| Some(Own { work: Work::Read, since: 1.0, over });
+        let alone = |over| OnTheSide { own: own(over), ..OnTheSide::default() };
+        assert_eq!((alone(None).at(5.0, true).things, alone(None).at(5.0, true).at_it), ([Some(Work::Read), None, None], 1.0));
+        let goes = alone(Some(5.0)).at(5.3, true);
+        assert!(goes.count() == 1 && (0.1..0.9).contains(&goes.at_it), "{goes:?}");
+        assert_eq!((alone(Some(5.0)).next(5.3), alone(Some(5.0)).next(5.6)), (POSE, f32::MAX));
+        assert!(alone(Some(5.0)).at(5.6, true).is_empty());
+        let with = |now, over| OnTheSide { now, own: own(over), ..OnTheSide::default() }.at(5.1, true);
+        assert_eq!((with(&now[..1], None).things, with(&now, None).many), ([Some(Work::Read), Some(Work::Run), None], 4));
+        assert_eq!((with(&now[..1], Some(5.0)).things, with(&now[..1], Some(5.0)).at_it), ([Some(Work::Run), None, None], 1.0), "his hand stays at the other");
     }
 
     #[test]

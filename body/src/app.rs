@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use crate::NAME;
-use crate::aside::OnTheSide;
+use crate::aside::{OnTheSide, Own};
 use crate::composer::{Button, Composer, Mode};
 use crate::life::{Life, News, POSE, Place};
 use crate::clay::Clay;
@@ -141,6 +141,8 @@ pub struct App {
     aside_told: f32,
     /// How the last of it ended, and when.
     aside_ended: Option<(Ended, f32)>,
+    /// What the session itself does, or did last.
+    own: Option<Own>,
     /// Requests that wait for him to get to a window.
     going: Vec<(u32, u64)>,
     /// The bubble is looked at or written in: it stays.
@@ -224,6 +226,7 @@ impl App {
             aside: Vec::new(),
             aside_told: 0.0,
             aside_ended: None,
+            own: None,
             going: Vec::new(),
             kept: false,
             hint: format!("Message {NAME}…"),
@@ -295,6 +298,7 @@ impl App {
         let moves = self.talk.is_on() && self.talk.phase != Phase::Listening;
         let listens = if speaks || moves { SPEAKS } else if self.talk.is_on() { LISTENS } else { f32::MAX };
         let changed = self.pose(world);
+        let own = self.hangs_at();
         let (feet, unit) = (self.life.feet, self.life.unit);
         let settled = self.worn.as_ref().is_none_or(Worn::settled) && !self.figure.moves();
         Frame {
@@ -306,7 +310,7 @@ impl App {
                 self.bubble.as_ref()
             },
             light,
-            next: self.life.pace().min(if settled { f32::MAX } else { POSE }).min(listens).min(OnTheSide { now: &self.aside, ended: self.aside_ended, off: 0.0 }.next(self.life.time)),
+            next: self.life.pace().min(if settled { f32::MAX } else { POSE }).min(listens).min(OnTheSide { now: &self.aside, ended: self.aside_ended, own, off: 0.0 }.next(self.life.time)),
         }
     }
 
@@ -366,7 +370,7 @@ impl App {
 
     /// Takes his next pose when it is time; whether there is another picture of him.
     fn pose(&mut self, world: &World) -> bool {
-        let side = OnTheSide { now: &self.aside, ended: self.aside_ended, off: self.off(world) };
+        let side = OnTheSide { now: &self.aside, ended: self.aside_ended, own: self.hangs_at(), off: self.off(world) };
         let Some(worn) = &mut self.worn else { return false };
         let next = Figure::of(&self.life, &self.mind, self.aloud, side, &self.figure, &mut self.since, |face| worn.plays(face), worn.is_quick(&self.figure));
         let another = next.is_some_and(|next| next != self.figure || !worn.settled());
@@ -381,6 +385,11 @@ impl App {
             return true;
         }
         false
+    }
+
+    /// What the session itself does, where he hangs: else he has poses and a sign for it.
+    fn hangs_at(&self) -> Option<Own> {
+        self.own.filter(|_| matches!(self.life.place, crate::life::Place::Cling { .. }))
     }
 
     /// How much of his canvas is off the screen to his left, in points as he is drawn.
@@ -916,6 +925,12 @@ impl App {
     }
 
     fn shows_work(&mut self, work: Option<Work>, glad: bool) {
+        let time = self.life.time;
+        self.own = match (work, self.own) {
+            (Some(work), Some(own)) if own.over.is_none() => Some(Own { work, ..own }),
+            (Some(work), _) => Some(Own { work, since: time, over: None }),
+            (None, own) => own.map(|own| Own { over: own.over.or(Some(time)), ..own }),
+        };
         self.life.busy = work.is_some();
         self.life.notice();
         if work.is_none_or(|work| work == Work::Wait) {
@@ -1554,6 +1569,12 @@ mod tests {
         let Figure { doing, aside, .. } = app.figure;
         assert_eq!((doing, aside.things[0], aside.at_it), (Doing::Cling, Some(Work::Read), 1.0));
         assert!((aside.off - (CANVAS / 2.0 - (app.life.feet.x - left))).abs() <= 1.0 && aside.off > 0.0, "{}", aside.off);
+        ask(&mut app, 3, json!({ "do": "busy", "on": true, "work": "wait" }), &world);
+        run(&mut app, 1.0, &world);
+        assert_eq!((app.figure.doing, app.figure.aside.things), (Doing::Cling, [Some(Work::Wait), Some(Work::Read), None]), "the session's own, too");
+        ask(&mut app, 4, json!({ "do": "busy", "on": false, "answered": true }), &world);
+        run(&mut app, 1.0, &world);
+        assert_eq!(app.figure.aside.things, [Some(Work::Read), None, None]);
         let (mut time, mut pictures) = (0.0, 0);
         while time < 60.0 {
             let frame = app.frame(0.0, &world);

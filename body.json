@@ -1,4 +1,4 @@
 {
-	"macos": { "version": "body-v11", "asset": "pixi-macos", "sha256": "" },
-	"windows": { "version": "body-v11", "asset": "pixi-windows.exe", "sha256": "" }
+	"macos": { "version": "body-v12", "asset": "pixi-macos", "sha256": "" },
+	"windows": { "version": "body-v12", "asset": "pixi-windows.exe", "sha256": "" }
 }

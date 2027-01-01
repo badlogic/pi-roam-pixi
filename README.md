@@ -117,8 +117,8 @@ microphone in his name. It is signed ad hoc, so macOS takes every other build fo
 His body is built on GitHub and downloaded from there, as most computers can't build it. The plugin runs exactly the one `body.json`
 names, by version and SHA-256, for the Mac (one file for both chips) and Windows.
 
-1. Raise `BODY` in `body/src/wire.rs` (`body-v11`) and commit.
-2. `git tag body-v11 && git push origin refs/tags/body-v11`: the Body workflow builds, checks and publishes both.
+1. Raise `BODY` in `body/src/wire.rs` (`body-v12`) and commit.
+2. `git tag body-v12 && git push origin refs/tags/body-v12`: the Body workflow builds, checks and publishes both.
 3. Put the tag and the two SHA-256 it shows into `body.json`, and commit.
 
 A copy of the plugin can bring its own instead, where nothing is released: `"file": "bodies/pixi-macos"` beside the hash in `body.json`.
