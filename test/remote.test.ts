@@ -48,6 +48,9 @@ it("is put on a remote machine, started, dressed and ended over its connection",
 		console.log(`${system.name}: here, hidden: ${seen.hidden}`);
 		body.close();
 		assert.equal(await body.ended, "he was hidden");
+		const other = await Body.start(host, path, () => {});
+		connection.close();
+		assert.equal(await other.ended, "the connection to his computer was lost");
 		await new Promise((resolve) => setTimeout(resolve, 1500));
 	} finally {
 		connection.close();

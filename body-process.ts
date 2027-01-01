@@ -68,7 +68,8 @@ export class Body {
 		});
 		const gone = (how: unknown) =>
 			body.#end([`his program ended (${String(how)})`, body.#log.trim()].filter(Boolean).join(": "));
-		body.#pipes.exited.then(gone, gone);
+		// Without an end of its own the way to it is gone: his computer sleeps, or is off the net.
+		body.#pipes.exited.then(gone, () => body.#end("the connection to his computer was lost"));
 		const timer = setTimeout(() => body.#end("his program did not start in time"), HELLO_MS);
 		try {
 			await body.#hello.promise;

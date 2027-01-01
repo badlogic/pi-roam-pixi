@@ -5,5 +5,5 @@
 	"title": "Pixi",
 	"description": "Pixi, a small clay creature on the desktop of the Mac or Windows PC a session works on: click him to talk to its agent, drop him on a window, throw him. The agent speaks, asks and goes to windows through him.",
 	"icon": "smart_toy",
-	"requires": ["pi.harness", "pi.sessions", "pi.environments"]
+	"requires": ["pi.harness", "pi.sessions", "pi.environments", "pi.files", "pi.transcript"]
 }

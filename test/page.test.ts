@@ -234,6 +234,32 @@ it(
 	},
 );
 
+it("says on his page that he is gone, and comes back by himself", { skip: SKIP, timeout: 90_000 }, async () => {
+	const { world, page } = await World.withPage();
+	try {
+		const { browser } = page;
+		const session = await world.session([]);
+		await world.makePixi(session);
+		await world.where(session, ({ kind }) => kind === "here", "here");
+		await page.open(`/at/w/${session}/-/~thing/${await world.creature(session)}?app=pi.coding.app`);
+		await browser.wait('document.querySelector("[data-pixi-where=here]") !== null');
+		await shoot(page, "opened");
+		// Gone in the middle of it, as when his computer goes to sleep: the page says so, and he tries again by himself.
+		await browser.evaluate(`{
+				const line = () => document.querySelector("[data-pixi-where]")?.dataset.pixiWhere;
+				window.went = [];
+				new MutationObserver(() => window.went.at(-1) !== line() && window.went.push(line())).observe(document.body, {
+					subtree: true, childList: true, attributes: true,
+				});
+			}`);
+		await hand({ dies: true }).catch(() => {});
+		await browser.wait('window.went.includes("stuck") && window.went.at(-1) === "here"');
+		assert.deepEqual(browser.errors, []);
+	} finally {
+		await page.close(context);
+	}
+});
+
 it("is asked on his own page on a phone, and answers above his head", { skip: SKIP, timeout: 90_000 }, async () => {
 	const { world, page } = await World.withPage(true);
 	try {

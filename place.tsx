@@ -181,10 +181,22 @@ function useMove(session: SessionId, folders: readonly FolderOn[], onMoved: () =
 		else setRefused(files.kind === "failed" ? files.error : t("unreachable", to.name));
 		setTo(undefined);
 	});
-	const isKnown = to !== undefined && (known !== undefined || home !== undefined || WRONG.has(files.kind));
+	const isKnown =
+		to !== undefined && at.kind === "ready" && (known !== undefined || home !== undefined || WRONG.has(files.kind));
 	useEffect(() => {
 		if (isKnown) void go();
 	}, [isKnown]);
+	// Where nobody tells the folder (Pi's files plugin is off, or the computer went to sleep just now), he isn't on his way for ever.
+	const late = useEffectEvent(() => {
+		setRefused(t("unreachable", to!.name));
+		setTo(undefined);
+	});
+	const isAsking = to !== undefined && !isKnown;
+	useEffect(() => {
+		if (!isAsking) return;
+		const timer = setTimeout(() => late(), LATE_MS);
+		return () => clearTimeout(timer);
+	}, [isAsking]);
 	return {
 		to,
 		machine: at.kind === "ready" ? at.chosen?.machine : undefined,
@@ -198,5 +210,8 @@ function useMove(session: SessionId, folders: readonly FolderOn[], onMoved: () =
 					},
 	};
 }
+
+/** So long it may take to hear where the home folder of a computer is. */
+const LATE_MS = 15_000;
 
 const WRONG: ReadonlySet<string> = new Set(["failed", "unavailable"]);
