@@ -942,7 +942,7 @@ fn about(window: &Window) -> Value {
 mod tests {
     use super::*;
     use crate::sound::Silent;
-    use crate::life::STEP;
+    use crate::life::{Act, HEIGHT, STEP};
     use crate::world::{Screen, rect};
 
     fn desk() -> World {
@@ -1286,6 +1286,98 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// How much of his body, turned as he is, is on a screen: of a hundred places all over it.
+    fn in_sight(app: &App, world: &World) -> f32 {
+        let (middle, unit) = (app.life.middle(), app.life.unit);
+        let (sin, cos) = app.life.angle.sin_cos();
+        let seen = (0..100).filter(|i| {
+            let (x, y) = (((i % 10) as f32 / 9.0 - 0.5) * HEIGHT * 0.92 * unit, ((i / 10) as f32 / 9.0 - 0.55) * HEIGHT * unit);
+            let at = point(middle.x + x * cos - y * sin, middle.y + x * sin + y * cos);
+            world.screens.iter().any(|s| s.frame.holds(at))
+        });
+        seen.count() as f32 / 100.0
+    }
+
+    #[test]
+    fn thrown_anywhere_he_bounces_off_the_edges_and_is_always_in_sight() {
+        let one = vec![screen(0.0, 0.0, 1728.0, 1117.0)];
+        let small = vec![screen(0.0, 0.0, 1024.0, 640.0)];
+        let beside = vec![screen(0.0, 0.0, 1728.0, 1117.0), screen(1728.0, -300.0, 2560.0, 1440.0)];
+        let above = vec![screen(0.0, 0.0, 1728.0, 1117.0), screen(400.0, -900.0, 1440.0, 900.0), screen(-1200.0, 500.0, 1200.0, 900.0)];
+        let mut flew_up = 0;
+        for (which, screens) in [one, small, beside, above].into_iter().enumerate() {
+            for size in [0.6, 1.0, 2.0] {
+                for speed in [1600.0, 20000.0] {
+                    for (turn, across, down) in (0..12).flat_map(|turn| [(0.1, 0.3), (0.5, 0.9), (0.9, 0.3)].map(|(x, y)| (turn, x, y))) {
+                        for home in 0..screens.len() {
+                            let mut app = App::new(3, Box::new(Silent));
+                            let world = World { screens: screens.clone(), ..World::default() };
+                            ask(&mut app, 0, json!({ "do": "wear", "look": plain(), "size": size }), &world);
+                            app.frame(0.0, &world);
+                            let frame = screens[home].frame;
+                            app.life.feet = point(frame.x + frame.width * across, frame.y + (frame.height * down).max(200.0 * size));
+                            app.frame(STEP, &world);
+                            let at = app.life.middle();
+                            app.press(at);
+                            let (s, c) = (turn as f32 / 12.0 * std::f32::consts::TAU).sin_cos();
+                            for i in 1..=5 {
+                                // No hand leaves the screens.
+                                let (x, y) = (at.x + c * speed * STEP * i as f32, at.y + s * speed * STEP * i as f32);
+                                app.drag(point(x.clamp(frame.x, frame.right() - 1.0), y.clamp(frame.y, frame.bottom() - 1.0)));
+                                app.frame(STEP, &world);
+                            }
+                            app.release(&world);
+                            let (mut short, mut worst, mut clock) = (0, 0, 0.0);
+                            while clock < 8.0 && !(clock > 0.3 && app.life.stands()) {
+                                app.frame(STEP, &world);
+                                clock += STEP;
+                                short = if in_sight(&app, &world) < 0.8 { short + 1 } else { 0 };
+                                worst = worst.max(short);
+                                flew_up += usize::from(app.life.middle().y < 0.0);
+                            }
+                            let said = format!("screens {which}, from {home} at {across}, size {size}, {speed} a second towards {turn}/12: {worst} pictures, now at {:?}", app.life.middle());
+                            // Over a corner between two screens of different height he may be cut for a moment.
+                            assert!(worst <= if screens.len() == 1 { 0 } else { 8 }, "out of sight, {said}");
+                            assert!(app.life.stands(), "he never came down, {said}");
+                        }
+                    }
+                }
+            }
+        }
+        assert!(flew_up > 100, "into a screen above he flies on");
+    }
+
+    #[test]
+    fn against_the_top_he_bumps_squashes_and_comes_down_dizzy() {
+        let world = World { screens: vec![screen(0.0, 0.0, 1728.0, 1117.0)], ..World::default() };
+        let mut app = App::new(3, Box::new(Silent));
+        ask(&mut app, 0, json!({ "do": "wear", "look": plain(), "size": 1 }), &world);
+        run(&mut app, 4.0, &world);
+        let at = app.life.middle();
+        app.press(at);
+        for i in 1..=5 {
+            app.drag(point(at.x, at.y - 50.0 * i as f32));
+            app.frame(STEP, &world);
+        }
+        app.release(&world);
+        let (mut highest, mut squashed, mut bounced) = (f32::MAX, 0.0_f32, 0.0_f32);
+        for _ in 0..240 {
+            app.frame(STEP, &world);
+            if app.life.feet.y < highest {
+                highest = app.life.feet.y;
+            }
+            squashed = squashed.max(app.life.squash);
+            bounced = bounced.max(if app.life.feet.y < 300.0 { app.life.speed.y } else { 0.0 });
+            if app.life.stands() {
+                break;
+            }
+        }
+        assert!((105.0..130.0).contains(&highest), "his feet were at {highest}: his head just below the menu bar");
+        assert!(squashed > 0.05 && bounced > 400.0, "squashed {squashed}, {bounced} a second back");
+        run(&mut app, 0.3, &world);
+        assert_eq!(app.life.act, Act::Dizzy { until: if let Act::Dizzy { until } = app.life.act { until } else { 0.0 } });
     }
 
     #[test]

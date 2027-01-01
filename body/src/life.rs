@@ -29,6 +29,14 @@ pub const POSE: f32 = 1.0 / 12.0;
 /// Held, he hangs this far below the hand, in his own points.
 pub const HANGS: f32 = 93.4;
 
+/// How far he reaches from his middle whichever way he is turned, hat included, in parts of his height.
+const ROUND: f32 = 0.66;
+/// What a wall gives back of his speed, and how fast, a step, he slides in where he came over a corner.
+const BOUNCES: f32 = 0.5;
+const SLIDES: f32 = 16.0;
+/// From this speed on a bump or a fall makes him dizzy.
+const HARD: f32 = 1700.0;
+
 /// What holds him up.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Place {
@@ -112,6 +120,8 @@ pub struct Life {
     /// Above 0 he is flat and wide, below tall and thin.
     pub squash: f32,
     squash_speed: f32,
+    /// He bumped hard against something in the air.
+    dazed: bool,
     /// -1 to the left, 1 to the right, turning in between.
     pub facing: f32,
     side: f32,
@@ -164,6 +174,7 @@ impl Life {
             spin: 0.0,
             squash: 0.0,
             squash_speed: 0.0,
+            dazed: false,
             facing: 1.0,
             side: 1.0,
             place: Place::Air,
@@ -447,6 +458,20 @@ impl Life {
                     let at = hold.trail[hold.trail.len() - 1].1;
                     self.feet = point(at.x + by.x * self.unit, at.y + by.y * self.unit);
                 }
+                // At an edge only his arm follows the hand, unless a screen goes on there.
+                if let Some(frame) = world.screen(self.pointer_at()).map(|s| s.frame) {
+                    let on = |x: f32, y: f32| world.screens.iter().any(|s| s.frame.holds(point(x, y)));
+                    let (wide, y) = (HEIGHT * 0.46 * self.unit, self.middle().y);
+                    if !on(frame.x - 2.0, y) {
+                        self.feet.x = self.feet.x.max(frame.x + wide);
+                    }
+                    if !on(frame.right() + 2.0, y) {
+                        self.feet.x = self.feet.x.min(frame.right() - wide);
+                    }
+                    if !on(self.feet.x, frame.bottom() + 2.0) {
+                        self.feet.y = self.feet.y.min(frame.bottom());
+                    }
+                }
             }
             Place::Air => self.fly(world),
             Place::Ground => match world.screen(self.feet) {
@@ -483,6 +508,11 @@ impl Life {
         self.breathe(world);
     }
 
+    /// Where the hand is that holds him.
+    fn pointer_at(&self) -> Point {
+        self.hold.as_ref().map_or(self.feet, |hold| hold.trail[hold.trail.len() - 1].1)
+    }
+
     fn fall(&mut self) {
         self.place = Place::Air;
         self.act = Act::Rest;
@@ -504,7 +534,7 @@ impl Life {
         self.feet.y += self.speed.y * STEP;
         self.angle += self.spin * STEP;
         self.spin *= 0.995;
-        self.walls(world);
+        self.walls(was, world);
         if self.speed.y <= 0.0 {
             return;
         }
@@ -576,32 +606,57 @@ impl Life {
         self.squash_speed = (hard / 160.0).min(9.0);
         // To the nearest whole turn, so he doesn't unwind.
         self.angle = (self.angle + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-        self.act = if hard > 1700.0 || self.spin.abs() > 9.0 { Act::Dizzy { until: self.time + 1.6 } } else { Act::Rest };
+        self.act = if hard > HARD || self.spin.abs() > 9.0 || std::mem::take(&mut self.dazed) { Act::Dizzy { until: self.time + 1.6 } } else { Act::Rest };
         self.spin = 0.0;
         self.speed = Point::default();
         self.whim = self.time + self.between(1.5, 4.0);
     }
 
-    /// Keeps him on the screens: he bounces off an edge with nothing behind it.
-    fn walls(&mut self, world: &World) {
+    /// Keeps him on the screens: he bounces off an edge with no screen behind it, whichever way he is turned, hat and all. `was`: where he
+    /// was before this step.
+    fn walls(&mut self, was: Point, world: &World) {
         let middle = self.middle();
         let Some(screen) = world.screen(middle) else { return };
-        let (f, r) = (screen.frame, FOOT * 1.6 * self.unit);
-        let beside = |x: f32| world.screens.iter().any(|s| s.frame.holds(point(x, middle.y)));
-        if self.feet.x < f.x + r && !beside(f.x - 2.0) {
-            self.feet.x = f.x + r;
-            self.speed.x = self.speed.x.abs() * 0.5;
-            self.spin = -self.spin * 0.5;
-        } else if self.feet.x > f.right() - r && !beside(f.right() + 2.0) {
-            self.feet.x = f.right() - r;
-            self.speed.x = -self.speed.x.abs() * 0.5;
-            self.spin = -self.spin * 0.5;
+        let (f, unit) = (screen.frame, self.unit);
+        // On his way to a window he may come as close to the top as he stands there.
+        let round = HEIGHT * if self.going.is_some() { 0.54 } else { ROUND } * unit;
+        let on = |x: f32, y: f32| world.screens.iter().any(|s| s.frame.holds(point(x, y)));
+        let side = round * 0.7;
+        let open = |x: f32| on(x, middle.y - side) && on(x, middle.y + side);
+        // Out of it since this step he is stopped right there; come over a corner from another screen, he slides in.
+        let into = |to: f32, now: f32, before: f32| if (before - to).signum() == (now - to).signum() && before != to { before + (to - before).clamp(-SLIDES * unit, SLIDES * unit) } else { to };
+        let (left, right) = (f.x + round, f.right() - round);
+        let hard = self.speed.x.abs();
+        if self.feet.x < left && !open(f.x - 2.0) {
+            self.feet.x = into(left, self.feet.x, was.x);
+            if self.speed.x < 0.0 {
+                self.speed.x = hard * BOUNCES;
+                self.bumps(hard);
+            }
+        } else if self.feet.x > right && !open(f.right() + 2.0) {
+            self.feet.x = into(right, self.feet.x, was.x);
+            if self.speed.x > 0.0 {
+                self.speed.x = -hard * BOUNCES;
+                self.bumps(hard);
+            }
         }
-        // Thrown up he comes back, but not from the moon.
-        let ceiling = f.y - HEIGHT * 3.0 * self.unit;
-        if self.feet.y < ceiling && self.speed.y < 0.0 {
-            self.feet.y = ceiling;
-            self.speed.y = 0.0;
+        // Below the menu bar, which would hide his head. Falling in from above he passes.
+        let top = screen.work.y + round + (self.feet.y - middle.y);
+        if self.speed.y < 0.0 && self.feet.y < top && !(on(middle.x - side, f.y - 2.0) && on(middle.x + side, f.y - 2.0)) {
+            let hard = -self.speed.y;
+            self.feet.y = into(top, self.feet.y, was.y);
+            self.speed.y = (hard * BOUNCES).max(140.0 * unit);
+            self.squash_speed = (hard / unit / 200.0).min(7.0);
+            self.bumps(hard);
+        }
+    }
+
+    /// What a bump does to him besides: he turns the other way, and a hard one he still feels when he is down.
+    fn bumps(&mut self, hard: f32) {
+        self.spin = -self.spin * 0.6;
+        if hard / self.unit > HARD {
+            self.dazed = true;
+            self.feel(Mood::Surprised, 1.0);
         }
     }
 
