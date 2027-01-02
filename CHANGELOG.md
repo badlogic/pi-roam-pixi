@@ -5,7 +5,9 @@
 ### Changed
 
 - **The Voice mode plugin runs his talks** and reads aloud for him: what interrupts him, what is an echo and how an answer is read are the same
-  in his bubble and in Pi's page, and get better with that plugin. He needs its newest version for it and says so where it is older.
+  in his bubble and in Pi's page, and get better with that plugin. He needs its version 0.4.3 or newer for it and says so where it is older.
+- **His buttons for talking and dictating are always there.** Where speech isn't set up he says so in one short sentence, and his page leads whoever
+  may change that to the right place.
 
 ### Fixed
 

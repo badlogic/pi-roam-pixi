@@ -4,7 +4,8 @@ Pixi is a small clay creature on the desktop of the Mac or Windows PC a session 
 session's agent answers in his speech bubble. Set him down on a window and the agent has a look at it. The agent speaks,
 asks and goes to windows through him.
 
-An experiment, not released: there is no program to download yet. He comes in eleven looks, from Buddy to Drama, and
+An experiment, not released: there is no program to download yet. He needs the
+[Voice mode plugin](https://github.com/badlogic/pi-roam-voice), 0.4.3 or newer, which runs his talks; until speech is set up there he only writes. He comes in eleven looks, from Buddy to Drama, and
 the agent makes any other: ask for a dog or a pirate.
 
 ## Use
@@ -27,8 +28,7 @@ It stays with him whatever he looks like; the text before and the one he came wi
 - **Throw** him.
 - Left alone he strolls, sits on your windows and falls asleep. He hides while an app fills the screen.
 
-**He speaks**, if you ask him to or turn it on in his settings: what stands in his bubble he also says, in the voice of the Speech service of this Pi (the
-[Voice mode plugin](https://github.com/badlogic/pi-roam-voice), the newest; without it he only writes). He reads no code and no
+**He speaks**, if you ask him to or turn it on in his settings: what stands in his bubble he also says, in the voice of the Speech service of this Pi. He reads no code and no
 addresses. The light in his bubble stops him, as does writing to him or locking the screen; while another program on a Mac uses the microphone he says nothing.
 
 **Talk with him, or dictate**: click him, and his bubble opens with the same field and buttons as Pi's own composer. The wave turns on
